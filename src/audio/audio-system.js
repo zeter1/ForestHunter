@@ -4,15 +4,18 @@
   const audioNs=root.audio??=(Object.create(null));
 
   audioNs.createAudioSystem=function createAudioSystem(getVolume){
-    let audioCtx,audioMaster;
-    function initAudio(){try{audioCtx=new(window.AudioContext||window.webkitAudioContext)();audioMaster=audioCtx.createGain();audioMaster.gain.value=getVolume();audioMaster.connect(audioCtx.destination);}catch(e){}}
+    let audioCtx,audioMaster,effectsGain,interfaceGain,musicGain,ambient=[];
+    const channels={effects:1,interface:.55,music:0};
+    function initAudio(){try{audioCtx=new(window.AudioContext||window.webkitAudioContext)();audioMaster=audioCtx.createGain();audioMaster.gain.value=getVolume();audioMaster.connect(audioCtx.destination);effectsGain=audioCtx.createGain();interfaceGain=audioCtx.createGain();musicGain=audioCtx.createGain();for(const [g,k] of [[effectsGain,'effects'],[interfaceGain,'interface'],[musicGain,'music']]){g.gain.value=channels[k];g.connect(audioMaster);}}catch(e){}}
     function snd(type){
       if(!audioCtx)return;
       try{
         const t=audioCtx.currentTime;
         const g=audioCtx.createGain();
-        g.connect(audioMaster||audioCtx.destination);
-        if(type==='pistol'){
+        g.connect((type==='ui'?interfaceGain:effectsGain)||audioMaster||audioCtx.destination);
+        if(type==='ui'){
+          const o=audioCtx.createOscillator();o.type='sine';o.frequency.setValueAtTime(520,t);o.frequency.exponentialRampToValueAtTime(340,t+.06);g.gain.setValueAtTime(.035,t);g.gain.exponentialRampToValueAtTime(.001,t+.08);o.connect(g);o.start();o.stop(t+.09);
+        } else if(type==='pistol'){
           const o=audioCtx.createOscillator();
           o.type='sawtooth'; o.frequency.setValueAtTime(650,t); o.frequency.exponentialRampToValueAtTime(80,t+0.09);
           g.gain.setValueAtTime(0.2,t); g.gain.exponentialRampToValueAtTime(0.01,t+0.11);
@@ -93,14 +96,32 @@
       }catch(e){}
     }
     function setVolume(value){if(audioMaster)audioMaster.gain.value=value;}
+    function updateAmbient(){
+      if(!audioCtx||audioCtx.state!=='running'||!musicGain)return;
+      if(channels.music<=0){for(const o of ambient){try{o.stop();}catch(e){}}ambient=[];return;}
+      if(ambient.length)return;
+      const frequencies=[55,82.41,110,164.81];
+      frequencies.forEach((f,i)=>{
+        const o=audioCtx.createOscillator(),gain=audioCtx.createGain();
+        o.type=i===0?'sine':'triangle';o.frequency.value=f;
+        gain.gain.value=[.035,.018,.012,.007][i];o.connect(gain);gain.connect(musicGain);o.start();ambient.push(o);
+      });
+    }
+    function setChannelVolume(channel,value){
+      if(!(channel in channels))return;
+      channels[channel]=Math.max(0,Math.min(1,Number(value)||0));
+      const gain={effects:effectsGain,interface:interfaceGain,music:musicGain}[channel];
+      if(gain&&audioCtx)gain.gain.setTargetAtTime(channels[channel],audioCtx.currentTime,.05);
+      if(channel==='music')updateAmbient();
+    }
     function resume(){
       if(audioCtx&&audioCtx.state==='suspended'){
         const result=audioCtx.resume();
-        result?.catch?.(()=>{});
+        result?.then?.(updateAmbient).catch?.(()=>{});
         return result;
       }
-      return null;
+      updateAmbient();return null;
     }
-    return {init:initAudio,play:snd,setVolume,resume};
+    return {init:initAudio,play:snd,setVolume,setChannelVolume,resume};
   };
 })();

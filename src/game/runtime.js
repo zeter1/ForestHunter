@@ -19,6 +19,8 @@ const {DIFFICULTIES,BOAR_VARIANTS,BS,canJoinAttack,queueMovementDecision,chargeS
 const {WDEFS,AMMO_COLORS,AMMO_NAMES,createWeapon,weaponFireGate,rollShotDamage,shotSpread,beginReloadState,reloadProgress,stepReloadFrame,deployableLimit,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate,rayCircleDistanceXZ}=ForestHunter.weapons;
 const {createAudioSystem}=ForestHunter.audio;
 const {createDomCache,buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars}=ForestHunter.ui;
+const menu=ForestHunter.ui.menu;
+let runSeconds=0,runContracts=0,ownedUpgrades=[],lockPending=false,lockTimer=0,previewCamera=null,previewClock=0,lastPreviewFrame=0;
 const SETTINGS = {difficulty:'normal',diff:DIFFICULTIES.normal,quality:'medium',sensitivity:0.002,volume:0.7};
 
 // ===== GLOBALS =====
@@ -930,7 +932,7 @@ function shoot(){
   const now=performance.now();
   const fireGate=weaponFireGate(w,{shootOnce,now});
   if(fireGate==='blocked')return;
-  if(fireGate==='empty'){shootOnce=false;snd('empty');if(w&&w.totalAmmo>0)startReload(w,true);return;}
+  if(fireGate==='empty'){shootOnce=false;w.lastShot=now;snd('empty');if(w.totalAmmo>0)startReload(w,true);return;}
 
   // Traps and mines are placed in front of the player instead of firing a ray.
   if(w.deployable){
@@ -945,6 +947,9 @@ function shoot(){
   w.lastShot=now;w.curAmmo--;
   snd(w.type);
 
+  // Resolve this shot from the current aim, before visual recoil changes the camera.
+  playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+  const rc=_shootRay;rc.setFromCamera(_screenCenter,camera);
   const mpos=new THREE.Vector3(0,-0.12,-0.88).applyMatrix4(camera.matrixWorld);
   FX.flash(mpos);FX.shell(mpos,w.type);
   if(w.model){w.model.position.z+=w.type==='shotgun'||w.type==='sniper'?0.055:0.025;}
@@ -964,9 +969,6 @@ function shoot(){
   if(damageState.deadly)showMsg('☠ СМЕРТЕЛЬНЫЙ ВЫСТРЕЛ!',700);
 
   const spread=shotSpread(w.spread,P.aiming);
-  // Shooting happens before renderer.render(), so refresh transforms explicitly.
-  playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);
-  const rc=_shootRay;rc.setFromCamera(_screenCenter,camera);
   const origin=rc.ray.origin.clone();
   const fire=(dir,dmgMult=1,visual=true)=>{
     const d=dir.clone();d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
@@ -1063,21 +1065,23 @@ function doHit(rc,dmg,startPos,crit,opts={}){
   });
 
 
+  // The pure selector returns only type and distance; geometry stays in runtime.
   if(first.type==='obstacle'){
-    if(opts.visualTracer!==false)FX.tracer(startPos,first.data.point,opts.weaponType);
-    FX.impact(first.data.point,false);
-    if(hasBlast)explode(first.data.point,opts.explosionRadius,opts.explosionDmg*0.8);
+    const point=obstacle.point;
+    if(opts.visualTracer!==false)FX.tracer(startPos,point,opts.weaponType);
+    FX.impact(point,false);
+    if(hasBlast)explode(point,opts.explosionRadius,opts.explosionDmg*0.8);
     return;
   }
   if(first.type==='prop'){
-    const {hit,prop}=first.data;
+    const {hit,prop}=propHit;
     if(opts.visualTracer!==false)FX.tracer(startPos,hit.point,opts.weaponType);
     damageProp(prop,dmg,hit.point);
     if(hasBlast)explode(hit.point,opts.explosionRadius,opts.explosionDmg*0.75);
     return;
   }
   if(first.type==='boar'){
-    const {hit:h,boar}=first.data;
+    const {hit:h,boar}=liveHit;
     const headshot=userDataUp(h.object,'hitZone')==='head'&&!hasBlast;
     const dealt=dmg*(headshot?1.8:1);
     if(opts.visualTracer!==false)FX.tracer(startPos,h.point,opts.weaponType);
@@ -1332,13 +1336,17 @@ function finishDeathScreen(){
   document.getElementById('final-level').textContent=P.level;
   document.getElementById('final-headshots').textContent=P.headshots;
   document.getElementById('final-combo').textContent=P.maxCombo;
+  const record=menu.saveRun({score:P.score,kills:P.kills,level:P.level,headshots:P.headshots,maxCombo:P.maxCombo,seconds:Math.floor(runSeconds),contracts:runContracts,difficulty:SETTINGS.difficulty,date:new Date().toISOString()});
+  document.getElementById('final-new-record').hidden=!record.newRecord;
+  document.getElementById('final-time').textContent=menu.duration(runSeconds);
+  document.getElementById('final-contracts').textContent=runContracts;
   const best=saveBestScore(P.score,P.kills,P.level);
   document.getElementById('final-record').textContent=`Рекорд: ${best.score} очков · ${best.kills} убийств · ур. ${best.level}`;
-  updateCursorState();
+  updateCursorState();menu.focus('new-hunt-btn');
 }
 function playerDie(fromPos=null){
   if(gameOver||deathCinematic)return;
-  gameOver=true;
+  gameOver=true;menu.close();clearTimeout(lockTimer);lockPending=false;
   ++upgradeCountdownToken;upgradeChoiceArmed=false;
   resetCombatInput();
   if(document.pointerLockElement)document.exitPointerLock();
@@ -1357,7 +1365,7 @@ function playerDie(fromPos=null){
   if(toward.lengthSq()<0.01)toward.set(1,0,1);toward.normalize();
   const side=new THREE.Vector3(-toward.z,0,toward.x);
   const end=focus.clone().addScaledVector(side,5.4).addScaledVector(toward,-2.4);end.y=focus.y+3.3;
-  deathCinematic={elapsed:0,duration:2.35,start,end,focus,attacker};
+  deathCinematic={elapsed:0,duration:menu.prefs.reduced?.05:2.35,start,end,focus,attacker};
   showMsg('☠ СМЕРТЕЛЬНЫЙ УДАР',1450);
   updateCursorState();
 }
@@ -1389,17 +1397,17 @@ function switchWeapon(idx){
 function updatePlayer(dt){
   if(!gameStarted||gamePaused||gameOver)return;
   if(P.damageGrace>0)P.damageGrace=Math.max(0,P.damageGrace-dt);
-  const isRun=keys['ShiftLeft']||keys['ShiftRight'];
+  const isRun=actionActive('run');
   let spd=P.aiming?(CFG.walkSpeed+P.spdBonus)*0.33:(isRun?CFG.runSpeed+P.spdBonus:CFG.walkSpeed+P.spdBonus);
   if(P.adrenaline&&P.hp<P.maxHp*0.3)spd*=1.5;
 
   const dir=new THREE.Vector3(); camera.getWorldDirection(dir); dir.y=0; if(dir.length()>0)dir.normalize();
   const right=new THREE.Vector3().crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();
   const move=new THREE.Vector3();
-  if(keys['KeyW']||keys['ArrowUp'])move.add(dir);
-  if(keys['KeyS']||keys['ArrowDown'])move.sub(dir);
-  if(keys['KeyA']||keys['ArrowLeft'])move.sub(right);
-  if(keys['KeyD']||keys['ArrowRight'])move.add(right);
+  if(actionActive('up'))move.add(dir);
+  if(actionActive('down'))move.sub(dir);
+  if(actionActive('left'))move.sub(right);
+  if(actionActive('right'))move.add(right);
   if(move.length()>0){
     move.normalize();
     const np=playerObj.position.clone().add(move.clone().multiplyScalar(spd*dt));
@@ -1419,9 +1427,9 @@ function updatePlayer(dt){
 
 function updateViewMotion(dt){
   if(!camera||!gameStarted)return;
-  const moving=Boolean(keys['KeyW']||keys['KeyS']||keys['KeyA']||keys['KeyD']||keys['ArrowUp']||keys['ArrowDown']||keys['ArrowLeft']||keys['ArrowRight']);
-  const running=Boolean(keys['ShiftLeft']||keys['ShiftRight']);
-  const amp=P.aiming ? .006 : (running ? .022 : .014);
+  const moving=['up','down','left','right'].some(actionActive);
+  const running=Boolean(actionActive('run'));
+  const amp=menu.prefs.reduced?0:(P.aiming ? .006 : (running ? .022 : .014));
   if(moving&&P.onGround)viewBobTime+=dt*(running?11:7.5);
   const targetX=moving&&P.onGround?Math.sin(viewBobTime)*amp:0;
   const targetY=moving&&P.onGround?Math.abs(Math.cos(viewBobTime))*amp*.75:0;
@@ -1514,7 +1522,7 @@ function updateContract(event,payload){
 }
 function completeContract(){
   if(!contract||contract.completed)return;
-  contract.completed=true;
+  contract.completed=true;runContracts++;
   const rewardScore=contract.rewardScore;
   P.score+=rewardScore;
   grantXP(contract.rewardXp,false);
@@ -1563,60 +1571,48 @@ function showUpgradeMenu(){
 
   container.innerHTML='';container.className='locked';
   DOM.upgradeCountdown.hidden=false;
-  DOM.upgradeCountLabel.textContent='Приготовьтесь к выбору';
-  DOM.upgradeCountHint.textContent='Стрельба остановлена. Карточки пока заблокированы.';
-  document.getElementById('upgrade-subtitle').textContent=`Уровень ${P.level}! Улучшения откроются после отсчёта.`;
-
+  DOM.upgradeCountNumber.textContent='•';
+  DOM.upgradeCountLabel.textContent='Выбор улучшения';
+  DOM.upgradeCountHint.textContent='Отпустите кнопки мыши, затем выберите способность.';
+  document.getElementById('upgrade-subtitle').textContent=`Уровень ${P.level} · выберите одно улучшение`;
+  const clean=up=>up.name.replace(/^[^А-Яа-яЁёA-Za-z]+/u,'');
+  const deltas={dmg:()=>`×${P.dmgMult.toFixed(2)} → ×${(P.dmgMult+.2).toFixed(2)}`,hp:()=>`${P.maxHp} → ${P.maxHp+40} HP`,spd:()=>'+15% скорости',reload:()=>`${Math.round(P.reloadMult*100)}% → ${Math.round(Math.max(.15,P.reloadMult-.2)*100)}%`,crit:()=>`${Math.round(P.critChance*100)}% → ${Math.round(Math.min(.65,P.critChance+.12)*100)}%`,regen:()=>`${P.regen.toFixed(1)} → ${(P.regen+1.5).toFixed(1)}/с`,vamp:()=>'+10 HP за убийство',mag:()=>'+50% базового объёма',loot:()=>'+50% добычи',adr:()=> '×1,5 при HP < 30%',armor:()=>`${Math.round(P.armor*100)}% → ${Math.round(Math.min(.72,P.armor+.18)*100)}%`,instinct:()=>'+10% / −10%',explode:()=> 'Радиус 2,5 м',berserk:()=> '+40% при HP < 50%',radar:()=> 'Обнаружение целей',last:()=> '40% HP',death:()=> '×3 каждый 5-й',multi:()=>`${Math.round(P.multiShot*100)}% → ${Math.round(Math.min(.6,P.multiShot+.15)*100)}%`};
+  const owned=document.getElementById('upgrade-owned');
+  owned.textContent=ownedUpgrades.length?'Получено: '+ownedUpgrades.join(' · '):'Пока нет полученных улучшений';
   const finishChoice=(up)=>{
     if(!upgradeChoiceArmed||token!==upgradeCountdownToken||gameOver)return;
     upgradeChoiceArmed=false;++upgradeCountdownToken;
-    up.apply();
+    up.apply();ownedUpgrades.push(clean(up));
     screen.style.display='none';container.innerHTML='';
-    updateHUD();showMsg(up.name+'!',2200);
+    updateHUD();showMsg(clean(up)+'!',2200);
     if(upgradeQueue>0){
-      upgradeQueue--;
-      gamePaused=true;
-      setTimeout(()=>showUpgradeMenu(),520);
+      upgradeQueue--;gamePaused=true;setTimeout(()=>showUpgradeMenu(),520);
     }else{
-      gamePaused=false;
-      requestPointerLockSafe();
+      gamePaused=true;requestPointerLockSafe();
     }
     updateCursorState();
   };
-
-  options.forEach(up=>{
-    const div=document.createElement('div');
-    div.className=`ucard ${up.tierClass} disabled`;
-    div.innerHTML=`<div class="tier">${up.tierLabel}</div><h3>${up.name}</h3><p>${up.desc}</p>`;
-    div.addEventListener('click',()=>finishChoice(up));
-    container.appendChild(div);
+  options.forEach((up,i)=>{
+    const card=document.createElement('button');card.type='button';card.disabled=true;
+    card.className=`ucard ${up.tierClass}`;
+    const tier=document.createElement('span');tier.className='tier';tier.textContent=up.tierLabel;
+    card.append(tier);card.insertAdjacentHTML('beforeend',ForestHunter.ui.icon(up.id,true));
+    const name=document.createElement('h3');name.textContent=clean(up);
+    const delta=document.createElement('strong');delta.className='perk-delta';delta.textContent=deltas[up.id]?.()||'';
+    const desc=document.createElement('p');desc.textContent=up.desc.replace('каждый kill','каждое убийство');
+    const key=document.createElement('kbd');key.textContent=`[${i+1}]`;
+    card.append(name,delta,desc,key);let freshPointer=false;
+    card.addEventListener('pointerdown',e=>{freshPointer=upgradeChoiceArmed&&e.button===0;});
+    card.addEventListener('click',e=>{if(e.detail>0&&!freshPointer)return;finishChoice(up);});container.append(card);
   });
-  screen.style.display='flex';
-  updateCursorState();
-
-  const steps=['3','2','1'];let index=0;
-  const showStep=()=>{
+  screen.style.display='flex';updateCursorState();
+  setTimeout(()=>{
     if(token!==upgradeCountdownToken||gameOver)return;
-    DOM.upgradeCountNumber.textContent=steps[index];
-    DOM.upgradeCountNumber.style.animation='none';void DOM.upgradeCountNumber.offsetWidth;DOM.upgradeCountNumber.style.animation='countPulse .68s ease-out both';
-    index++;
-    if(index<steps.length)setTimeout(showStep,760);
-    else setTimeout(()=>{
-      if(token!==upgradeCountdownToken||gameOver)return;
-      DOM.upgradeCountNumber.textContent='✓';
-      DOM.upgradeCountLabel.textContent='Выбирайте улучшение';
-      DOM.upgradeCountHint.textContent='Теперь карточки активны. Нужен новый отдельный клик.';
-      document.getElementById('upgrade-subtitle').textContent=`Уровень ${P.level}! Выберите улучшение (доступно ${options.length}):`;
-      setTimeout(()=>{
-        if(token!==upgradeCountdownToken||gameOver)return;
-        DOM.upgradeCountdown.hidden=true;container.className='ready';
-        container.querySelectorAll('.ucard').forEach(card=>card.classList.remove('disabled'));
-        // Дополнительная короткая блокировка гарантирует, что старый клик стрельбы не станет выбором.
-        setTimeout(()=>{if(token===upgradeCountdownToken)upgradeChoiceArmed=true;},260);
-      },420);
-    },760);
-  };
-  showStep();
+    DOM.upgradeCountdown.hidden=true;container.className='ready';
+    container.querySelectorAll('button').forEach(card=>card.disabled=false);
+    upgradeChoiceArmed=true;container.querySelector('button')?.focus({preventScroll:true});
+  },550);
+
 }
 
 // ===== HUD =====
@@ -1695,6 +1691,10 @@ function showMsg(txt,dur){
 function isUpgradeOpen(){
   return document.getElementById('upgrade-screen').style.display==='flex';
 }
+function actionActive(action){
+  const aliases={up:['ArrowUp'],down:['ArrowDown'],left:['ArrowLeft'],right:['ArrowRight'],run:menu.prefs.keys.run==='ShiftLeft'?['ShiftRight']:[]};
+  return Boolean(keys[menu.prefs.keys[action]]||(aliases[action]||[]).some(k=>keys[k]));
+}
 function resetCombatInput(){
   keys={};
   shooting=false;
@@ -1712,27 +1712,40 @@ function updateCursorState(){
   document.body.classList.toggle('gameplay-active',gameStarted&&!showCursor);
   if(renderer&&renderer.domElement)renderer.domElement.style.cursor=showCursor?'default':'none';
 }
+function pointerLockFailed(){
+  if(!lockPending)return;
+  clearTimeout(lockTimer);lockPending=false;
+  if(gameStarted&&!gameOver&&!isUpgradeOpen()){
+    setPaused(true,false);
+    document.getElementById('menu-status').textContent='Не удалось захватить мышь. Нажмите «Продолжить охоту», чтобы повторить.';
+    menu.toast('Захват мыши недоступен. Охота приостановлена.');
+  }
+}
 function requestPointerLockSafe(){
-  if(!renderer||!renderer.domElement||document.pointerLockElement===renderer.domElement)return;
+  if(!renderer||!renderer.domElement||gameOver||isUpgradeOpen())return;
+  if(document.pointerLockElement===renderer.domElement){gamePaused=false;document.getElementById('pause-screen').style.display='none';updateCursorState();return;}
+  if(lockPending)return;
+  lockPending=true;gamePaused=true;resetCombatInput();updateCursorState();
+  lockTimer=setTimeout(pointerLockFailed,1800);
   try{
     const result=renderer.domElement.requestPointerLock();
-    if(result&&typeof result.catch==='function')result.catch(()=>{});
-  }catch(e){}
+    if(result&&typeof result.catch==='function')result.catch(pointerLockFailed);
+  }catch(e){pointerLockFailed();}
 }
 function setPaused(paused,requestLock=true){
   if(!gameStarted||gameOver||isUpgradeOpen())return;
-  gamePaused=Boolean(paused);
   const ps=document.getElementById('pause-screen');
-  if(gamePaused){
-    resetCombatInput();
-    ps.style.display='flex';
+  if(paused){
+    clearTimeout(lockTimer);lockPending=false;gamePaused=true;
+    resetCombatInput();ps.style.display='flex';
     const w=P.weapons[P.curWeapon];
     document.getElementById('pw').textContent=w?`Оружие: ${w.name}`:'Оружие: нет';
+    menu.pauseStats(P,SETTINGS.difficulty,runSeconds,runContracts);
     if(document.pointerLockElement)document.exitPointerLock();
-  }else{
-    ps.style.display='none';
-    if(requestLock)requestPointerLockSafe();
-    setTimeout(processUpgradeQueue,0);
+    menu.focus('resume-btn');
+  }else if(requestLock){
+    document.getElementById('menu-status').textContent='';
+    requestPointerLockSafe();
   }
   updateCursorState();
 }
@@ -1750,16 +1763,12 @@ function saveBestScore(score,kills,level){
   writeJson('forestHunterBest',best);
   return best;
 }
-function updateRecordText(){
-  const best=readBestScore();
-  const el=document.getElementById('start-record');
-  if(el)el.textContent=best.score>0?`Рекорд: ${best.score} очков · ${best.kills} убийств · ур. ${best.level}`:'Рекорд пока не установлен';
-}
+function updateRecordText(){menu.refreshRecords();}
 async function toggleFullscreen(){
   try{
     if(!document.fullscreenElement)await document.documentElement.requestFullscreen();
     else await document.exitFullscreen();
-  }catch(e){showMsg('Полноэкранный режим недоступен в этом браузере',1800);}
+  }catch(e){menu.toast('Полноэкранный режим недоступен в этом браузере');}
 }
 function updateFullscreenButtons(){
   document.querySelectorAll('.fullscreen-btn').forEach(btn=>{btn.textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';});
@@ -1797,8 +1806,11 @@ function updateAdaptivePerformance(dt){
     addFeed(next>0?'⚙ Автооптимизация снизила нагрузку':'✨ Полное качество восстановлено',2600);
   }
 }
+function updateMenuBackground(){
+  document.body.classList.toggle('ui-live-background',Boolean(!gameStarted&&previewCamera&&menu.prefs.liveBackground&&!menu.prefs.reduced&&SETTINGS.quality!=='low'&&!matchMedia('(prefers-reduced-motion: reduce)').matches));
+}
 function setQuality(value,notify=false){
-  SETTINGS.quality=value;
+  SETTINGS.quality=value;updateMenuBackground();
   if(notify)PERF.adaptiveLevel=0;
   if(!renderer)return;
   renderer.toneMappingExposure=value==='low' ? .98 : (value==='high' ? 1.08 : 1.03);
@@ -1815,20 +1827,8 @@ function syncSettingControls(source){
 function applySettingControl(el,notify=false){
   syncSettingControls(el);
   if(el.classList.contains('difficulty-select')){
-    const oldDiff=SETTINGS.diff;
+    if(gameStarted){el.value=SETTINGS.difficulty;return;}
     SETTINGS.difficulty=el.value;SETTINGS.diff=DIFFICULTIES[el.value]||DIFFICULTIES.normal;
-    if(gameStarted&&oldDiff!==SETTINGS.diff){
-      boars.forEach(b=>{
-        if(b.dead||b.dying||b.removed)return;
-        const hpPct=b.hp/Math.max(1,b.maxHp),v=b.variant||{hp:1,speed:1,dmg:1};
-        b.maxHp=b.isBoss?Math.round(2400*b.lm*SETTINGS.diff.enemyHp):Math.round(330*b.lm*v.hp*SETTINGS.diff.enemyHp);
-        b.hp=Math.max(1,Math.round(b.maxHp*hpPct));
-        b.speed=b.isBoss?Math.min(6.8*b.lm*SETTINGS.diff.enemySpeed,10.8):Math.min((4.0)*b.lm*v.speed*SETTINGS.diff.enemySpeed,10.5);
-        b.damage=b.isBoss?Math.round(30*b.lm*SETTINGS.diff.enemyDmg):Math.round(13*b.lm*v.dmg*SETTINGS.diff.enemyDmg);
-        b.updateHPBar();
-      });
-      addFeed(`⚙ Сложность: ${SETTINGS.diff.label}`);
-    }
   }
   if(el.classList.contains('quality-select'))setQuality(el.value,notify);
   if(el.classList.contains('sensitivity-range')){
@@ -1856,7 +1856,7 @@ function initSettingsControls(){
   document.querySelectorAll('#start-settings select,#start-settings input').forEach(el=>applySettingControl(el,false));
 }
 function spawnInitialBoars(){
-  const count=Math.min(CFG.startBoars,getBoarCap());
+  const count=Math.min(CFG.startBoars,boarCap(P.level,CFG,SETTINGS.diff.capBonus));
   for(let i=0;i<count;i++){
     const pos=findSafeSpawn(playerObj.position,32,54,24);
     boars.push(new Boar(pos,1,false,chooseVariant(P.level,Math.random())));
@@ -1868,6 +1868,7 @@ function init(){
   cacheDom();
   loadSavedSettings();
   initSettingsControls();
+  menu.init({isStarted:()=>gameStarted,fullscreen:toggleFullscreen,updateFullscreen:updateFullscreenButtons,resetSettings:()=>{document.querySelectorAll('#start-settings select,#start-settings input').forEach(el=>{if(el.classList.contains('difficulty-select')&&gameStarted)return;el.value=el.classList.contains('difficulty-select')?'normal':el.classList.contains('quality-select')?'medium':el.classList.contains('sensitivity-range')?'100':'70';applySettingControl(el,false);});},sound:()=>{audio.resume();snd('ui');},resumeAudio:()=>audio.resume(),preferencesChanged:p=>{audio.setChannelVolume('effects',p.effectVolume/100);audio.setChannelVolume('interface',p.interfaceVolume/100);audio.setChannelVolume('music',p.musicVolume/100);updateMenuBackground();}});
   updateRecordText();
   updateFullscreenButtons();
   initRuntimeCache();
@@ -1915,6 +1916,8 @@ function init(){
   FX._init();
   environment.createWorld();
   setQuality(SETTINGS.quality,false);
+  previewCamera=new THREE.PerspectiveCamera(54,window.innerWidth/window.innerHeight,.1,800);
+  updateMenuBackground();
   initWeapons();
 
   // Первые противники создаются после выбора сложности и нажатия «Начать охоту».
@@ -1953,19 +1956,33 @@ function init(){
     const sens=SETTINGS.sensitivity;
     playerObj.rotation.y-=e.movementX*sens;
     camera.rotation.x-=e.movementY*sens;
-    weaponSwayX=Math.max(-.035,Math.min(.035,-e.movementX*.00028));
-    weaponSwayY=Math.max(-.025,Math.min(.025,e.movementY*.00022));
+    weaponSwayX=menu.prefs.reduced?0:Math.max(-.035,Math.min(.035,-e.movementX*.00028));
+    weaponSwayY=menu.prefs.reduced?0:Math.max(-.025,Math.min(.025,e.movementY*.00022));
     camera.rotation.x=Math.max(-Math.PI/2,Math.min(Math.PI/2,camera.rotation.x));
   });
   document.addEventListener('pointerlockchange',()=>{
     updateCursorState();
-    if(document.pointerLockElement===renderer.domElement)return;
+    if(document.pointerLockElement===renderer.domElement){
+      if(lockPending){clearTimeout(lockTimer);lockPending=false;gamePaused=false;document.getElementById('pause-screen').style.display='none';updateCursorState();setTimeout(processUpgradeQueue,0);}else if(gamePaused||gameOver||isUpgradeOpen()){document.exitPointerLock();}
+      return;
+    }
+    if(lockPending){pointerLockFailed();return;}
     if(gameStarted&&!gameOver&&!gamePaused&&!isUpgradeOpen()){
       lastPointerUnlockAt=performance.now();
       setPaused(true,false);
     }
   });
+  document.addEventListener('pointerlockerror',pointerLockFailed);
   document.addEventListener('keydown',e=>{
+    if(menu.dialogOpen()||e.defaultPrevented)return;
+    if(isUpgradeOpen()){
+      if(!upgradeChoiceArmed||e.repeat){if(e.code==='Enter'||e.code==='Space'||/^Digit[1-5]$/.test(e.code))e.preventDefault();return;}
+      const cards=[...document.querySelectorAll('#uopts button:not(:disabled)')];
+      const i=cards.indexOf(document.activeElement);
+      if(/^Digit[1-5]$/.test(e.code)){e.preventDefault();cards[Number(e.code.slice(-1))-1]?.click();}
+      else if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();cards[(Math.max(0,i)+(e.code==='ArrowRight'?1:cards.length-1))%cards.length]?.focus();}
+      return;
+    }
     if(e.code==='Escape'){
       e.preventDefault();
       if(!gameStarted||gameOver||isUpgradeOpen())return;
@@ -1976,17 +1993,22 @@ function init(){
       else setPaused(true,false);
       return;
     }
+    if(!gameStarted||gameOver||gamePaused||document.pointerLockElement!==renderer.domElement)return;
     keys[e.code]=true;
-    if(!gameStarted||gameOver||gamePaused)return;
-    if(e.code==='Space'&&!e.repeat)jumpQueued=true;
-    if(e.code==='KeyR'||e.code==='KeyK')reload();
+    if(menu.keyAction(e.code)==='jump'&&!e.repeat){e.preventDefault();jumpQueued=true;}
+    if(menu.keyAction(e.code)==='reload'||(e.code==='KeyK'&&menu.prefs.keys.reload==='KeyR'&&!menu.keyAction(e.code)))reload();
     if(e.code>='Digit1'&&e.code<='Digit9')switchWeapon(parseInt(e.code[5])-1);
   });
   document.addEventListener('keyup',e=>{keys[e.code]=false;});
   document.addEventListener('mousedown',e=>{
     if(!gameStarted||gamePaused||gameOver)return;
     if(document.pointerLockElement!==renderer.domElement){requestPointerLockSafe();updateCursorState();return;}
-    if(e.button===0){shooting=true;shootOnce=true;}
+    if(e.button===0&&!shooting){
+      shooting=true;shootOnce=true;
+      // A quick click may begin and end between two animation frames.
+      // The weapon gate still enforces reload, magazine and fire interval.
+      shoot();
+    }
     if(e.button===2){
       P.aiming=true;
       document.getElementById('crosshair').classList.add('aim');
@@ -2010,13 +2032,13 @@ function init(){
       camera.fov=75; camera.updateProjectionMatrix();
     }
   });
-  document.addEventListener('contextmenu',e=>e.preventDefault());
+  document.addEventListener('contextmenu',e=>{if(gameStarted&&!gamePaused&&!gameOver)e.preventDefault();});
   document.getElementById('start-btn').addEventListener('click',()=>{
     if(gameStarted)return;
     document.getElementById('start-screen').style.display='none';
     document.getElementById('hud').style.display='block';
-    gameStarted=true;
-    gamePaused=false;
+    gameStarted=true;updateMenuBackground();
+    gamePaused=true;
     updateCursorState();
     spawnInitialBoars();
     startNewContract();
@@ -2025,7 +2047,8 @@ function init(){
     audio.resume();
   });
   document.getElementById('resume-btn').addEventListener('click',()=>setPaused(false,true));
-  document.getElementById('restart-btn').addEventListener('click',()=>location.reload());
+  document.getElementById('new-hunt-btn').addEventListener('click',()=>{try{sessionStorage.setItem('forestHunterOpenHunt','1');}catch(e){}location.reload();});
+  document.getElementById('death-home-btn').addEventListener('click',()=>location.reload());
   document.querySelectorAll('.fullscreen-btn').forEach(btn=>btn.addEventListener('click',toggleFullscreen));
   document.addEventListener('fullscreenchange',updateFullscreenButtons);
   window.addEventListener('blur',()=>{if(gameStarted&&!gamePaused&&!gameOver&&!isUpgradeOpen())setPaused(true,false);else resetCombatInput();});
@@ -2033,10 +2056,12 @@ function init(){
   window.addEventListener('resize',()=>{
     camera.aspect=window.innerWidth/window.innerHeight;
     camera.updateProjectionMatrix();
+    if(previewCamera){previewCamera.aspect=camera.aspect;previewCamera.updateProjectionMatrix();}
     renderer.setSize(window.innerWidth,window.innerHeight,false);
   });
 
-  updateCursorState();
+  updateCursorState();menu.focus('hunt-btn');
+  try{if(sessionStorage.getItem('forestHunterOpenHunt')){sessionStorage.removeItem('forestHunterOpenHunt');menu.open('hunt',document.getElementById('hunt-btn'));}}catch(e){}
   animate();
   document.documentElement.dataset.forestBoot='ready';
 }
@@ -2047,6 +2072,7 @@ function animate(){
   _frameN++;
   const dt=Math.min(clock.getDelta(),0.1);
   if(gameStarted&&!gamePaused&&!gameOver){
+    runSeconds+=dt;
     updateCombo(dt);
     spawnTimer+=dt*1000;
     if(spawnTimer>=CFG.respawnDelay*SETTINGS.diff.spawnMult){spawnTimer=0;spawnBoar();}
@@ -2073,8 +2099,18 @@ function animate(){
     }
     checkPickups();
     if(_frameN%4===0)updateHUD();
+    if(_frameN%30===0&&menu.prefs.fps)document.getElementById('fps-indicator').textContent='FPS '+Math.round(PERF.lastFps);
   }
   if(deathCinematic)updateDeathCinematic(dt);
+  if(!gameStarted){
+    if(document.body.classList.contains('ui-live-background')&&previewCamera){
+      const now=performance.now();if(now-lastPreviewFrame>=83){lastPreviewFrame=now;previewClock+=.0025;
+        previewCamera.position.set(26+Math.sin(previewClock)*5,6.4,39+Math.cos(previewClock)*5);
+        previewCamera.lookAt(-12,2,-20);renderer.render(scene,previewCamera);
+      }
+    }
+    return;
+  }
   renderer.render(scene,camera);
 }
 

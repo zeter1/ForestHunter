@@ -21,7 +21,13 @@ Forest Hunter развивается как browser-first Three.js/WebGL FPS с 
 11. `src/audio/audio-system.js` — Web Audio.
 12. `src/ui/dom-cache.js` — DOM cache.
 13. `src/ui/hud-model.js` — HUD model.
-14. `src/game/runtime.js` — Three.js entities, input, raycasts/effects и side-effect orchestration.
+14. `src/ui/menu-icons.js` — набор оригинальных SVG-иконок.
+15. `src/ui/menu-locale.js` — локализация меню RU/EN.
+16. `src/ui/menu-controller.js` — диалог, общий компонент настроек, предпочтения, клавиши, рекорды, история.
+17. `src/game/runtime.js` — Three.js entities, input, raycasts/effects и side-effect orchestration.
+
+CSS меню вынесен в `src/styles/menu.css`; `src/assets/` хранит векторный фон и favicon. Runtime владеет состоянием забега, очередью улучшений, pointer lock и фактическими игровыми параметрами. Menu controller владеет навигацией, фокусом, настройками интерфейса и локальным журналом. Старые ключи `forestHunterBest` и `forestHunterSettingsV2` совместимы; новые настройки и история используют собственные versioned storage keys.
+
 
 ## Deterministic simulation boundary
 

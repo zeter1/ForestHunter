@@ -7,7 +7,8 @@ const required=[
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
   'src/audio/audio-system.js',
-  'src/ui/dom-cache.js','src/ui/hud-model.js',
+  'src/ui/dom-cache.js','src/ui/hud-model.js','src/ui/menu-icons.js','src/ui/menu-locale.js','src/ui/menu-controller.js',
+  'src/styles/menu.css','src/assets/forest.svg','src/assets/forest-mark.svg','tests/menu-browser.mjs','tests/menu-contracts.mjs',
   'tests/contracts.mjs','tests/scenarios.mjs','tests/fixtures/forest-replay.json',
   'docs/ARCHITECTURE.md','CHANGELOG.md'
 ];
@@ -20,7 +21,7 @@ const ordered=[
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
   'src/audio/audio-system.js',
-  'src/ui/dom-cache.js','src/ui/hud-model.js',
+  'src/ui/dom-cache.js','src/ui/hud-model.js','src/ui/menu-icons.js','src/ui/menu-locale.js','src/ui/menu-controller.js',
   'src/game/runtime.js'
 ];
 let last=-1;
