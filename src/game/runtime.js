@@ -932,7 +932,7 @@ function shoot(){
   const now=performance.now();
   const fireGate=weaponFireGate(w,{shootOnce,now});
   if(fireGate==='blocked')return;
-  if(fireGate==='empty'){shootOnce=false;snd('empty');if(w&&w.totalAmmo>0)startReload(w,true);return;}
+  if(fireGate==='empty'){shootOnce=false;w.lastShot=now;snd('empty');if(w.totalAmmo>0)startReload(w,true);return;}
 
   // Traps and mines are placed in front of the player instead of firing a ray.
   if(w.deployable){
@@ -947,6 +947,9 @@ function shoot(){
   w.lastShot=now;w.curAmmo--;
   snd(w.type);
 
+  // Resolve this shot from the current aim, before visual recoil changes the camera.
+  playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+  const rc=_shootRay;rc.setFromCamera(_screenCenter,camera);
   const mpos=new THREE.Vector3(0,-0.12,-0.88).applyMatrix4(camera.matrixWorld);
   FX.flash(mpos);FX.shell(mpos,w.type);
   if(w.model){w.model.position.z+=w.type==='shotgun'||w.type==='sniper'?0.055:0.025;}
@@ -966,9 +969,6 @@ function shoot(){
   if(damageState.deadly)showMsg('☠ СМЕРТЕЛЬНЫЙ ВЫСТРЕЛ!',700);
 
   const spread=shotSpread(w.spread,P.aiming);
-  // Shooting happens before renderer.render(), so refresh transforms explicitly.
-  playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);
-  const rc=_shootRay;rc.setFromCamera(_screenCenter,camera);
   const origin=rc.ray.origin.clone();
   const fire=(dir,dmgMult=1,visual=true)=>{
     const d=dir.clone();d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
@@ -1065,21 +1065,23 @@ function doHit(rc,dmg,startPos,crit,opts={}){
   });
 
 
+  // The pure selector returns only type and distance; geometry stays in runtime.
   if(first.type==='obstacle'){
-    if(opts.visualTracer!==false)FX.tracer(startPos,first.data.point,opts.weaponType);
-    FX.impact(first.data.point,false);
-    if(hasBlast)explode(first.data.point,opts.explosionRadius,opts.explosionDmg*0.8);
+    const point=obstacle.point;
+    if(opts.visualTracer!==false)FX.tracer(startPos,point,opts.weaponType);
+    FX.impact(point,false);
+    if(hasBlast)explode(point,opts.explosionRadius,opts.explosionDmg*0.8);
     return;
   }
   if(first.type==='prop'){
-    const {hit,prop}=first.data;
+    const {hit,prop}=propHit;
     if(opts.visualTracer!==false)FX.tracer(startPos,hit.point,opts.weaponType);
     damageProp(prop,dmg,hit.point);
     if(hasBlast)explode(hit.point,opts.explosionRadius,opts.explosionDmg*0.75);
     return;
   }
   if(first.type==='boar'){
-    const {hit:h,boar}=first.data;
+    const {hit:h,boar}=liveHit;
     const headshot=userDataUp(h.object,'hitZone')==='head'&&!hasBlast;
     const dealt=dmg*(headshot?1.8:1);
     if(opts.visualTracer!==false)FX.tracer(startPos,h.point,opts.weaponType);
@@ -2001,7 +2003,12 @@ function init(){
   document.addEventListener('mousedown',e=>{
     if(!gameStarted||gamePaused||gameOver)return;
     if(document.pointerLockElement!==renderer.domElement){requestPointerLockSafe();updateCursorState();return;}
-    if(e.button===0){shooting=true;shootOnce=true;}
+    if(e.button===0&&!shooting){
+      shooting=true;shootOnce=true;
+      // A quick click may begin and end between two animation frames.
+      // The weapon gate still enforces reload, magazine and fire interval.
+      shoot();
+    }
     if(e.button===2){
       P.aiming=true;
       document.getElementById('crosshair').classList.add('aim');

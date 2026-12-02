@@ -14,7 +14,7 @@
   function weaponFireGate(weapon,{shootOnce=false,now=0}={}){
     if(!weapon||weapon.reloading)return 'blocked';
     if(!weapon.auto&&!shootOnce)return 'blocked';
-    if(Number(now)-Number(weapon.lastShot||0)<1000/Math.max(1,Number(weapon.rof)||1))return 'blocked';
+    if(Number(now)-Number(weapon.lastShot||0)<1000/Math.max(.01,Number(weapon.rof)||1))return 'blocked';
     if(Number(weapon.curAmmo||0)<=0)return 'empty';
     return 'ready';
   }

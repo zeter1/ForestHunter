@@ -23,6 +23,17 @@ assert.equal(ai.chargeSpeed(5,'normal'),16);
 const weapon=combat.createWeapon({type:'rifle',mag:30,ammo:90,rof:600,reload:2,dmg:20,spread:.1});
 assert.equal(weapon.curAmmo,30);assert.equal(weapon.totalAmmo,90);
 assert.equal(combat.weaponFireGate(weapon,{shootOnce:true,now:2000}),'ready');
+const slowWeapon=combat.createWeapon({type:'sniper',mag:5,ammo:30,rof:.75,reload:3.2,dmg:280});
+slowWeapon.lastShot=2000;
+assert.equal(combat.weaponFireGate(slowWeapon,{shootOnce:true,now:3000}),'blocked');
+assert.equal(combat.weaponFireGate(slowWeapon,{shootOnce:true,now:3334}),'ready');
+assert.equal(combat.weaponFireGate(slowWeapon,{shootOnce:false,now:4000}),'blocked');
+// The selector is geometry-agnostic: runtime must use the matching original hit record.
+assert.deepEqual(combat.selectHitCandidate({boarDistance:10,range:130}),{type:'boar',distance:10});
+assert.deepEqual(combat.selectHitCandidate({obstacleDistance:4,obstacleKind:'tree',boarDistance:10}),{type:'obstacle',distance:4});
+assert.deepEqual(combat.selectHitCandidate({propDistance:5,boarDistance:10}),{type:'prop',distance:5});
+assert.deepEqual(combat.selectHitCandidate({boarDistance:150,range:130}),{type:'none',distance:130});
+
 weapon.curAmmo=0;assert.equal(combat.weaponFireGate(weapon,{shootOnce:true,now:2000}),'empty');
 weapon.curAmmo=10;
 const shot=combat.computeShotDamage({baseDamage:20,dmgMult:1.5,berserker:true,hp:40,maxHp:100,deadlyShot:true,shotCount:5,critChance:.5,critRoll:.2});
