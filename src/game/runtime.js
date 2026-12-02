@@ -30,7 +30,7 @@ let gameStarted=false, gamePaused=false, gameOver=false;
 let keys={}, shooting=false, shootOnce=false;
 let boars=[], pickups=[], structureBoxes=[];
 let upgradeQueue=0;
-let bossActive=false, bossBoar=null, bossSpawnPending=false;
+let bossActive=false, bossBoar=null, bossSpawnPending=false, bossSpawnAt=0;
 let jumpQueued=false, spawnTimer=0, lastHeadshotShot=-1;
 let contract=null, lastContractId='', contractSerial=0;
 let shootableProps=[], _propMeshes=[], deployables=[];
@@ -786,12 +786,8 @@ class Boar{
 function scheduleBossSpawn(delay=2500){
   if(bossActive||bossSpawnPending||gameOver)return;
   bossSpawnPending=true;
-  setTimeout(()=>{
-    bossSpawnPending=false;
-    if(gameOver)return;
-    if(gamePaused||isUpgradeOpen()){scheduleBossSpawn(900);return;}
-    spawnBoss();
-  },delay);
+  // Like contracts and combo timers, the warning delay uses active hunt time.
+  bossSpawnAt=runSeconds+delay/1000;
 }
 function spawnBoss(){
   if(bossActive||gameOver||gamePaused)return;
@@ -1346,7 +1342,7 @@ function finishDeathScreen(){
 }
 function playerDie(fromPos=null){
   if(gameOver||deathCinematic)return;
-  gameOver=true;menu.close();clearTimeout(lockTimer);lockPending=false;
+  gameOver=true;bossSpawnPending=false;bossSpawnAt=0;menu.close();clearTimeout(lockTimer);lockPending=false;
   ++upgradeCountdownToken;upgradeChoiceArmed=false;
   resetCombatInput();
   if(document.pointerLockElement)document.exitPointerLock();
@@ -2072,6 +2068,7 @@ function animate(){
   const dt=Math.min(clock.getDelta(),0.1);
   if(gameStarted&&!gamePaused&&!gameOver){
     runSeconds+=dt;
+    if(bossSpawnPending&&runSeconds>=bossSpawnAt){bossSpawnPending=false;bossSpawnAt=0;spawnBoss();}
     if(contract?.completed&&runSeconds>=contract.nextAt)startNewContract();
     updateCombo(dt);
     spawnTimer+=dt*1000;
@@ -2081,25 +2078,29 @@ function animate(){
     updateViewMotion(dt);
     environment.updateEnvironmentVisuals(dt);
     const pp=playerObj.position;
-    for(let i=boars.length-1;i>=0;i--){if(!boars[i].removed)boars[i].update(dt,pp);}
-    for(let i=pickups.length-1;i>=0;i--){
-      const p=pickups[i];
-      p.update(dt);
-      if(p.age>CFG.pickupLifetime&&playerObj.position.distanceToSquared(p.mesh.position)>900)removePickupAt(i);
+    for(let i=boars.length-1;i>=0&&!gameOver;i--){if(!boars[i].removed)boars[i].update(dt,pp);}
+    // A lethal AI attack ends the hunt immediately. Do not collect loot, fire
+    // or award deployable kills later in the same frame.
+    if(!gameOver){
+      for(let i=pickups.length-1;i>=0;i--){
+        const p=pickups[i];
+        p.update(dt);
+        if(p.age>CFG.pickupLifetime&&playerObj.position.distanceToSquared(p.mesh.position)>900)removePickupAt(i);
+      }
+      FX.update(dt);
+      updateDeployables(dt);
+      updateReloads(dt);
+      if(_frameN%2===0)environment.updateCampfires(performance.now()*0.003);
+      // Shoot handling
+      const w=P.weapons[P.curWeapon];
+      if(shooting&&w){
+        if(w.auto)shoot();
+        else if(shootOnce)shoot();
+      }
+      checkPickups();
+      if(_frameN%4===0)updateHUD();
+      if(_frameN%30===0&&menu.prefs.fps)document.getElementById('fps-indicator').textContent='FPS '+Math.round(PERF.lastFps);
     }
-    FX.update(dt);
-    updateDeployables(dt);
-    updateReloads(dt);
-    if(_frameN%2===0)environment.updateCampfires(performance.now()*0.003);
-    // Shoot handling
-    const w=P.weapons[P.curWeapon];
-    if(shooting&&w){
-      if(w.auto)shoot();
-      else if(shootOnce)shoot();
-    }
-    checkPickups();
-    if(_frameN%4===0)updateHUD();
-    if(_frameN%30===0&&menu.prefs.fps)document.getElementById('fps-indicator').textContent='FPS '+Math.round(PERF.lastFps);
   }
   if(deathCinematic)updateDeathCinematic(dt);
   if(!gameStarted){

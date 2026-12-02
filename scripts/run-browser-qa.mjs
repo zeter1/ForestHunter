@@ -8,7 +8,11 @@ const base = resolve(root, process.env.QA_OUTPUT || 'qa-output/browser');
 mkdirSync(base, { recursive: true });
 const out = mkdtempSync(join(base, 'run-'));
 const serverLog = join(out, 'http.log');
-const suites = ['combat-browser', 'menu-browser', 'progression-browser'];
+// Random natural hunts are diagnostic only. The default CI gate uses bounded,
+// reproducible integration fixtures and preserves all previous suites.
+const suites = process.argv.includes('--natural') ? ['natural-hunt'] :
+  process.argv.includes('--lifecycle') ? ['lifecycle-browser'] :
+  ['combat-browser', 'menu-browser', 'progression-browser', 'lifecycle-browser'];
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 // Bind only to loopback and let the OS choose a free port; a threaded
