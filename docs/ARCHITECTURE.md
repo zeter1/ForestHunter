@@ -61,6 +61,8 @@ Runtime назначает завершённому контракту nextAt о
 
 CI выполняет:
 
-`syntax → structural validation → contract tests → deterministic replay scenarios → headless Chrome/WebGL boot → diff hygiene`.
+`syntax → structural validation → contract tests → deterministic replay scenarios → menu contracts → headless Chrome/WebGL boot → diff hygiene`.
 
-Headless boot подтверждает initialization до `data-forest-boot="ready"`. Pointer lock, Web Audio, реальный GPU performance, feel стрельбы и полный баланс остаются interactive/manual proof layers.
+Отдельный job `browser-regressions` использует `npm ci`, Playwright 1.65.2 и поставляемый им Chromium, Node.js 24.13.0 и Python 3. `scripts/run-browser-qa.mjs` выделяет свободный loopback-порт, запускает threaded HTTP-сервер с очередью 64, выполняет combat/menu/progression последовательно и возвращает ошибку, если любой набор завершился неуспешно. `tests/browser-diagnostics.mjs` регистрирует ошибки страницы, сетевые сбои, предупреждения и ошибки консоли; при наличии открытой страницы сохраняет скриншот отказа. CI загружает журналы, summary и скриншоты с retention 7 дней. Игровые модули не зависят от npm.
+
+Headless boot подтверждает initialization до `data-forest-boot="ready"`. Браузерные фикстуры расширяют покрытие Pointer Lock, UI, стрельбы и прогрессии; Web Audio, реальная GPU, feel стрельбы, естественный длинный забег и полный баланс остаются interactive/manual proof layers.

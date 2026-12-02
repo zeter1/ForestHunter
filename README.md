@@ -251,7 +251,7 @@ Environment ownership и чистая AI/combat/progression/HUD-математи
 
 ## Проверка и CI
 
-Workflow [`.github/workflows/validate.yml`](.github/workflows/validate.yml) запускается на изменениях `index.html`, `src/**`, `scripts/**` и workflow. Он проверяет:
+Workflow [`.github/workflows/validate.yml`](.github/workflows/validate.yml) запускается при push в main, Pull Request и вручную; фильтр изменений включает `index.html`, `src/**`, `tests/**`, `scripts/**`, `package.json`, `package-lock.json` и workflow. Он проверяет:
 
 - синтаксис всех JavaScript-файлов;
 - module structure и порядок bootstrap;
@@ -259,9 +259,10 @@ Workflow [`.github/workflows/validate.yml`](.github/workflows/validate.yml) за
 - deterministic replay scenarios для boar state machine, damage rolls, reload, hit ordering и deployables;
 - отсутствие возврата вынесенной simulation logic в runtime;
 - headless Chrome/WebGL boot до маркера `data-forest-boot="ready"`;
-- diff hygiene через `git diff --check`.
+- diff hygiene через `git diff --check`;
+- отдельный job `browser-regressions`: combat, menu и progression на Playwright/Chromium, журналы и скриншоты в артефакте `forest-browser-qa` (7 дней).
 
-CI **не доказывает** полный gameplay runtime: pointer lock, Web Audio, GPU performance, баланс и поведение AI требуют отдельного interactive/manual уровня.
+CI и браузерные регрессии не заменяют полный естественный забег: физическая GPU, Web Audio, баланс и длительная охота требуют отдельного interactive/manual уровня. Pointer Lock проверяется в браузерных сценариях, но не гарантируется для всех браузеров и окружений.
 
 ### Проверки UI 2.0
 
@@ -269,9 +270,23 @@ CI **не доказывает** полный gameplay runtime: pointer lock, We
 node tests/menu-contracts.mjs
 ```
 
-Браузерный smoke: установите Playwright в среде разработки (production-сборка не требует npm), запустите `python -m http.server 8765` и выполните `node tests/menu-browser.mjs`. По умолчанию тест использует Chromium Playwright; для локального Chrome установите `CHROME_PATH`, для отдельной установки Playwright — `PLAYWRIGHT_MODULE`. Скриншоты пишутся в `qa-output` или путь из `QA_OUTPUT`. Тесты разделяют реальное взаимодействие браузера и управляемую фикстуру улучшений/итогов.
+### Воспроизводимые браузерные регрессии
 
-Для проверки стрельбы в той же среде запустите `node tests/combat-browser.mjs`: управляемая браузерная фикстура проверяет урон в тело и голову, быстрый клик, препятствия, повреждение объектов, убийство и очки, автоматический огонь и перезарядку. Она не заменяет естественный игровой забег.
+Нужны Node.js 24.13.0, npm, Python 3 и доступ к CDN Three.js. Production-сборка по-прежнему не требует npm. Из корня проекта:
+
+```bash
+npm ci --ignore-scripts --no-audit --no-fund
+npx --no-install playwright install chromium
+npm run test:browser
+```
+
+На Linux при отсутствии системных библиотек используйте `npx --no-install playwright install --with-deps chromium` (в CI это отдельный шаг). Версии Playwright 1.65.2 и совместимого Chromium закреплены зависимостью и lockfile. На компьютере с другими установками Playwright можно установить `PLAYWRIGHT_SKIP_BROWSER_GC=1` перед установкой браузера, чтобы не удалять старые кэшированные версии.
+
+Runner `scripts/run-browser-qa.mjs` запускает локальный threaded HTTP-сервер на 127.0.0.1 со свободным портом, последовательно выполняет три набора и останавливает сервер. Ошибка любого набора возвращает ненулевой exit code; остальные наборы продолжаются для диагностики. Артефакты каждого запуска: `qa-output/browser/run-*/` или подкаталог `QA_OUTPUT`, включая `http.log`, `summary.json`, журналы наборов и скриншоты. При отказе запуска браузера скриншот невозможен, но журнал ошибки сохраняется. В CI артефакт доступен и при неуспехе, если файлы успели создаться.
+
+Наборы: `combat-browser.mjs` — стрельба, попадания, FOV и перезарядка; `menu-browser.mjs` — меню, шесть размеров, настройки, язык, управление, сохранения и UI-фикстуры; `progression-browser.mjs` — награды, игровое время контрактов, пауза, очередь улучшений и Pointer Lock.
+
+Отдельный сценарий можно запустить с собственным HTTP-сервером: `node tests/combat-browser.mjs`, `node tests/menu-browser.mjs` или `node tests/progression-browser.mjs`. По умолчанию адрес `http://127.0.0.1:8765/`; переменная `FOREST_URL` позволяет его переопределить при отдельном запуске. Для нестандартной локальной среды доступны `CHROME_PATH`, `PLAYWRIGHT_MODULE` и `PYTHON` (runner). Обычный воспроизводимый запуск не требует этих переопределений. Тестовые хуки вводятся только в браузерную фикстуру, не в production-код. Headless/SwiftShader не доказывает производительность физической GPU.
 
 ### Рекомендуемый runtime smoke test
 
