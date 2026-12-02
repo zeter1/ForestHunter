@@ -8,7 +8,10 @@ const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const errors=[],url=process.env.FOREST_URL||'http://127.0.0.1:8765/';
 const boot=async page=>{await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready',{},{timeout:30000});};
-const observe=page=>page.on('pageerror',e=>{errors.push(e.message);console.error('PAGEERROR',e.message);});
+const observe=page=>{
+ page.on('pageerror',e=>{errors.push(e.message);console.error('PAGEERROR',e.message);});
+ page.on('requestfailed',r=>console.error('REQUESTFAILED',r.url(),r.failure()?.errorText));
+};
 const shot=(page,name)=>page.screenshot({path:join(out,name+'.png')});
 try{
  for(const [w,h] of [[360,740],[390,844],[768,1024],[1280,720],[1920,1080],[3840,2160]]){
