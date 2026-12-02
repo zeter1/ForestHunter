@@ -6,6 +6,10 @@ Forest Hunter is a browser-based 3D FPS built with Three.js/WebGL. Hunt boars, c
 
 ## Get started
 
+**[Play online](https://dkoles.com/Games/ForestHunter/index.html)** in a desktop browser.
+
+For a local copy, follow the steps below.
+
 Download https://github.com/zeter1/ForestHunter/archive/refs/heads/main.zip and extract the whole folder. Open `index.html` in a desktop browser. For predictable development behavior, run this command from the project folder:
 
 ```sh
