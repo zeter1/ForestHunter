@@ -55,6 +55,9 @@ jobs:
       - name: Deterministic replay scenarios
         run: node tests/scenarios.mjs
 
+      - name: Menu contract tests
+        run: node tests/menu-contracts.mjs
+
       - name: Browser boot smoke
         shell: bash
         run: |

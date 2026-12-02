@@ -244,6 +244,8 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 /* Upgrade tier badge colors */
 .t2{} .t3{}
 </style>
+<link rel="stylesheet" href="src/styles/menu.css">
+<link rel="icon" type="image/svg+xml" href="src/assets/forest-mark.svg">
 <script id="three-src" src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
 if(!window.THREE){
@@ -254,106 +256,85 @@ if(!window.THREE){
 <body>
 <div id="gc">
 <!-- START -->
-<div id="start-screen">
-  <h1 class="title">🐗 FOREST HUNTER</h1>
-  <div class="subtitle">Выживай в лесу. Отстреливай кабанов. Прокачивайся.</div>
-  <div class="cinfo">
-    <div><strong>W/A/S/D</strong> — Движение</div>
-    <div><strong>SHIFT</strong> — Бег</div>
-    <div><strong>ПРОБЕЛ</strong> — Прыжок</div>
-    <div><strong>ЛКМ</strong> — Стрельба</div>
-    <div><strong>ПКМ</strong> — Прицел</div>
-    <div><strong>1–9</strong> — Смена оружия</div>
-    <div><strong>КОЛЕСО</strong> — Смена оружия</div>
-    <div><strong>R / К</strong> — Перезарядка</div>
-    <div><strong>ESC</strong> — Пауза</div>
+<div id="start-screen" role="region" aria-label="Главное меню">
+  <div class="menu-shell">
+    <section>
+      <div class="eyebrow">Survival FPS / одиночная игра</div>
+      <h1 class="menu-brand">Forest <span>Hunter</span></h1>
+      <div class="eyebrow">Ultimate Hunt</div>
+      <p class="menu-lead">Лес не прощает ошибок. Выживайте, выполняйте контракты и станьте легендой охоты.</p>
+      <nav class="menu-nav" aria-label="Главное меню">
+        <button type="button" class="menu-btn primary" data-action="hunt" data-icon="play" id="hunt-btn"><span>Начать охоту</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="settings" data-icon="settings"><span>Настройки</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="controls" data-icon="keyboard"><span>Управление</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="records" data-icon="trophy"><span>Рекорды и история</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="about" data-icon="info"><span>Об игре</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="contacts" data-icon="mail"><span>Контакты разработчика</span><span class="arrow" aria-hidden="true">›</span></button>
+      </nav>
+      <div class="menu-footer"><span>UI 2.0 · ПК / WebGL</span><button class="fullscreen-btn" type="button">На весь экран</button></div>
+      <button id="start-btn" type="button" hidden>Запуск</button>
+    </section>
+    <aside class="menu-aside" aria-label="Личный рекорд">
+      <div class="eyebrow">Личный рекорд</div><div class="record-score" id="start-record">—</div><p class="menu-lead">Очков за лучшую охоту</p>
+      <div class="menu-stat-grid"><div class="menu-stat"><span>Кабанов убито</span><strong id="best-kills">—</strong></div><div class="menu-stat"><span>Уровень</span><strong id="best-level">—</strong></div></div>
+      <p id="best-empty" class="menu-lead">Рекорд пока не установлен.</p><p class="menu-lead">Ваш прогресс хранится на этом устройстве.</p>
+    </aside>
   </div>
-  <div class="menu-settings" id="start-settings">
-    <label class="setting">Сложность
-      <select class="difficulty-select">
-        <option value="easy">Лёгкая</option>
-        <option value="normal" selected>Нормальная</option>
-        <option value="hard">Тяжёлая</option>
-      </select>
-    </label>
-    <label class="setting">Графика
-      <select class="quality-select">
-        <option value="low">Низкая</option>
-        <option value="medium" selected>Средняя</option>
-        <option value="high">Высокая</option>
-      </select>
-    </label>
-    <label class="setting">Чувствительность <span class="setting-value sensitivity-value">100%</span>
-      <input class="sensitivity-range" type="range" min="60" max="180" value="100" step="5">
-    </label>
-    <label class="setting">Громкость <span class="setting-value volume-value">70%</span>
-      <input class="volume-range" type="range" min="0" max="100" value="70" step="5">
-    </label>
-  </div>
-  <div class="menu-actions">
-    <button class="mbtn" id="start-btn" type="button">Начать охоту</button>
-    <button class="mbtn secondary fullscreen-btn" type="button">На весь экран</button>
-  </div>
-  <div class="menu-record" id="start-record"></div>
 </div>
-
 <!-- DEATH -->
-<div id="death-screen">
-  <h1>💀 ВЫ ПОГИБЛИ</h1>
-  <p>Ваш счёт: <span id="final-score" style="color:#ffaa00;font-weight:bold;font-size:34px;">0</span></p>
-  <p>Кабанов убито: <span id="final-kills">0</span></p>
-  <p>Уровень: <span id="final-level">1</span></p>
-  <p>Попаданий в голову: <span id="final-headshots">0</span></p>
-  <p>Лучшая серия: <span id="final-combo">0</span></p>
-  <p id="final-record" class="menu-record"></p>
-  <button class="mbtn" type="button" onclick="location.reload()">Новая охота</button>
+<div id="death-screen" role="region" aria-label="Итоги охоты">
+  <section class="menu-panel">
+    <div class="eyebrow">Отчёт охотника</div><h1>Охота завершена</h1>
+    <p id="final-new-record" hidden>Новый личный рекорд!</p>
+    <div class="eyebrow">Итоговый счёт</div><strong id="final-score">0</strong>
+    <div class="menu-stat-grid">
+      <div class="menu-stat"><span>Кабанов убито</span><strong id="final-kills">—</strong></div><div class="menu-stat"><span>Уровень</span><strong id="final-level">—</strong></div><div class="menu-stat"><span>Попаданий в голову</span><strong id="final-headshots">—</strong></div><div class="menu-stat"><span>Лучшая серия</span><strong id="final-combo">—</strong></div><div class="menu-stat"><span>Время охоты</span><strong id="final-time">—</strong></div><div class="menu-stat"><span>Контракты</span><strong id="final-contracts">—</strong></div>
+    </div><p id="final-record" class="menu-record"></p>
+    <div class="menu-nav">
+      <button id="new-hunt-btn" class="menu-btn primary" data-icon="restart" type="button">Новая охота</button>
+      <button id="death-home-btn" class="menu-btn" data-icon="home" type="button">Главное меню</button>
+      <button type="button" class="menu-btn " data-action="records" data-icon="trophy"><span>Журнал охот</span><span class="arrow" aria-hidden="true">›</span></button>
+    </div>
+  </section>
 </div>
-
 <!-- PAUSE -->
-<div id="pause-screen">
-  <h1>⏸ ПАУЗА</h1>
-  <div id="pw">Оружие: —</div>
-  <div class="cinfo" style="margin-bottom:18px;">
-    <div><strong>W/A/S/D</strong> — Движение</div>
-    <div><strong>SHIFT</strong> — Бег</div>
-    <div><strong>ЛКМ</strong> — Стрельба</div>
-    <div><strong>ПКМ</strong> — Прицел</div>
-    <div><strong>1–9</strong> — Оружие</div>
-    <div><strong>КОЛЕСО</strong> — Оружие</div>
-    <div><strong>R / К</strong> — Перезарядка</div>
-  </div>
-  <div class="menu-settings" id="pause-settings">
-    <label class="setting">Сложность
-      <select class="difficulty-select">
-        <option value="easy">Лёгкая</option>
-        <option value="normal" selected>Нормальная</option>
-        <option value="hard">Тяжёлая</option>
-      </select>
-    </label>
-    <label class="setting">Графика
-      <select class="quality-select">
-        <option value="low">Низкая</option>
-        <option value="medium" selected>Средняя</option>
-        <option value="high">Высокая</option>
-      </select>
-    </label>
-    <label class="setting">Чувствительность <span class="setting-value sensitivity-value">100%</span>
-      <input class="sensitivity-range" type="range" min="60" max="180" value="100" step="5">
-    </label>
-    <label class="setting">Громкость <span class="setting-value volume-value">70%</span>
-      <input class="volume-range" type="range" min="0" max="100" value="70" step="5">
-    </label>
-  </div>
-  <div class="menu-actions">
-    <button class="mbtn" id="resume-btn" type="button">Продолжить</button>
-    <button class="mbtn secondary fullscreen-btn" type="button">На весь экран</button>
-    <button class="mbtn secondary" id="restart-btn" type="button">Начать игру заново</button>
+<div id="pause-screen" role="region" aria-label="Пауза">
+  <div class="menu-shell">
+    <section><div class="eyebrow">Охота приостановлена</div><h1>Пауза</h1><p id="pw">Оружие: —</p>
+      <nav class="menu-nav" aria-label="Меню паузы">
+        <button id="resume-btn" class="menu-btn primary" data-icon="play" type="button">Продолжить охоту <kbd class="arrow">Esc</kbd></button>
+        <button type="button" class="menu-btn " data-action="settings" data-icon="settings"><span>Настройки</span><span class="arrow" aria-hidden="true">›</span></button><button type="button" class="menu-btn " data-action="controls" data-icon="keyboard"><span>Управление</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn danger" data-action="restart" data-icon="restart" id="restart-btn"><span>Начать заново</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn danger" data-action="home" data-icon="home"><span>Главное меню</span><span class="arrow" aria-hidden="true">›</span></button>
+      </nav>
+      <div class="menu-footer"><span>Esc — продолжить охоту</span></div>
+      <p id="menu-status" role="status"></p>
+    </section>
+    <aside class="menu-aside">
+      <div class="eyebrow">Текущая охота</div><div class="record-score" id="pause-score">0</div><p class="menu-lead">Очков</p>
+      <div class="menu-stat-grid"><div class="menu-stat"><span>Уровень</span><strong id="pause-level">—</strong></div><div class="menu-stat"><span>Кабанов убито</span><strong id="pause-kills">—</strong></div><div class="menu-stat"><span>Здоровье</span><strong id="pause-hp">—</strong></div><div class="menu-stat"><span>Сложность</span><strong id="pause-difficulty">—</strong></div><div class="menu-stat"><span>Время</span><strong id="pause-time">—</strong></div><div class="menu-stat"><span>Контракты</span><strong id="pause-contracts">—</strong></div></div>
+    </aside>
   </div>
 </div>
+<!-- Shared settings are moved into the modal, never duplicated. -->
+<div id="settings-storage" hidden>
+  <div class="menu-settings" id="start-settings">
+    <label class="setting">Сложность<select class="difficulty-select"><option value="easy">Лёгкая</option><option value="normal" selected>Нормальная</option><option value="hard">Тяжёлая</option></select></label>
+    <p id="difficulty-note" hidden>Сложность фиксируется на время текущей охоты.</p>
+    <label class="setting">Качество графики<select class="quality-select"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option></select></label>
+    <label class="setting">Чувствительность мыши <span class="setting-value sensitivity-value">100%</span><input class="sensitivity-range" type="range" min="60" max="180" value="100" step="5"></label>
+    <label class="setting">Общая громкость <span class="setting-value volume-value">70%</span><input class="volume-range" type="range" min="0" max="100" value="70" step="5"></label>
+  </div>
+</div>
+<dialog id="menu-dialog" aria-labelledby="menu-dialog-title">
+  <div class="dialog-top"><h2 id="menu-dialog-title">Меню</h2><button class="dialog-close" data-action="close" type="button" aria-label="Закрыть">×</button></div>
+  <div id="menu-dialog-body" class="dialog-body"></div>
+</dialog>
+<div id="menu-toast" role="status" hidden></div>
 
 <!-- UPGRADE -->
 <div id="upgrade-screen">
-  <h2>⭐ УРОВЕНЬ ПОВЫШЕН!</h2>
+  <h2>Уровень повышен</h2>
   <p id="upgrade-subtitle">Подготовка выбора улучшения…</p>
   <div id="upgrade-countdown">
     <div id="upgrade-count-number">3</div>
@@ -361,10 +342,11 @@ if(!window.THREE){
     <div id="upgrade-count-hint">Стрельба остановлена. Карточки пока заблокированы.</div>
   </div>
   <div id="uopts" class="locked"></div>
+  <p id="upgrade-owned"></p>
 </div>
 
 <!-- HUD -->
-<div id="hud">
+<div id="hud"><div id="fps-indicator" hidden>FPS —</div>
   <div id="crosshair"></div>
   <div id="hp-text">ЗДОРОВЬЕ</div>
   <div id="hp-bar"><div id="hp-fill"></div></div>
@@ -428,6 +410,9 @@ if(!window.THREE){
 <script src="src/audio/audio-system.js"></script>
 <script src="src/ui/dom-cache.js"></script>
 <script src="src/ui/hud-model.js"></script>
+<script src="src/ui/menu-icons.js"></script>
+<script src="src/ui/menu-locale.js"></script>
+<script src="src/ui/menu-controller.js"></script>
 <script src="src/game/runtime.js"></script>
 </body>
 </html>
