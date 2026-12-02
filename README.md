@@ -24,6 +24,18 @@
 
 **Для разработчиков:** [архитектура](docs/ARCHITECTURE.md), [проверки и CI](#проверка-и-ci). Игра экспериментальная; полный игровой сценарий и работу на конкретной видеокарте нужно проверять в браузере.
 
+## Скриншоты
+
+[![Главное меню Forest Hunter](docs/screenshots/01-main-menu.jpg)](docs/screenshots/01-main-menu.jpg)
+
+| ПП «Бизон» | Дробовик |
+| --- | --- |
+| [![Бой с быстрым кабаном из ПП «Бизон»](docs/screenshots/02-bizon.jpg)](docs/screenshots/02-bizon.jpg) | [![Выстрел из дробовика по бронированному кабану](docs/screenshots/03-shotgun.jpg)](docs/screenshots/03-shotgun.jpg) |
+
+| АКМ | Базука |
+| --- | --- |
+| [![Выстрел из АКМ по бешеному кабану](docs/screenshots/04-akm.jpg)](docs/screenshots/04-akm.jpg) | [![Бой с Альфа-вепрём с базукой](docs/screenshots/05-bazooka.jpg)](docs/screenshots/05-bazooka.jpg) |
+
 ## Возможности
 
 - Большая лесная 3D-локация.
