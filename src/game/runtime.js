@@ -1533,8 +1533,8 @@ function completeContract(){
   showMsg(`✅ КОНТРАКТ ВЫПОЛНЕН! +${rewardScore} очков`,3200);
   addFeed('🎁 Награда: опыт, здоровье и боеприпасы',3400);
   updateHUD();
-  const serial=contract.serial;
-  setTimeout(()=>{if(!gameOver&&contract&&contract.serial===serial)startNewContract();},2200);
+  // Keep the completed contract visible until 2.2 seconds of active hunt time pass.
+  contract.nextAt=runSeconds+2.2;
 }
 
 // ===== UPGRADES =====
@@ -1587,7 +1587,8 @@ function showUpgradeMenu(){
     screen.style.display='none';container.innerHTML='';
     updateHUD();showMsg(clean(up)+'!',2200);
     if(upgradeQueue>0){
-      upgradeQueue--;gamePaused=true;setTimeout(()=>showUpgradeMenu(),520);
+      // The next locked choice must already own the screen when this handler returns.
+      upgradeQueue--;showUpgradeMenu();
     }else{
       gamePaused=true;requestPointerLockSafe();
     }
@@ -1731,7 +1732,7 @@ function pointerLockFailed(){
 }
 function requestPointerLockSafe(){
   if(!renderer||!renderer.domElement||gameOver||isUpgradeOpen())return;
-  if(document.pointerLockElement===renderer.domElement){gamePaused=false;document.getElementById('pause-screen').style.display='none';updateCursorState();return;}
+  if(document.pointerLockElement===renderer.domElement){gamePaused=false;document.getElementById('pause-screen').style.display='none';processUpgradeQueue();updateCursorState();return;}
   if(lockPending)return;
   lockPending=true;gamePaused=true;resetCombatInput();updateCursorState();
   lockTimer=setTimeout(pointerLockFailed,1800);
@@ -1971,7 +1972,7 @@ function init(){
   document.addEventListener('pointerlockchange',()=>{
     updateCursorState();
     if(document.pointerLockElement===renderer.domElement){
-      if(lockPending){clearTimeout(lockTimer);lockPending=false;gamePaused=false;document.getElementById('pause-screen').style.display='none';updateCursorState();setTimeout(processUpgradeQueue,0);}else if(gamePaused||gameOver||isUpgradeOpen()){document.exitPointerLock();}
+      if(lockPending){clearTimeout(lockTimer);lockPending=false;gamePaused=false;document.getElementById('pause-screen').style.display='none';processUpgradeQueue();updateCursorState();}else if(gamePaused||gameOver||isUpgradeOpen()){document.exitPointerLock();}
       return;
     }
     if(lockPending){pointerLockFailed();return;}
@@ -2071,6 +2072,7 @@ function animate(){
   const dt=Math.min(clock.getDelta(),0.1);
   if(gameStarted&&!gamePaused&&!gameOver){
     runSeconds+=dt;
+    if(contract?.completed&&runSeconds>=contract.nextAt)startNewContract();
     updateCombo(dt);
     spawnTimer+=dt*1000;
     if(spawnTimer>=CFG.respawnDelay*SETTINGS.diff.spawnMult){spawnTimer=0;spawnBoar();}
