@@ -1387,6 +1387,7 @@ function switchWeapon(idx){
   P.curWeapon=idx;
   const w=P.weapons[idx];
   w.model.visible=true;
+  setAimState(P.aiming);
   // Raise from hip animation
   w.model.position.set(0.5,-0.58,-0.55);
   const target=w.model.userData.readyPos||(w.model.userData.readyPos=new THREE.Vector3(0.25,-0.3,-0.5));
@@ -1695,15 +1696,22 @@ function actionActive(action){
   const aliases={up:['ArrowUp'],down:['ArrowDown'],left:['ArrowLeft'],right:['ArrowRight'],run:menu.prefs.keys.run==='ShiftLeft'?['ShiftRight']:[]};
   return Boolean(keys[menu.prefs.keys[action]]||(aliases[action]||[]).some(k=>keys[k]));
 }
+function setAimState(aiming){
+  P.aiming=aiming;
+  document.getElementById('crosshair').classList.toggle('aim',aiming);
+  if(!camera)return;
+  const w=P.weapons[P.curWeapon];
+  camera.fov=aiming?(w?.zoom||45):75;
+  camera.updateProjectionMatrix();
+}
 function resetCombatInput(){
   keys={};
   shooting=false;
   shootOnce=false;
   jumpQueued=false;
-  P.aiming=false;
-  const crosshair=document.getElementById('crosshair');
-  crosshair.classList.remove('aim','hit');
-  if(camera){camera.fov=75;camera.position.x=0;camera.position.y=0;camera.updateProjectionMatrix();}
+  setAimState(false);
+  document.getElementById('crosshair').classList.remove('hit');
+  if(camera){camera.position.x=0;camera.position.y=0;}
   viewBobX=0;viewBobY=0;
 }
 function updateCursorState(){
@@ -2009,13 +2017,7 @@ function init(){
       // The weapon gate still enforces reload, magazine and fire interval.
       shoot();
     }
-    if(e.button===2){
-      P.aiming=true;
-      document.getElementById('crosshair').classList.add('aim');
-      const w=P.weapons[P.curWeapon];
-      camera.fov=w&&w.zoom?w.zoom:45;
-      camera.updateProjectionMatrix();
-    }
+    if(e.button===2)setAimState(true);
   });
   document.addEventListener('wheel',e=>{
     if(!gameStarted||gamePaused||gameOver||document.pointerLockElement!==renderer.domElement||P.weapons.length<2)return;
@@ -2026,11 +2028,7 @@ function init(){
   },{passive:false});
   document.addEventListener('mouseup',e=>{
     if(e.button===0){shooting=false;shootOnce=false;}
-    if(e.button===2){
-      P.aiming=false;
-      document.getElementById('crosshair').classList.remove('aim');
-      camera.fov=75; camera.updateProjectionMatrix();
-    }
+    if(e.button===2)setAimState(false);
   });
   document.addEventListener('contextmenu',e=>{if(gameStarted&&!gamePaused&&!gameOver)e.preventDefault();});
   document.getElementById('start-btn').addEventListener('click',()=>{

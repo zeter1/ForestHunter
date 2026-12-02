@@ -5,6 +5,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const errors=[];const page=await browser.newPage({viewport:{width:800,height:450}});
 page.on('pageerror',e=>{errors.push(e.message);console.error('PAGEERROR',e.message)});
+page.on('requestfailed',r=>console.error('REQUESTFAILED',r.url(),r.failure()?.errorText));
 const snapshot=()=>page.evaluate(()=>window.__combatQA.snapshot());
 const aim=(y=.91)=>page.evaluate(y=>window.__combatQA.aim(y),y);
 const fire=()=>page.evaluate(()=>window.__combatQA.direct());
@@ -20,6 +21,8 @@ window.__combatQA={
  setup:()=>{
   for(const b of boars){b.removed=true;scene.remove(b.mesh);}
   boars=[];_boarMeshes=[];_treeColliders.length=0;structureBoxes.length=0;_propMeshes=[];
+  // Random contracts can grant XP and interrupt reload with a level-up dialog.
+  contract=null;
   playerObj.position.set(0,CFG.playerHeight,0);playerObj.rotation.set(0,0,0);camera.rotation.set(0,0,0);camera.position.set(0,0,0);
   const b=new Boar(new THREE.Vector3(0,0,-10),1,false,'normal');boars.push(b);b.update=()=>{};b.mesh.rotation.set(0,0,0);b.mesh.updateMatrixWorld(true);
   P.weapons[P.curWeapon].spread=0;P.critChance=0;setQuality('low');
@@ -29,7 +32,7 @@ window.__combatQA={
   playerObj.rotation.set(0,0,0);camera.rotation.set(Math.atan2(y-CFG.playerHeight,10),0,0);camera.position.set(0,0,0);
   P.aiming=true;P.weapons[P.curWeapon].lastShot=-10000;
  },
- snapshot:()=>({hp:boars[0]?.hp,ammo:P.weapons[P.curWeapon].curAmmo,reserve:P.weapons[P.curWeapon].totalAmmo,reloading:P.weapons[P.curWeapon].reloading,reloadLeft:P.weapons[P.curWeapon].reloadLeft,paused:gamePaused,locked:!!document.pointerLockElement,over:gameOver,level:P.level,shots:P.shotCount,kills:P.kills,score:P.score,xp:P.xp,headshots:P.headshots,marker:document.getElementById('crosshair').classList.contains('hit'),propHp:_propMeshes[0]?.userData.prop?.hp}),
+ snapshot:()=>({fov:camera.fov,aiming:P.aiming,weapon:P.weapons[P.curWeapon].type,hp:boars[0]?.hp,ammo:P.weapons[P.curWeapon].curAmmo,reserve:P.weapons[P.curWeapon].totalAmmo,reloading:P.weapons[P.curWeapon].reloading,reloadLeft:P.weapons[P.curWeapon].reloadLeft,paused:gamePaused,locked:!!document.pointerLockElement,over:gameOver,level:P.level,shots:P.shotCount,kills:P.kills,score:P.score,xp:P.xp,headshots:P.headshots,marker:document.getElementById('crosshair').classList.contains('hit'),propHp:_propMeshes[0]?.userData.prop?.hp}),
  direct:()=>{shootOnce=true;shoot();},
  obstacle:(active)=>{_treeColliders.length=0;if(active)_treeColliders.push({x:0,z:-5,r:.9,h:4});},
  prop:(active)=>{
@@ -86,7 +89,25 @@ window.__combatQA={
  console.log('Reload start',JSON.stringify(autoEnd));
  try{await page.waitForFunction(()=>!window.__combatQA.snapshot().reloading,{},{timeout:30000});}catch(e){console.error('Reload timeout state',JSON.stringify(await snapshot()));throw e;}
  const loaded=await snapshot();assert.equal(loaded.ammo,30);assert.equal(loaded.reserve,autoStart.reserve-30);assert.equal(loaded.shots,autoEnd.shots);
+ // Aim must follow the selected weapon, including actual keyboard and wheel input.
+ await page.evaluate(()=>window.__combatQA.weapon('sniper'));
+ await page.keyboard.press('Digit2');
+ await page.mouse.down({button:'right'});
+ assert.equal((await snapshot()).fov,40);
+ await page.keyboard.press('Digit3');
+ const sniperAim=await snapshot();console.log('Aim after switching',JSON.stringify(sniperAim));
+ assert.equal(sniperAim.weapon,'sniper');assert.equal(sniperAim.aiming,true);assert.equal(sniperAim.fov,14);assert.equal(sniperAim.shots,loaded.shots);
+ await page.mouse.wheel(0,100);
+ await page.waitForFunction(()=>window.__combatQA.snapshot().weapon==='pistol');
+ assert.equal((await snapshot()).fov,45);
+ await page.mouse.up({button:'right'});
+ assert.equal((await snapshot()).fov,75);assert.equal((await snapshot()).aiming,false);
+ assert.equal(await page.locator('#crosshair').evaluate(el=>el.classList.contains('aim')),false);
+ await page.mouse.down({button:'right'});assert.equal((await snapshot()).fov,45);
+ console.log('Aim follows weapon selection and release PASS');
  await page.evaluate(()=>document.exitPointerLock());await page.locator('#pause-screen').waitFor({state:'visible'});
+ assert.equal((await snapshot()).fov,75);assert.equal((await snapshot()).aiming,false);
+ await page.mouse.up({button:'right'});
  await page.evaluate(()=>document.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true})));
  assert.equal((await snapshot()).shots,loaded.shots);
  assert.deepEqual(errors,[]);
