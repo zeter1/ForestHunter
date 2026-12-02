@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 const require=createRequire(import.meta.url);
@@ -8,11 +9,11 @@ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||und
 const url=process.env.FOREST_URL||'http://127.0.0.1:8765/';
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const mode=process.argv[2]||'all';
+console.log('Chromium:',browser.version());
 async function scenario(name,run){
  const context=await browser.newContext({viewport:{width:1000,height:650}}),page=await context.newPage();
  const errors=[];
- page.on('pageerror',e=>{errors.push(e.message);console.error('PAGEERROR',e.message);});
- page.on('requestfailed',r=>console.error('REQUESTFAILED',r.url(),r.failure()?.errorText));
+ observePage(page,errors);
  try{
   // Controlled inputs, real production reward, XP, upgrade and pointer-lock handlers.
   // Hooks exist only in the intercepted response, not in production source.
@@ -46,7 +47,7 @@ window.__progressQA={
   await run(page,snap);
   assert.deepEqual(errors,[]);
   console.log(name+' PASS');
- }catch(e){try{await page.screenshot({path:join(out,name+'-failure.png')});}catch{}throw e;}finally{await context.close();}
+ }catch(e){await captureBrowserFailure(browser,name);throw e;}finally{await context.close();}
 }
 try{
  if(mode==='all'||mode==='contract')await scenario('contract-pause',async(page,snap)=>{

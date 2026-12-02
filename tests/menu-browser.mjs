@@ -1,5 +1,6 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 const require=createRequire(import.meta.url);
@@ -8,10 +9,8 @@ const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const errors=[],url=process.env.FOREST_URL||'http://127.0.0.1:8765/';
 const boot=async page=>{await page.goto(url,{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready',{},{timeout:30000});};
-const observe=page=>{
- page.on('pageerror',e=>{errors.push(e.message);console.error('PAGEERROR',e.message);});
- page.on('requestfailed',r=>console.error('REQUESTFAILED',r.url(),r.failure()?.errorText));
-};
+const observe=page=>observePage(page,errors);
+console.log('Chromium:',browser.version());
 const shot=(page,name)=>page.screenshot({path:join(out,name+'.png')});
 try{
  for(const [w,h] of [[360,740],[390,844],[768,1024],[1280,720],[1920,1080],[3840,2160]]){
@@ -52,9 +51,25 @@ try{
   });
   await boot(page);
   assert.equal(await page.evaluate(()=>new Set(['dmg','hp','spd','reload','crit','regen','vamp','mag','loot','adr','armor','instinct','explode','berserk','radar','last','death','multi'].map(id=>ForestHunter.ui.icon(id,true))).size),18);
-  await page.evaluate(()=>window.__menuQA.upgrade());assert.equal(await page.locator('#uopts button:disabled').count(),5);await page.keyboard.press('Digit1');assert.equal(await page.evaluate(()=>window.__menuQA.owned()),0);await page.locator('#uopts button:not(:disabled)').first().waitFor();assert.equal(await page.locator('#uopts button svg').count(),5);await shot(page,'upgrades');await page.keyboard.press('Digit1');assert.equal(await page.evaluate(()=>window.__menuQA.owned()),1);
+  // The lock lasts only 550 ms. Inspect the initial state and send an early
+   // synthetic key to the real handler in the same browser task, so slow CI
+   // transport/rendering cannot accidentally move the assertion past unlock.
+   const initialLock=await page.evaluate(()=>{
+    window.__menuQA.upgrade();
+    const total=document.querySelectorAll('#uopts button').length;
+    const disabled=document.querySelectorAll('#uopts button:disabled').length;
+    const before=window.__menuQA.owned();
+    document.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit1',key:'1',bubbles:true,cancelable:true}));
+    return {total,disabled,before,after:window.__menuQA.owned()};
+   });
+   assert.deepEqual(initialLock,{total:5,disabled:5,before:0,after:0});
+   await page.locator('#uopts button:not(:disabled)').first().waitFor();
+   assert.equal(await page.locator('#uopts button:not(:disabled)').count(),5);
+   assert.equal(await page.locator('#uopts button svg').count(),5);
+   console.log('Initial upgrade lock and unlock PASS',JSON.stringify(initialLock));
+   await shot(page,'upgrades');await page.keyboard.press('Digit1');assert.equal(await page.evaluate(()=>window.__menuQA.owned()),1);
   await page.evaluate(()=>window.__menuQA.result());await page.locator('#death-screen').waitFor({state:'visible'});assert.equal(await page.locator('#final-score').textContent(),'12480');assert.equal(await page.locator('#final-time').textContent(),'18:42');assert.equal(await page.locator('#final-contracts').textContent(),'6');assert.equal(await page.locator('#final-new-record').isVisible(),true);await shot(page,'results');
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');assert.equal((await page.locator('#start-record').textContent()).replace(/\s/g,''),'12480');await page.locator('#start-screen [data-action="records"]').click();assert.match((await page.locator('#menu-dialog-body').textContent()).replace(/\s/g,''),/12480/);await shot(page,'records');await ctx.close();console.log('Controlled runtime UI fixture: 18 icons, 5 cards, initial lock, selection, results, persisted record/history PASS');
  }
  assert.deepEqual(errors,[]);console.log('Browser menu smoke PASS; no pageerror.');
-}finally{await browser.close();}
+}catch(error){await captureBrowserFailure(browser,'menu');throw error;}finally{await browser.close();}

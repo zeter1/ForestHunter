@@ -1,0 +1,11 @@
+{
+  "name": "forest-hunter-qa",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:browser": "node scripts/run-browser-qa.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}

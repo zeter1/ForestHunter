@@ -1,11 +1,12 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
+import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const errors=[];const page=await browser.newPage({viewport:{width:800,height:450}});
-page.on('pageerror',e=>{errors.push(e.message);console.error('PAGEERROR',e.message)});
-page.on('requestfailed',r=>console.error('REQUESTFAILED',r.url(),r.failure()?.errorText));
+observePage(page,errors);
+console.log('Chromium:',browser.version());
 const snapshot=()=>page.evaluate(()=>window.__combatQA.snapshot());
 const aim=(y=.91)=>page.evaluate(y=>window.__combatQA.aim(y),y);
 const fire=()=>page.evaluate(()=>window.__combatQA.direct());
@@ -113,4 +114,4 @@ window.__combatQA={
  assert.deepEqual(errors,[]);
  console.log('Automatic fire, reload and no shots while paused PASS',JSON.stringify(loaded));
  console.log('Combat browser regression PASS');
-}finally{await browser.close();}
+}catch(error){await captureBrowserFailure(browser,'combat');throw error;}finally{await browser.close();}
