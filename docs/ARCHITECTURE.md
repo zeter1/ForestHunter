@@ -20,14 +20,19 @@ Forest Hunter развивается как browser-first Three.js/WebGL FPS с 
 10. `src/weapons/combat-rules.js` — fire/damage/reload/deployable/hit-order simulation.
 11. `src/audio/audio-system.js` — Web Audio.
 12. `src/ui/dom-cache.js` — DOM cache.
-13. `src/ui/hud-model.js` — HUD model.
-14. `src/ui/menu-icons.js` — набор оригинальных SVG-иконок.
-15. `src/ui/menu-locale.js` — локализация меню RU/EN.
-16. `src/ui/menu-controller.js` — диалог, общий компонент настроек, предпочтения, клавиши, рекорды, история.
-17. `src/game/runtime.js` — Three.js entities, input, raycasts/effects и side-effect orchestration.
+13. `src/ui/game-locale.js` — словарь RU/EN с ключами и параметрами для игровых сообщений.
+14. `src/ui/hud-model.js` — HUD model с явным параметром языка.
+15. `src/ui/menu-icons.js` — набор оригинальных SVG-иконок.
+16. `src/ui/menu-locale.js` — локализация меню RU/EN.
+17. `src/ui/menu-controller.js` — диалог, общий компонент настроек, предпочтения, клавиши, рекорды, история.
+18. `src/game/runtime.js` — Three.js entities, input, raycasts/effects и side-effect orchestration.
 
 CSS меню вынесен в `src/styles/menu.css`; `src/assets/` хранит векторный фон и favicon. Runtime владеет состоянием забега, очередью улучшений, pointer lock и фактическими игровыми параметрами. Menu controller владеет навигацией, фокусом, настройками интерфейса и локальным журналом. Старые ключи `forestHunterBest` и `forestHunterSettingsV2` совместимы; новые настройки и история используют собственные versioned storage keys.
 
+
+## Локализация
+
+`game-locale.js` форматирует стабильные ключи и вложенные параметры на RU/EN с русским языком по умолчанию. Идентификаторы оружия, контрактов и противников не меняются; перевод выполняется только на границе отображения. Настройка языка остаётся в `forestHunterUi2`. HUD сравнивает готовые строки с кешем, статические метки и активные уведомления обновляются при смене языка; наблюдатель меню не распространяется на игровой HUD. В тесте локализации Pointer Lock эмулируется только в браузерном контексте — реальный захват курсора не требуется.
 
 ## Deterministic simulation boundary
 
@@ -65,7 +70,7 @@ CI выполняет:
 
 `syntax → structural validation → contract tests → deterministic replay scenarios → menu contracts → headless Chrome/WebGL boot → diff hygiene`.
 
-Отдельный job `browser-regressions` использует `npm ci`, Playwright 1.65.2 и поставляемый им Chromium, Node.js 24.13.0 и Python 3. `scripts/run-browser-qa.mjs` выделяет свободный loopback-порт, запускает threaded HTTP-сервер с очередью 64, выполняет combat/menu/progression/lifecycle последовательно и возвращает ошибку, если любой набор завершился неуспешно. `tests/browser-diagnostics.mjs` регистрирует ошибки страницы, сетевые сбои, предупреждения и ошибки консоли; при наличии открытой страницы сохраняет скриншот отказа. CI загружает журналы, summary и скриншоты с retention 7 дней. Игровые модули не зависят от npm.
+Отдельный job `browser-regressions` использует `npm ci`, Playwright 1.65.2 и поставляемый им Chromium, Node.js 24.13.0 и Python 3. `scripts/run-browser-qa.mjs` выделяет свободный loopback-порт, запускает threaded HTTP-сервер с очередью 64, выполняет combat/menu/progression/lifecycle/localization последовательно и возвращает ошибку, если любой набор завершился неуспешно. `tests/browser-diagnostics.mjs` регистрирует ошибки страницы, сетевые сбои, предупреждения и ошибки консоли; при наличии открытой страницы сохраняет скриншот отказа. CI загружает журналы, summary и скриншоты с retention 7 дней. Игровые модули не зависят от npm.
 
 Набор `tests/lifecycle-browser.mjs` проверяет контрактные события, Boar.takeDmg → die → registerKill, жизненный цикл босса, отсутствие действий в смертельном кадре, второй шанс, историю/рекорды и новый забег. Хуки существуют только в перехваченных тестовых ответах. Отдельная команда `npm run test:browser -- --natural` не входит в обязательный CI и использует оригинальную игру, видимый HUD и обычный ввод; отчёт о неполном забеге не является PASS.
 

@@ -12,7 +12,8 @@ const serverLog = join(out, 'http.log');
 // reproducible integration fixtures and preserves all previous suites.
 const suites = process.argv.includes('--natural') ? ['natural-hunt'] :
   process.argv.includes('--lifecycle') ? ['lifecycle-browser'] :
-  ['combat-browser', 'menu-browser', 'progression-browser', 'lifecycle-browser'];
+  process.argv.includes('--localization') ? ['localization-browser'] :
+  ['combat-browser', 'menu-browser', 'progression-browser', 'lifecycle-browser', 'localization-browser'];
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 // Bind only to loopback and let the OS choose a free port; a threaded

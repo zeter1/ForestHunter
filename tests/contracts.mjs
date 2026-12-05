@@ -62,4 +62,24 @@ const deployHud=hud.buildDeployableHud(1,2,{maxTraps:3,maxMines:4});
 assert.equal(deployHud.visible,true);assert.equal(deployHud.text,'🪤 1/3   💣 2/4');
 assert.equal(hud.countAliveBoars([{dead:false,removed:false},{dead:true,removed:false},{dead:false,removed:true}]),1);
 
-console.log('Forest Hunter gameplay contract tests passed.');
+const locale=require('../src/ui/game-locale.js');
+assert.equal(hud.buildPlayerHud({hp:50,maxHp:100,armor:.18},'en').hpLabel,'HEALTH 50 / 100');
+assert.equal(hud.buildPlayerHud({hp:50,maxHp:100,armor:.18},'en').armorLabel,'🛡 ARMOR −18%');
+assert.equal(hud.buildPlayerHud({hp:50,maxHp:100},'unknown').hpLabel,'ЗДОРОВЬЕ 50 / 100');
+assert.equal(hud.buildWeaponHud({type:'trap',dmg:320,deployable:true},1,2,{maxTraps:3},{},'en').stats,'Damage: 320 | Placed: 2/3');
+assert.equal(locale.render(locale.message('weaponCollected',{weapon:locale.message('weapon.smg')}),'en'),'✅ Collected: Bizon SMG!');
+assert.equal(locale.render(locale.message('weaponCollected',{weapon:locale.message('weapon.smg')}),'ru'),'✅ Подобрано: ПП «Бизон»!');
+assert.equal(locale.format('unknown',{},'en','fallback'),'fallback');
+for(const [id,title] of [['kills','SWEEP'],['headshots','SHARPSHOOTER'],['elite','DANGEROUS PREY'],['combo','UNRELENTING']]){
+  const contract={id,progress:2,target:6,rewardScore:385};
+  const en=hud.buildContractHud(contract,'en');
+  assert.ok(en.includes(title)&&en.includes('2 / 6')&&en.includes('385 points'));
+  assert.doesNotMatch(en,/[А-Яа-яЁё]/u);
+  assert.ok(hud.buildContractHud({...contract,completed:true},'en').includes('CONTRACT COMPLETE'));
+}
+for(const type of ['pistol','smg','shotgun','rifle','sniper','crossbow','bazooka','trap','mine']){
+  assert.ok(locale.format('weapon.'+type,{},'en'));
+  assert.ok(locale.format('ammo.'+type,{},'en'));
+  assert.doesNotMatch(locale.format('weapon.'+type,{},'en'),/[А-Яа-яЁё]/u);
+}
+console.log('Forest Hunter gameplay contract tests passed (including RU/EN HUD and messages).');

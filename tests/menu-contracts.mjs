@@ -12,6 +12,12 @@ const icons=catalog.map(up=>ui.icon(up.id,true));
 assert.equal(new Set(icons).size,18);
 assert.ok(icons.every(s=>s.includes('aria-hidden="true"')&&s.includes('class="perk-icon"')));
 assert.equal(ui.locale.translate('Настройки'),'Settings');
+assert.equal(ui.locale.translate('Язык игры'),'Game language');
+for(const up of catalog){
+  const name=up.name.replace(/^[^А-Яа-яЁёA-Za-z]+/u,'');
+  assert.doesNotMatch(ui.locale.translate(name),/[А-Яа-яЁё]/u,up.id+' name');
+  assert.doesNotMatch(ui.locale.translate(up.desc.replace('каждый kill','каждое убийство')),/[А-Яа-яЁё]/u,up.id+' description');
+}
 assert.equal(ui.locale.translate('Уровень 7 · выберите одно улучшение'),'Level 7 · choose one upgrade');
 assert.equal(ui.menu.prefs.effectVolume,100);assert.equal(ui.menu.keyAction('KeyW'),'up');assert.equal(ui.menu.keyAction('KeyS'),'down');
 assert.equal(ui.menu.prefs.language,'en');
