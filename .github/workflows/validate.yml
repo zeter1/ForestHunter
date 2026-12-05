@@ -106,7 +106,7 @@ jobs:
       - name: Install matching Chromium and Linux dependencies
         run: npx --no-install playwright install --with-deps chromium
 
-      - name: Browser regressions (combat, menu, progression, lifecycle)
+      - name: Browser regressions (combat, menu, progression, lifecycle, localization)
         env:
           QA_OUTPUT: qa-output/ci
         run: npm run test:browser

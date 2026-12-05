@@ -1,10 +1,14 @@
 
 if(!window.THREE){
+  const failedUi=globalThis.ForestHunter?.ui;
+  const failedLanguage=failedUi?.menu?.prefs?.language==='en'?'en':'ru';
+  document.documentElement.lang=failedLanguage;
+  const failedText=(key,fallback)=>failedUi?.gameLocale?.format(key,{},failedLanguage)||fallback;
   document.getElementById('gc').innerHTML=`
     <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#071007;color:#fff;padding:30px;text-align:center;font-family:Segoe UI,sans-serif">
       <div style="max-width:720px;background:rgba(0,0,0,.65);border:1px solid #775500;border-radius:16px;padding:28px">
-        <h1 style="color:#ffaa00;margin-bottom:14px">Не удалось загрузить Three.js</h1>
-        <p style="line-height:1.6;color:#ddd">Проверьте подключение к интернету и перезагрузите страницу. Игра попробовала загрузить библиотеку с двух серверов.</p>
+        <h1 style="color:#ffaa00;margin-bottom:14px">${failedText('loadFailureTitle','Не удалось загрузить Three.js')}</h1>
+        <p style="line-height:1.6;color:#ddd">${failedText('loadFailureBody','Проверьте подключение к интернету и перезагрузите страницу. Игра попробовала загрузить библиотеку с двух серверов.')}</p>
       </div>
     </div>`;
 }else{
@@ -20,6 +24,35 @@ const {WDEFS,AMMO_COLORS,AMMO_NAMES,createWeapon,weaponFireGate,rollShotDamage,s
 const {createAudioSystem}=ForestHunter.audio;
 const {createDomCache,buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars}=ForestHunter.ui;
 const menu=ForestHunter.ui.menu;
+const gameLocale=ForestHunter.ui.gameLocale;
+const gameMessage=gameLocale.message;
+const gameText=(key,args={},fallback='')=>gameLocale.format(key,args,menu.prefs.language,fallback);
+const weaponMessage=(type,fallback='')=>gameMessage('weapon.'+type,{},fallback);
+const ammoMessage=(type,fallback='')=>gameMessage('ammo.'+type,{},fallback);
+let appliedGameLanguage=null;
+function renderGameMessage(value){
+  if(value?.key==='upgradeAcquired'&&menu.prefs.language==='en')return gameText(value.key,{name:ForestHunter.ui.locale.translate(value.args.name)});
+  return gameLocale.render(value,menu.prefs.language);
+}
+function applyGameLanguage(language){
+  if(appliedGameLanguage===language)return;
+  appliedGameLanguage=language;
+  for(const [id,key] of Object.entries({'reload-label':'reload','boss-name':'bossName','esc-hint':'pauseHint','enemy-legend':'enemyLegend'})){
+    document.getElementById(id).textContent=gameText(key);
+  }
+  for(const [id,key] of Object.entries({score:'score',lvl:'level',bcount:'boars',kcount:'kills'})){
+    document.getElementById(id).firstChild.nodeValue=gameText(key);
+  }
+  const comboLabel=gameText('combo',{count:Math.max(1,P.combo)});
+  DOM.combo.textContent=comboLabel;HUD_LAST.comboLabel=comboLabel;
+  if(P.weapons.length)updateSlots();
+  const msg=document.getElementById('msg');
+  if(msg._gameMessage!=null)msg.textContent=renderGameMessage(msg._gameMessage);
+  DOM.eventFeed?.querySelectorAll('.feed-item').forEach(item=>{if(item._gameMessage!=null)item.textContent=renderGameMessage(item._gameMessage);});
+  const hint=document.getElementById('pickup-hint');
+  if(hint._pickup)hint.textContent=hint._pickup.label();
+  if(gameStarted&&gamePaused&&!gameOver)menu.pauseStats(P,SETTINGS.difficulty,runSeconds,runContracts);
+}
 let runSeconds=0,runContracts=0,ownedUpgrades=[],lockPending=false,lockTimer=0,previewCamera=null,previewClock=0,lastPreviewFrame=0;
 const SETTINGS = {difficulty:'normal',diff:DIFFICULTIES.normal,quality:'medium',sensitivity:0.002,volume:0.7};
 
@@ -765,7 +798,7 @@ class Boar{
       bossActive=false; bossBoar=null;
       document.getElementById('boss-wrap').style.display='none';
       document.getElementById('boss-vfx').style.opacity='0';
-      showMsg(`☠ АЛЬФА-ВЕПРЬ ПОВЕРЖЕН! +${awarded} очков ☠`,4500);
+      showMsg(gameMessage('bossDefeated',{points:awarded}),4500);
     }
 
     const ref=this;
@@ -798,7 +831,7 @@ function spawnBoss(){
   bossBoar=new Boar(pos,lm,true);
   boars.push(bossBoar);
   snd('boss');
-  showMsg('⚠️ АЛЬФА-ВЕПРЬ ПРИБЛИЖАЕТСЯ! ⚠️',4000);
+  showMsg(gameMessage('bossApproaches'),4000);
   document.getElementById('boss-wrap').style.display='flex';
   document.getElementById('boss-hp-fill').style.width='100%';
 }
@@ -852,10 +885,10 @@ class Pickup{
   label(){
     if(this.type==='weapon'){
       const n=WDEFS[this.sub]&&WDEFS[this.sub].name||this.sub;
-      return `🔫 Оружие: ${n}`;
+      return gameText('pickupWeapon',{weapon:weaponMessage(this.sub,n)});
     }
-    if(this.type==='health')return P.hp>=P.maxHp-0.5?'❤️ Здоровье полное':'❤️ Аптечка (+30 HP)';
-    return `🎯 Патроны: ${AMMO_NAMES[this.sub]||''}`;
+    if(this.type==='health')return gameText(P.hp>=P.maxHp-0.5?'healthFull':'pickupHealth');
+    return gameText('pickupAmmo',{ammo:ammoMessage(this.sub,AMMO_NAMES[this.sub]||'')});
   }
 }
 
@@ -895,7 +928,8 @@ function checkPickups(){
     if(d<5&&d<minD){minD=d;nearest=p;}
   }
   const h=document.getElementById('pickup-hint');
-  if(nearest){h.style.display='block';h.textContent=nearest.label();}
+  h._pickup=nearest;
+  if(nearest){h.style.display='block';const label=nearest.label();if(h.textContent!==label)h.textContent=label;}
   else h.style.display='none';
 }
 function applyPickup(p){
@@ -904,20 +938,20 @@ function applyPickup(p){
     if(has){
       const bonus=has.baseMag*2;
       has.totalAmmo+=bonus;
-      showMsg(`📦 Патроны для ${has.name} +${bonus}`,2000);
+      showMsg(gameMessage('duplicateWeapon',{weapon:weaponMessage(has.type,has.name),count:bonus}),2000);
     } else {
       const w=mkWeapon(p.sub);
       if(P.magBonus>0)w.magazine=Math.round(w.baseMag*(1+P.magBonus));
       w.model=wmodel(p.sub); w.model.visible=false; camera.add(w.model);
       P.weapons.push(w); updateSlots();
-      showMsg(`✅ Подобрано: ${w.name}!`,2500);
+      showMsg(gameMessage('weaponCollected',{weapon:weaponMessage(w.type,w.name)}),2500);
     }
   } else if(p.type==='health'){
     const old=P.hp; P.hp=Math.min(P.maxHp,P.hp+30);
     showMsg(`+${Math.round(P.hp-old)} HP ❤️`,1500);
   } else if(p.type==='ammo'){
     const w=P.weapons.find(w=>w.type===p.sub)||P.weapons[P.curWeapon]||P.weapons[0];
-    if(w){const b=w.baseMag*2;w.totalAmmo+=b;showMsg(`+${b} ${AMMO_NAMES[w.type]||'патронов'}`,1500);}
+    if(w){const b=w.baseMag*2;w.totalAmmo+=b;showMsg(gameMessage('ammoCollected',{count:b,ammo:ammoMessage(w.type,AMMO_NAMES[w.type]||gameText('ammo.fallback'))}),1500);}
   }
   updateHUD();
 }
@@ -962,7 +996,7 @@ function shoot(){
   },Math.random);
   let dmg=damageState.damage;
   const isCrit=damageState.critical;
-  if(damageState.deadly)showMsg('☠ СМЕРТЕЛЬНЫЙ ВЫСТРЕЛ!',700);
+  if(damageState.deadly)showMsg(gameMessage('deadlyShot'),700);
 
   const spread=shotSpread(w.spread,P.aiming);
   const origin=rc.ray.origin.clone();
@@ -1023,7 +1057,7 @@ function explodeBarrel(prop){
   disposeObject3D(prop.mesh,true);
   FX.explosion(pos);
   snd('bazooka');
-  addFeed('💥 Красная бочка взорвана');
+  addFeed(gameMessage('barrelExploded'));
   boars.forEach(b=>{
     if(b.dead||b.dying||b.removed)return;
     const d=b.mesh.position.distanceTo(pos);
@@ -1087,11 +1121,11 @@ function doHit(rc,dmg,startPos,crit,opts={}){
       lastHeadshotShot=P.shotCount;
       P.headshots++;
       updateContract('headshot');
-      addFeed('🎯 Попадание в голову');
+      addFeed(gameMessage('headshotFeed'));
     }
-    if(headshot&&crit)showMsg('🎯💥 КРИТ В ГОЛОВУ!',650);
-    else if(headshot)showMsg('🎯 В ГОЛОВУ!',520);
-    else if(crit)showMsg('💥 КРИТ!',500);
+    if(headshot&&crit)showMsg(gameMessage('criticalHeadshot'),650);
+    else if(headshot)showMsg(gameMessage('headshot'),520);
+    else if(crit)showMsg(gameMessage('critical'),500);
     if(hasBlast)explode(h.point,opts.explosionRadius,opts.explosionDmg);
     else if(P.explosive)explode(h.point);
     return;
@@ -1137,7 +1171,7 @@ function updateReloads(dt){
 }
 function startReload(w,automatic=false){
   if(!beginReloadState(w,P.reloadMult))return false;
-  if(automatic&&w===P.weapons[P.curWeapon])addFeed('🔄 Автоматическая перезарядка',900);
+  if(automatic&&w===P.weapons[P.curWeapon])addFeed(gameMessage('autoReload'),900);
   updateReloadBar(P.weapons[P.curWeapon]);updateHUD();return true;
 }
 function reload(){startReload(P.weapons[P.curWeapon],false);}
@@ -1168,23 +1202,23 @@ function removeDeployable(d){
 }
 function placeDeployable(type){
   const max=deployableLimit(type,CFG);
-  if(countDeployables(type)>=max){showMsg(type==='trap'?'⚠ Уже установлено максимум капканов':'⚠ Уже установлено максимум мин',1500);return false;}
+  if(countDeployables(type)>=max){showMsg(gameMessage(type==='trap'?'trapLimit':'mineLimit'),1500);return false;}
   const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;if(forward.lengthSq()<.01)forward.set(0,0,-1);forward.normalize();
   const pos=playerObj.position.clone().addScaledVector(forward,2.35);pos.y=.02;
-  if(isBlocked(pos,.45)||deployables.some(d=>!d.removed&&d.mesh.position.distanceToSquared(pos)<2.25)){showMsg('⚠ Здесь нельзя установить',1300);return false;}
+  if(isBlocked(pos,.45)||deployables.some(d=>!d.removed&&d.mesh.position.distanceToSquared(pos)<2.25)){showMsg(gameMessage('deployBlocked'),1300);return false;}
   const mesh=buildDeployableMesh(type);mesh.position.copy(pos);mesh.rotation.y=playerObj.rotation.y;scene.add(mesh);
   const d={type,mesh,age:0,armTime:type==='mine'?1.05:.4,removed:false,triggered:false};deployables.push(d);
-  snd('pickup');addFeed(type==='trap'?'🪤 Капкан установлен':'💣 Мина установлена');updateHUD();return true;
+  snd('pickup');addFeed(gameMessage(type==='trap'?'trapPlaced':'minePlaced'));updateHUD();return true;
 }
 function triggerDeployable(d,boar){
   if(!d||d.triggered||d.removed||!boar)return;d.triggered=true;
   if(d.type==='trap'){
     const damage=WDEFS.trap.dmg*P.dmgMult;boar.stunTimer=Math.max(boar.stunTimer,boar.isBoss?1.6:4.2);boar.takeDmg(damage,d.mesh.position,{weaponType:'trap'});
-    FX.impact(d.mesh.position,true);showHitMarker(false);addFeed(`🪤 ${boar.isBoss?'Босс':'Кабан'} пойман в капкан`);setTimeout(()=>removeDeployable(d),250);
+    FX.impact(d.mesh.position,true);showHitMarker(false);addFeed(gameMessage(boar.isBoss?'bossTrapped':'boarTrapped'));setTimeout(()=>removeDeployable(d),250);
   }else{
     const pos=d.mesh.position.clone();removeDeployable(d);FX.explosion(pos);snd('bazooka');
     boars.forEach(b=>{if(b.dead||b.dying||b.removed)return;const dist=b.mesh.position.distanceTo(pos);if(dist<WDEFS.mine.blastRadius)b.takeDmg(blastFalloff(WDEFS.mine.dmg,dist,WDEFS.mine.blastRadius)*P.dmgMult,pos,{weaponType:'mine'});});
-    addFeed('💥 Мина сработала');
+    addFeed(gameMessage('mineTriggered'));
   }
 }
 function updateDeployables(dt){
@@ -1319,7 +1353,7 @@ function playerTakeDmg(amt,fromPos=null){
   const vig=document.getElementById('dmg-vfx');
   vig.style.opacity=1; setTimeout(()=>{vig.style.opacity=0;},200);
   if(P.hp<=0){
-    if(P.lastStand&&!P.lastStandUsed){P.lastStandUsed=true;P.hp=Math.round(P.maxHp*0.4);P.damageGrace=1.15;showMsg('⚡ ВТОРОЙ ШАНС!',3000);updateHUD();return;}
+    if(P.lastStand&&!P.lastStandUsed){P.lastStandUsed=true;P.hp=Math.round(P.maxHp*0.4);P.damageGrace=1.15;showMsg(gameMessage('secondChance'),3000);updateHUD();return;}
     playerDie(fromPos||P.lastDamageSource);
   }
   updateHUD();
@@ -1362,7 +1396,7 @@ function playerDie(fromPos=null){
   const side=new THREE.Vector3(-toward.z,0,toward.x);
   const end=focus.clone().addScaledVector(side,5.4).addScaledVector(toward,-2.4);end.y=focus.y+3.3;
   deathCinematic={elapsed:0,duration:menu.prefs.reduced?.05:2.35,start,end,focus,attacker};
-  showMsg('☠ СМЕРТЕЛЬНЫЙ УДАР',1450);
+  showMsg(gameMessage('fatalHit'),1450);
   updateCursorState();
 }
 function updateDeathCinematic(dt){
@@ -1459,7 +1493,7 @@ function spawnBoar(){
 function addFeed(text,duration=2300){
   if(!DOM.eventFeed)return;
   const item=document.createElement('div');
-  item.className='feed-item';item.textContent=text;
+  item.className='feed-item';item._gameMessage=text;item.textContent=renderGameMessage(text);
   DOM.eventFeed.prepend(item);
   while(DOM.eventFeed.children.length>4)DOM.eventFeed.lastElementChild.remove();
   setTimeout(()=>item.remove(),duration);
@@ -1479,9 +1513,9 @@ function registerKill(boar){
     P.score+=streakBonus;
     P.hp=Math.min(P.maxHp,P.hp+8);
     const cw=P.weapons[P.curWeapon];if(cw)cw.totalAmmo+=Math.max(1,Math.round(cw.baseMag*.6));
-    addFeed(`🏆 Награда за серию ×${P.combo}: +${streakBonus} и припасы`,3200);
-  }else if(boar.variantKey&&boar.variantKey!=='normal'&&!boar.isBoss)addFeed(`⚠ ${boar.variant.name} повержен · +${points}`);
-  else if(P.combo>=3)addFeed(`🔥 Серия ×${P.combo} · +${points}`);
+    addFeed(gameMessage('streakReward',{count:P.combo,points:streakBonus}),3200);
+  }else if(boar.variantKey&&boar.variantKey!=='normal'&&!boar.isBoss)addFeed(gameMessage('eliteDefeated',{enemy:gameMessage('enemy.'+boar.variantKey,{},boar.variant.name),points}));
+  else if(P.combo>=3)addFeed(gameMessage('streakFeed',{count:P.combo,points}));
   return points;
 }
 function updateCombo(dt){
@@ -1506,7 +1540,7 @@ function makeContract(){
 function startNewContract(){
   contract=makeContract();
   updateHUD();
-  addFeed(`📜 Новый контракт: ${contract.title}`,3000);
+  addFeed(gameMessage('newContract',{title:gameMessage('contract.title.'+contract.id,{},contract.title)}),3000);
 }
 function updateContract(event,payload){
   if(!contract||contract.completed)return;
@@ -1526,8 +1560,8 @@ function completeContract(){
   P.hp=Math.min(P.maxHp,P.hp+25);
   const w=P.weapons[P.curWeapon];if(w)w.totalAmmo+=Math.max(w.baseMag,Math.round(w.baseMag*1.5));
   snd('levelup');
-  showMsg(`✅ КОНТРАКТ ВЫПОЛНЕН! +${rewardScore} очков`,3200);
-  addFeed('🎁 Награда: опыт, здоровье и боеприпасы',3400);
+  showMsg(gameMessage('contractAward',{points:rewardScore}),3200);
+  addFeed(gameMessage('suppliesAward'),3400);
   updateHUD();
   // Keep the completed contract visible until 2.2 seconds of active hunt time pass.
   contract.nextAt=runSeconds+2.2;
@@ -1581,7 +1615,7 @@ function showUpgradeMenu(){
     upgradeChoiceArmed=false;++upgradeCountdownToken;
     up.apply();ownedUpgrades.push(clean(up));
     screen.style.display='none';container.innerHTML='';
-    updateHUD();showMsg(clean(up)+'!',2200);
+    updateHUD();showMsg(gameMessage('upgradeAcquired',{name:clean(up)}),2200);
     if(upgradeQueue>0){
       // The next locked choice must already own the screen when this handler returns.
       upgradeQueue--;showUpgradeMenu();
@@ -1617,15 +1651,16 @@ function showUpgradeMenu(){
 function updateHUD(){
   const w=P.weapons[P.curWeapon];
   if(w){
-    const weaponView=buildWeaponHud(w,P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES);
+    const weaponView=buildWeaponHud(w,P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES,menu.prefs.language);
     const stats=weaponView.stats;
-    if(HUD_LAST.wname!==w.name){DOM.wname.textContent=w.name;HUD_LAST.wname=w.name;}
+    const weaponName=gameText('weapon.'+w.type,{},w.name);
+    if(HUD_LAST.wname!==weaponName){DOM.wname.textContent=weaponName;HUD_LAST.wname=weaponName;}
     if(HUD_LAST.wstats!==stats){DOM.wstats.textContent=stats;HUD_LAST.wstats=stats;}
     if(HUD_LAST.curAmmo!==w.curAmmo){DOM.curAmmo.textContent=w.curAmmo;HUD_LAST.curAmmo=w.curAmmo;}
     if(HUD_LAST.totalAmmo!==w.totalAmmo){DOM.totAmmo.textContent=w.totalAmmo;HUD_LAST.totalAmmo=w.totalAmmo;}
     updateReloadBar(w);
   }
-  const playerView=buildPlayerHud(P);
+  const playerView=buildPlayerHud(P,menu.prefs.language);
   const hpPct=playerView.hpPct;
   if(HUD_LAST.hpPct!==hpPct){DOM.hpFill.style.width=hpPct+'%';HUD_LAST.hpPct=hpPct;}
   if(DOM.lowHpPulse)DOM.lowHpPulse.classList.toggle('on',hpPct>0&&hpPct<28);
@@ -1640,15 +1675,17 @@ function updateHUD(){
   if(HUD_LAST.level!==P.level){DOM.lvlSpan.textContent=P.level;HUD_LAST.level=P.level;}
   const xpPct=playerView.xpPct;
   if(HUD_LAST.xpPct!==xpPct){DOM.xpFill.style.width=xpPct+'%';HUD_LAST.xpPct=xpPct;}
-  const contractHtml=buildContractHud(contract);
+  const contractHtml=buildContractHud(contract,menu.prefs.language);
   if(HUD_LAST.contractHtml!==contractHtml){DOM.contract.innerHTML=contractHtml;HUD_LAST.contractHtml=contractHtml;}
   if(P.combo>=2&&P.comboTimer>0){
-    DOM.combo.textContent=`СЕРИЯ ×${P.combo}`;DOM.combo.classList.add('on');
+    const comboLabel=gameText('combo',{count:P.combo});
+    if(HUD_LAST.comboLabel!==comboLabel){DOM.combo.textContent=comboLabel;HUD_LAST.comboLabel=comboLabel;}
+    DOM.combo.classList.add('on');
   }else DOM.combo.classList.remove('on');
   if(DOM.deployableStatus){
     const deployableView=buildDeployableHud(countDeployables('trap'),countDeployables('mine'),CFG);
     DOM.deployableStatus.style.display=deployableView.visible?'block':'none';
-    DOM.deployableStatus.textContent=deployableView.text;
+    if(HUD_LAST.deployableText!==deployableView.text){DOM.deployableStatus.textContent=deployableView.text;HUD_LAST.deployableText=deployableView.text;}
   }
 
   // Boar count and slot classes are refreshed less often; this keeps HUD intact but cuts DOM churn.
@@ -1669,7 +1706,7 @@ function updateSlots(){
     if(i<P.weapons.length){
       s.classList.remove('locked');
       s.querySelector('.snum').textContent=i+1;
-      if(s.children[1])s.children[1].textContent=P.weapons[i].name.split(' ')[0];
+      if(s.children[1])s.children[1].textContent=gameText('weapon.'+P.weapons[i].type,{},P.weapons[i].name).split(' ')[0];
     }
   });
   updateHUD();
@@ -1682,7 +1719,7 @@ function showHitMarker(critical=false){
 }
 function showMsg(txt,dur){
   const m=document.getElementById('msg');
-  m.textContent=txt; m.style.opacity=1;
+  m._gameMessage=txt;m.textContent=renderGameMessage(txt); m.style.opacity=1;
   clearTimeout(m._t);
   m._t=setTimeout(()=>{m.style.opacity=0;},dur);
 }
@@ -1808,7 +1845,7 @@ function updateAdaptivePerformance(dt){
   else if(fps>56&&next>0)next--;
   if(next!==PERF.adaptiveLevel){
     PERF.adaptiveLevel=next;applyAdaptiveVisualBudget();
-    addFeed(next>0?'⚙ Автооптимизация снизила нагрузку':'✨ Полное качество восстановлено',2600);
+    addFeed(gameMessage(next>0?'adaptiveLower':'adaptiveRestore'),2600);
   }
 }
 function updateMenuBackground(){
@@ -1822,7 +1859,7 @@ function setQuality(value,notify=false){
   if(scene&&scene.fog)scene.fog.density=value==='low' ? .0092 : (value==='high' ? .0061 : .0072);
   applyAdaptiveVisualBudget();
   const vignette=document.getElementById('cinematic-vignette');if(vignette)vignette.style.opacity=value==='low' ? .55 : 1;
-  if(notify)addFeed(`🖥 Графика: ${value==='low'?'низкая':value==='high'?'высокая':'средняя'}`);
+  if(notify)addFeed(gameMessage('qualityChanged',{quality:gameMessage('quality.'+value)}));
 }
 function syncSettingControls(source){
   const cls=source.className.split(' ').find(c=>c.endsWith('-select')||c.endsWith('-range'));
@@ -1873,7 +1910,7 @@ function init(){
   cacheDom();
   loadSavedSettings();
   initSettingsControls();
-  menu.init({isStarted:()=>gameStarted,fullscreen:toggleFullscreen,updateFullscreen:updateFullscreenButtons,resetSettings:()=>{document.querySelectorAll('#start-settings select,#start-settings input').forEach(el=>{if(el.classList.contains('difficulty-select')&&gameStarted)return;el.value=el.classList.contains('difficulty-select')?'normal':el.classList.contains('quality-select')?'medium':el.classList.contains('sensitivity-range')?'100':'70';applySettingControl(el,false);});},sound:()=>{audio.resume();snd('ui');},resumeAudio:()=>audio.resume(),preferencesChanged:p=>{audio.setChannelVolume('effects',p.effectVolume/100);audio.setChannelVolume('interface',p.interfaceVolume/100);audio.setChannelVolume('music',p.musicVolume/100);updateMenuBackground();}});
+  menu.init({isStarted:()=>gameStarted,fullscreen:toggleFullscreen,updateFullscreen:updateFullscreenButtons,resetSettings:()=>{document.querySelectorAll('#start-settings select,#start-settings input').forEach(el=>{if(el.classList.contains('difficulty-select')&&gameStarted)return;el.value=el.classList.contains('difficulty-select')?'normal':el.classList.contains('quality-select')?'medium':el.classList.contains('sensitivity-range')?'100':'70';applySettingControl(el,false);});},sound:()=>{audio.resume();snd('ui');},resumeAudio:()=>audio.resume(),preferencesChanged:p=>{audio.setChannelVolume('effects',p.effectVolume/100);audio.setChannelVolume('interface',p.interfaceVolume/100);audio.setChannelVolume('music',p.musicVolume/100);updateMenuBackground();applyGameLanguage(p.language);}});
   updateRecordText();
   updateFullscreenButtons();
   initRuntimeCache();
@@ -1924,6 +1961,7 @@ function init(){
   previewCamera=new THREE.PerspectiveCamera(54,window.innerWidth/window.innerHeight,.1,800);
   updateMenuBackground();
   initWeapons();
+  updateSlots();
 
   // Первые противники создаются после выбора сложности и нажатия «Начать охоту».
 

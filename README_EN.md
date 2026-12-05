@@ -4,6 +4,8 @@
 
 Forest Hunter is a browser-based 3D FPS built with Three.js/WebGL. Hunt boars, collect weapons and supplies, complete contracts, improve your character and fight the Alpha Boar boss.
 
+Russian and English are available in the menus and gameplay interface, including contracts, weapons, rewards, combat notifications and hunt results. The language can be changed while paused without resetting hunt progress.
+
 ## Get started
 
 **[Play online](https://dkoles.com/Games/ForestHunter/index.html)** in a desktop browser.

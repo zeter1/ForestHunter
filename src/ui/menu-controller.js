@@ -3,7 +3,7 @@
 const ui=globalThis.ForestHunter.ui;
 const {readJson,writeJson}=globalThis.ForestHunter.core;
 const $=id=>document.getElementById(id);
-const fmt=n=>Number(n||0).toLocaleString('ru-RU');
+const fmt=n=>Number(n||0).toLocaleString(prefs.language==='en'?'en-US':'ru-RU');
 const defaults={fps:false,reduced:false,uiSound:true,effects:true,liveBackground:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
 const raw=readJson('forestHunterUi2',{})||{};
 const prefs={...defaults,keys:{...defaults.keys}};
@@ -49,7 +49,7 @@ if(a.startsWith('bind:')){captureKey=a.slice(5);text('capture-status','Нажм�
 if(['hunt','settings','controls','records','about','contacts','restart','home'].includes(a)){open(a,target);}});
 document.addEventListener('change',e=>{
 if(e.target.matches('[data-pref]')){prefs[e.target.dataset.pref]=e.target.checked;savePrefs();}
-if(e.target.matches('[data-language]')){prefs.language=e.target.value==='en'?'en':'ru';savePrefs();}
+if(e.target.matches('[data-language]')){prefs.language=e.target.value==='en'?'en':'ru';savePrefs();refreshRecords();}
 if(e.target.matches('[name="hunt-difficulty"]')){const select=$('start-settings').querySelector('.difficulty-select');select.value=e.target.value;select.dispatchEvent(new Event('change',{bubbles:true}));}
 });
 document.addEventListener('input',e=>{if(e.target.matches('[data-volume]')){const k=e.target.dataset.volume;prefs[k]=Number(e.target.value);e.target.closest('label').querySelector('output').textContent=prefs[k]+'%';savePrefs();if(k==='musicVolume')api.resumeAudio?.();}});
@@ -89,7 +89,7 @@ function renderSettings(){
 if(settings.parentElement===body)$('settings-storage').append(settings);
 body.innerHTML='<p>Изменения применяются сразу и сохраняются в браузере.</p>';
 body.append(settings);
-body.insertAdjacentHTML('beforeend','<label class="setting">Язык меню<select data-language><option value="ru" '+(prefs.language==='ru'?'selected':'')+'>Русский</option><option value="en" '+(prefs.language==='en'?'selected':'')+'>English</option></select></label>'+Object.entries({effectVolume:'Громкость эффектов',interfaceVolume:'Громкость интерфейса',musicVolume:'Фоновая музыка'}).map(([k,label])=>'<label class="setting">'+label+' <output class="setting-value">'+prefs[k]+'%</output><input type="range" min="0" max="100" step="5" value="'+prefs[k]+'" data-volume="'+k+'"></label>').join(''));
+body.insertAdjacentHTML('beforeend','<label class="setting">Язык игры<select data-language><option value="ru" '+(prefs.language==='ru'?'selected':'')+'>Русский</option><option value="en" '+(prefs.language==='en'?'selected':'')+'>English</option></select></label>'+Object.entries({effectVolume:'Громкость эффектов',interfaceVolume:'Громкость интерфейса',musicVolume:'Фоновая музыка'}).map(([k,label])=>'<label class="setting">'+label+' <output class="setting-value">'+prefs[k]+'%</output><input type="range" min="0" max="100" step="5" value="'+prefs[k]+'" data-volume="'+k+'"></label>').join(''));
 settings.querySelector('.difficulty-select').disabled=api.isStarted();
 const note=$('difficulty-note');note.hidden=!api.isStarted();
 body.insertAdjacentHTML('beforeend',Object.entries({fps:'Показывать FPS',reduced:'Уменьшить анимации',uiSound:'Звуки интерфейса',effects:'Дополнительные визуальные эффекты',liveBackground:'Анимированный фон леса'}).map(([k,label])=>'<label class="setting check"><input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'>'+label+'</label>').join('')+'<div class="dialog-actions"><button type="button" class="menu-btn fullscreen-btn">Полный экран</button>'+btn('По умолчанию','reset')+btn('Готово','close','','primary')+'</div>');
