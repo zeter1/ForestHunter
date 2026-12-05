@@ -14,6 +14,7 @@
   }){
     let skyDome=null,sunDisc=null,grassMesh=null,dustField=null,distantHills=null;
     const campfires=[];
+    const viewSize=new THREE.Vector2();
 
     // ===== WORLD =====
     function createWorld(){
@@ -79,7 +80,7 @@
       grassMesh.instanceMatrix.needsUpdate=true;grassMesh.castShadow=false;grassMesh.receiveShadow=false;scene.add(grassMesh);
     }
     function createDistantHills(){
-      const count=30,geo=new THREE.ConeGeometry(18,34,7),mat=new THREE.MeshLambertMaterial({color:0x31512a,flatShading:true});
+      const count=30,geo=new THREE.ConeGeometry(18,34,7),mat=new THREE.MeshLambertMaterial({color:0x31512a});
       distantHills=new THREE.InstancedMesh(geo,mat,count);const dummy=new THREE.Object3D();
       for(let i=0;i<count;i++){
         const a=i/count*Math.PI*2+(Math.random()-.5)*.13,r=225+Math.random()*36,s=.65+Math.random()*.9;
@@ -336,8 +337,10 @@
       const level=Math.max(0,Math.min(2,adaptiveLevel||0));
       const ratios={low:.72,medium:1,high:Math.min(devicePixelRatio||1,1.35)};
       const scales=[1,.86,.72];
-      renderer.setPixelRatio((ratios[quality]||1)*scales[level]);
-      renderer.setSize(width,height,false);
+      const ratio=(ratios[quality]||1)*scales[level];
+      if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
+      renderer.getSize(viewSize);
+      if(viewSize.x!==width||viewSize.y!==height)renderer.setSize(width,height,false);
       const baseGrass=quality==='low'?140:quality==='high'?VISUAL_MAX.grass:280;
       const grassScale=[1,.72,.45][level];
       if(grassMesh)grassMesh.count=Math.max(70,Math.round(baseGrass*grassScale));

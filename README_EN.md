@@ -6,6 +6,8 @@ Forest Hunter is a browser-based 3D FPS built with Three.js/WebGL. Hunt boars, c
 
 Russian and English are available in the menus and gameplay interface, including contracts, weapons, rewards, combat notifications and hunt results. The language can be changed while paused without resetting hunt progress.
 
+The FPS meter uses real frame time, independent of bounded simulation time. Paused and result screens retain their last rendered frame; inactive effects lights are excluded from rendering. A reproducible headless performance diagnostic is available with `npm run test:browser -- --performance` (see the Russian README for the development setup). It is not a physical GPU benchmark.
+
 ## Get started
 
 **[Play online](https://dkoles.com/Games/ForestHunter/index.html)** in a desktop browser.

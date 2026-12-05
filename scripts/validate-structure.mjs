@@ -3,12 +3,12 @@ import {existsSync,readFileSync} from 'node:fs';
 const fail=message=>{console.error('VALIDATION ERROR:',message);process.exitCode=1;};
 const required=[
   'src/core/storage.js','src/core/seeded-rng.js',
-  'src/game/config.js','src/game/progression.js','src/game/environment.js','src/game/runtime.js',
+  'src/game/config.js','src/game/progression.js','src/game/performance.js','src/game/environment.js','src/game/runtime.js',
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
   'src/audio/audio-system.js',
   'src/ui/dom-cache.js','src/ui/game-locale.js','src/ui/hud-model.js','src/ui/menu-icons.js','src/ui/menu-locale.js','src/ui/menu-controller.js',
-  'src/styles/menu.css','src/assets/forest.svg','src/assets/forest-mark.svg','tests/menu-browser.mjs','tests/menu-contracts.mjs','tests/localization-browser.mjs',
+  'src/styles/menu.css','src/assets/forest.svg','src/assets/forest-mark.svg','tests/menu-browser.mjs','tests/menu-contracts.mjs','tests/localization-browser.mjs','tests/performance-browser.mjs',
   'tests/contracts.mjs','tests/scenarios.mjs','tests/fixtures/forest-replay.json',
   'docs/ARCHITECTURE.md','CHANGELOG.md'
 ];
@@ -17,7 +17,7 @@ for(const file of required)if(!existsSync(file))fail('missing '+file);
 const html=readFileSync('index.html','utf8');
 const ordered=[
   'src/core/storage.js','src/core/seeded-rng.js',
-  'src/game/config.js','src/game/progression.js','src/game/environment.js',
+  'src/game/config.js','src/game/progression.js','src/game/performance.js','src/game/environment.js',
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
   'src/audio/audio-system.js',
@@ -35,7 +35,7 @@ for(const file of ordered){
 const runtime=readFileSync('src/game/runtime.js','utf8');
 for(const token of [
   'stepBoarState','rollShotDamage','stepReloadFrame','advanceDeployableState','selectDeployableTarget',
-  'selectHitCandidate','createEnvironmentSystem','advanceXpState','buildPlayerHud',"dataset.forestBoot='ready'"
+  'selectHitCandidate','createFrameMeter','stepAdaptiveWindow','sceneRenderMode','createEnvironmentSystem','advanceXpState','buildPlayerHud',"dataset.forestBoot='ready'"
 ]){
   if(!runtime.includes(token))fail('runtime integration missing: '+token);
 }
