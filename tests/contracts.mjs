@@ -82,4 +82,23 @@ for(const type of ['pistol','smg','shotgun','rifle','sniper','crossbow','bazooka
   assert.ok(locale.format('ammo.'+type,{},'en'));
   assert.doesNotMatch(locale.format('weapon.'+type,{},'en'),/[А-Яа-яЁё]/u);
 }
-console.log('Forest Hunter gameplay contract tests passed (including RU/EN HUD and messages).');
+const perf=require('../src/game/performance.js');
+const meter=perf.createFrameMeter(4);
+let sample=null;for(let i=0;i<20;i++)sample=meter.observe(.2);
+assert.ok(sample&&Math.abs(sample.fps-5)<1e-9,'wall-time FPS must include long frames');
+assert.ok(Math.abs(sample.meanMs-200)<1e-9);
+assert.equal(meter.observe(NaN),null);meter.observe(2);meter.reset();assert.equal(meter.observe(2),null);
+let adaptive={level:0,slow:0,fast:0};
+adaptive=perf.stepAdaptiveWindow(adaptive,30);assert.equal(adaptive.level,0);
+adaptive=perf.stepAdaptiveWindow(adaptive,30);assert.equal(adaptive.level,1);
+adaptive=perf.stepAdaptiveWindow(adaptive,5);assert.equal(adaptive.level,2);
+for(let i=0;i<2;i++){adaptive=perf.stepAdaptiveWindow(adaptive,60);assert.equal(adaptive.level,2);}
+adaptive=perf.stepAdaptiveWindow(adaptive,60);assert.equal(adaptive.level,1);
+adaptive=perf.stepAdaptiveWindow(adaptive,45);assert.deepEqual(adaptive,{level:1,slow:0,fast:0});
+assert.equal(perf.sceneRenderMode({started:false,preview:false}),'hidden');
+assert.equal(perf.sceneRenderMode({started:false,preview:true}),'preview');
+assert.equal(perf.sceneRenderMode({started:true,paused:false,over:false}),'live');
+assert.equal(perf.sceneRenderMode({started:true,paused:true,over:false}),'static');
+assert.equal(perf.sceneRenderMode({started:true,over:true,cinematic:true}),'live');
+assert.equal(perf.sceneRenderMode({started:true,over:true,cinematic:false}),'static');
+console.log('Forest Hunter gameplay contract tests passed (including RU/EN HUD, messages and performance policy).');

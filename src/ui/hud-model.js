@@ -33,6 +33,6 @@
     const tc=Number(traps)||0,mc=Number(mines)||0;
     return {visible:Boolean(tc||mc),text:`🪤 ${tc}/${Number(cfg?.maxTraps||0)}   💣 ${mc}/${Number(cfg?.maxMines||0)}`};
   }
-  function countAliveBoars(boars){return (boars||[]).filter(b=>!b.dead&&!b.removed).length;}
+  function countAliveBoars(boars){let count=0;for(const b of boars||[])if(!b.dead&&!b.removed)count++;return count;}
   return {buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars};
 });

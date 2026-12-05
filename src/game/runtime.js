@@ -76,7 +76,10 @@ const VISUAL_MAX={grass:440,dust:280};
 let _boarMeshes=[];
 
 // ===== PERF / PRECACHE =====
-const PERF = {hudTick:0,fpsTime:0,fpsFrames:0,lastFps:60,adaptiveLevel:0};
+const {createFrameMeter,stepAdaptiveWindow,sceneRenderMode}=ForestHunter.game;
+const PERF = {hudTick:0,lastFps:null,adaptiveLevel:0,slowWindows:0,fastWindows:0,sampling:false};
+const frameMeter=createFrameMeter();
+let sceneDirty=true,lastSceneMode='hidden';
 const HUD_LAST = {};
 const WEAPON_MODEL_CACHE = {};
 const _screenCenter = new THREE.Vector2(0,0);
@@ -192,12 +195,12 @@ const FX = {
     // Muzzle flash light pool (NO more add/remove per shot!)
     for(let i=0;i<4;i++){
       const L=new THREE.PointLight(0xffaa44,0,12);
-      scene.add(L);
+      L.visible=false;scene.add(L);
       this.flashPool.push({light:L,life:0,active:false});
     }
     for(let i=0;i<3;i++){
       const L=new THREE.PointLight(0xff6600,0,12);
-      scene.add(L);
+      L.visible=false;scene.add(L);
       this.explosionLightPool.push({light:L,life:0,active:false});
     }
     // Cheap geometry-based muzzle flashes: visible even when dynamic lights are disabled.
@@ -217,7 +220,7 @@ const FX = {
   _get(){return this.pool.find(p=>!p.active)||null;},
   flash(pos){
     const f=this.flashPool.find(f=>!f.active)||this.flashPool[0];
-    f.light.position.copy(pos); f.light.intensity=SETTINGS.quality==='low'?5:14;
+    f.light.position.copy(pos); f.light.intensity=SETTINGS.quality==='low'?5:14;f.light.visible=true;
     f.active=true; f.life=0.065;
     const fm=this.muzzleMeshPool.find(x=>!x.active)||this.muzzleMeshPool[0];
     fm.mesh.position.copy(pos);fm.mesh.quaternion.copy(camera.quaternion);
@@ -266,19 +269,19 @@ const FX = {
       p.life=0.9; p.active=true;
     }
     const f=this.explosionLightPool.find(f=>!f.active)||this.explosionLightPool[0];
-    f.light.position.copy(pos); f.light.intensity=18;
+    f.light.position.copy(pos); f.light.intensity=18;f.light.visible=true;
     f.active=true; f.life=0.18;
   },
   update(dt){
     for(const f of this.flashPool){
       if(!f.active)continue;
       f.life-=dt;
-      if(f.life<=0){f.light.intensity=0;f.active=false;}
+      if(f.life<=0){f.light.intensity=0;f.light.visible=false;f.active=false;}
     }
     for(const f of this.explosionLightPool){
       if(!f.active)continue;
       f.life-=dt;
-      if(f.life<=0){f.light.intensity=0;f.active=false;}
+      if(f.life<=0){f.light.intensity=0;f.light.visible=false;f.active=false;}
       else f.light.intensity=18*(f.life/0.18);
     }
     for(const f of this.muzzleMeshPool){
@@ -929,8 +932,9 @@ function checkPickups(){
   }
   const h=document.getElementById('pickup-hint');
   h._pickup=nearest;
-  if(nearest){h.style.display='block';const label=nearest.label();if(h.textContent!==label)h.textContent=label;}
-  else h.style.display='none';
+  const display=nearest?'block':'none';
+  if(h.style.display!==display)h.style.display=display;
+  if(nearest){const label=nearest.label();if(h.textContent!==label)h.textContent=label;}
 }
 function applyPickup(p){
   if(p.type==='weapon'){
@@ -1148,16 +1152,9 @@ function explode(pos,radius=2.5,baseDmg=80){
 // ===== RELOAD =====
 function updateReloadBar(w){
   if(!DOM.reloadWrap||!DOM.reloadFill)return;
-  if(!w||!w.reloading){
-    DOM.reloadWrap.style.display='none';
-    DOM.reloadFill.style.transition='none';
-    DOM.reloadFill.style.width='0%';
-    return;
-  }
-  const pct=reloadProgress(w);
-  DOM.reloadWrap.style.display='flex';
-  DOM.reloadFill.style.transition='none';
-  DOM.reloadFill.style.width=pct+'%';
+  const visible=Boolean(w?.reloading),pct=visible?reloadProgress(w):0;
+  if(HUD_LAST.reloadVisible!==visible){DOM.reloadWrap.style.display=visible?'flex':'none';HUD_LAST.reloadVisible=visible;}
+  if(HUD_LAST.reloadPct!==pct){DOM.reloadFill.style.transition='none';DOM.reloadFill.style.width=pct+'%';HUD_LAST.reloadPct=pct;}
 }
 function updateReloads(dt){
   let changed=false;
@@ -1177,7 +1174,7 @@ function startReload(w,automatic=false){
 function reload(){startReload(P.weapons[P.curWeapon],false);}
 
 // ===== TRAPS AND MINES =====
-function countDeployables(type){return deployables.filter(d=>d.type===type&&!d.removed).length;}
+function countDeployables(type){let count=0;for(const d of deployables)if(d.type===type&&!d.removed)count++;return count;}
 function buildDeployableMesh(type){
   const g=new THREE.Group();
   if(type==='trap'){
@@ -1684,7 +1681,7 @@ function updateHUD(){
   }else DOM.combo.classList.remove('on');
   if(DOM.deployableStatus){
     const deployableView=buildDeployableHud(countDeployables('trap'),countDeployables('mine'),CFG);
-    DOM.deployableStatus.style.display=deployableView.visible?'block':'none';
+    if(HUD_LAST.deployableVisible!==deployableView.visible){DOM.deployableStatus.style.display=deployableView.visible?'block':'none';HUD_LAST.deployableVisible=deployableView.visible;}
     if(HUD_LAST.deployableText!==deployableView.text){DOM.deployableStatus.textContent=deployableView.text;HUD_LAST.deployableText=deployableView.text;}
   }
 
@@ -1834,18 +1831,22 @@ function applyAdaptiveVisualBudget(){
     devicePixelRatio:window.devicePixelRatio||1,width:window.innerWidth,height:window.innerHeight,
     sunLight
   });
+  sceneDirty=true;
 }
-function updateAdaptivePerformance(dt){
-  PERF.fpsTime+=dt;PERF.fpsFrames++;
-  if(PERF.fpsTime<4)return;
-  const fps=PERF.fpsFrames/Math.max(.001,PERF.fpsTime);
-  PERF.lastFps=fps;PERF.fpsTime=0;PERF.fpsFrames=0;
-  let next=PERF.adaptiveLevel;
-  if(fps<34&&next<2)next++;
-  else if(fps>56&&next>0)next--;
-  if(next!==PERF.adaptiveLevel){
-    PERF.adaptiveLevel=next;applyAdaptiveVisualBudget();
-    addFeed(gameMessage(next>0?'adaptiveLower':'adaptiveRestore'),2600);
+function resetFrameSampling(){
+  frameMeter.reset();PERF.sampling=false;PERF.lastFps=null;PERF.slowWindows=0;PERF.fastWindows=0;
+  const label=document.getElementById('fps-indicator');if(label&&label.textContent!=='FPS —')label.textContent='FPS —';
+}
+function updateAdaptivePerformance(rawDt){
+  if(!PERF.sampling){PERF.sampling=true;return;}
+  const sample=frameMeter.observe(rawDt);if(!sample)return;
+  PERF.lastFps=sample.fps;
+  const previous=PERF.adaptiveLevel;
+  const next=stepAdaptiveWindow({level:previous,slow:PERF.slowWindows,fast:PERF.fastWindows},sample.fps);
+  PERF.slowWindows=next.slow;PERF.fastWindows=next.fast;
+  if(next.level!==previous){
+    PERF.adaptiveLevel=next.level;applyAdaptiveVisualBudget();
+    addFeed(gameMessage(next.level>previous?'adaptiveLower':next.level===0?'adaptiveRestore':'adaptivePartialRestore'),2600);
   }
 }
 function updateMenuBackground(){
@@ -1853,7 +1854,7 @@ function updateMenuBackground(){
 }
 function setQuality(value,notify=false){
   SETTINGS.quality=value;updateMenuBackground();
-  if(notify)PERF.adaptiveLevel=0;
+  if(notify){PERF.adaptiveLevel=0;resetFrameSampling();}
   if(!renderer)return;
   renderer.toneMappingExposure=value==='low' ? .98 : (value==='high' ? 1.08 : 1.03);
   if(scene&&scene.fog)scene.fog.density=value==='low' ? .0092 : (value==='high' ? .0061 : .0072);
@@ -2090,7 +2091,7 @@ function init(){
     camera.aspect=window.innerWidth/window.innerHeight;
     camera.updateProjectionMatrix();
     if(previewCamera){previewCamera.aspect=camera.aspect;previewCamera.updateProjectionMatrix();}
-    renderer.setSize(window.innerWidth,window.innerHeight,false);
+    applyAdaptiveVisualBudget();sceneDirty=true;
   });
 
   updateCursorState();menu.focus('hunt-btn');
@@ -2103,8 +2104,10 @@ let _frameN=0;
 function animate(){
   requestAnimationFrame(animate);
   _frameN++;
-  const dt=Math.min(clock.getDelta(),0.1);
-  if(gameStarted&&!gamePaused&&!gameOver){
+  const rawDt=clock.getDelta(),dt=Math.min(rawDt,0.1);
+  const active=gameStarted&&!gamePaused&&!gameOver;
+  if(!active&&PERF.sampling)resetFrameSampling();
+  if(active){
     runSeconds+=dt;
     if(bossSpawnPending&&runSeconds>=bossSpawnAt){bossSpawnPending=false;bossSpawnAt=0;spawnBoss();}
     if(contract?.completed&&runSeconds>=contract.nextAt)startNewContract();
@@ -2112,7 +2115,7 @@ function animate(){
     spawnTimer+=dt*1000;
     if(spawnTimer>=CFG.respawnDelay*SETTINGS.diff.spawnMult){spawnTimer=0;spawnBoar();}
     updatePlayer(dt);
-    updateAdaptivePerformance(dt);
+    updateAdaptivePerformance(rawDt);
     updateViewMotion(dt);
     environment.updateEnvironmentVisuals(dt);
     const pp=playerObj.position;
@@ -2137,20 +2140,20 @@ function animate(){
       }
       checkPickups();
       if(_frameN%4===0)updateHUD();
-      if(_frameN%30===0&&menu.prefs.fps)document.getElementById('fps-indicator').textContent='FPS '+Math.round(PERF.lastFps);
+      if(_frameN%30===0&&menu.prefs.fps){const label=document.getElementById('fps-indicator');const text=PERF.lastFps===null?'FPS —':'FPS '+Math.round(PERF.lastFps);if(label.textContent!==text)label.textContent=text;}
     }
   }
   if(deathCinematic)updateDeathCinematic(dt);
-  if(!gameStarted){
-    if(document.body.classList.contains('ui-live-background')&&previewCamera){
-      const now=performance.now();if(now-lastPreviewFrame>=83){lastPreviewFrame=now;previewClock+=.0025;
-        previewCamera.position.set(26+Math.sin(previewClock)*5,6.4,39+Math.cos(previewClock)*5);
-        previewCamera.lookAt(-12,2,-20);renderer.render(scene,previewCamera);
-      }
+  const mode=sceneRenderMode({started:gameStarted,paused:gamePaused,over:gameOver,cinematic:Boolean(deathCinematic),preview:Boolean(document.body.classList.contains('ui-live-background')&&previewCamera)});
+  if(mode!==lastSceneMode){sceneDirty=true;lastSceneMode=mode;}
+  if(mode==='preview'){
+    const now=performance.now();if(sceneDirty||now-lastPreviewFrame>=83){lastPreviewFrame=now;previewClock+=.0025;
+      previewCamera.position.set(26+Math.sin(previewClock)*5,6.4,39+Math.cos(previewClock)*5);
+      previewCamera.lookAt(-12,2,-20);renderer.render(scene,previewCamera);sceneDirty=false;
     }
-    return;
+  }else if(mode==='live'||(mode==='static'&&sceneDirty)){
+    renderer.render(scene,camera);sceneDirty=false;
   }
-  renderer.render(scene,camera);
 }
 
 init();

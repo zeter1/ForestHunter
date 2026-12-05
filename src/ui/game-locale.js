@@ -63,6 +63,7 @@
     "upgradeAcquired":["{name}!","{name}!"],
     "adaptiveLower":["⚙ Автооптимизация снизила нагрузку","⚙ Auto optimization reduced load"],
     "adaptiveRestore":["✨ Полное качество восстановлено","✨ Full quality restored"],
+    "adaptivePartialRestore":["✨ Качество частично восстановлено","✨ Quality partially restored"],
     "qualityChanged":["🖥 Графика: {quality}","🖥 Graphics: {quality}"],
     "quality.low":["низкая","low"],
     "quality.medium":["средняя","medium"],
