@@ -3,23 +3,7 @@ name: Validate
 on:
   push:
     branches: [main]
-    paths:
-      - "index.html"
-      - "src/**"
-      - "tests/**"
-      - "scripts/**"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/validate.yml"
   pull_request:
-    paths:
-      - "index.html"
-      - "src/**"
-      - "tests/**"
-      - "scripts/**"
-      - "package.json"
-      - "package-lock.json"
-      - ".github/workflows/validate.yml"
   workflow_dispatch:
 
 permissions:
@@ -50,14 +34,27 @@ jobs:
       - name: Project structure
         run: node scripts/validate-structure.mjs
 
-      - name: Gameplay contract tests
-        run: node tests/contracts.mjs
+      - name: Gameplay, replay and menu contracts with coverage
+        run: |
+          mkdir -p "$RUNNER_TEMP/zeter-coverage"
+          npm --ignore-scripts exec --yes --package=c8@12.0.0 -- c8 --all --include "src/**/*.js" \
+            --reporter json-summary --reporter text-summary --report-dir "$RUNNER_TEMP/zeter-coverage" --temp-directory "$RUNNER_TEMP/zeter-v8" \
+            node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/zeter-coverage/junit.xml" \
+            tests/contracts.mjs \
+            tests/scenarios.mjs \
+            tests/menu-contracts.mjs
+          node -e 'const {total} = require(process.argv[1]); if (!(total.lines.covered > 0)) throw new Error("Missing source coverage");' "$RUNNER_TEMP/zeter-coverage/coverage-summary.json"
+          test -s "$RUNNER_TEMP/zeter-coverage/junit.xml"
 
-      - name: Deterministic replay scenarios
-        run: node tests/scenarios.mjs
-
-      - name: Menu contract tests
-        run: node tests/menu-contracts.mjs
+      - name: Upload source coverage
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: zeter-coverage
+          path: |
+            ${{ runner.temp }}/zeter-coverage/coverage-summary.json
+            ${{ runner.temp }}/zeter-coverage/junit.xml
+          if-no-files-found: error
 
       - name: Browser boot smoke
         shell: bash
