@@ -4,7 +4,10 @@ import vm from 'node:vm';
 const load=p=>readFileSync(p,'utf8');
 const storage=new Map([['forestHunterBest',{score:500,kills:5,level:2}],['forestHunterUi2',{effectVolume:200,language:'en',keys:{up:42,down:'Digit9'}}]]);
 const context=vm.createContext({console,ForestHunter:{ui:{},core:{readJson:(k,f)=>storage.has(k)?structuredClone(storage.get(k)):f,writeJson:(k,v)=>(storage.set(k,structuredClone(v)),true)}}});
-for(const f of ['src/game/progression.js','src/ui/menu-icons.js','src/ui/menu-locale.js','src/ui/menu-controller.js'])vm.runInContext(load(f),context,{filename:f});
+for (const path of ['src/game/progression.js', 'src/ui/menu-icons.js', 'src/ui/menu-locale.js', 'src/ui/menu-controller.js']) {
+  const sourceUrl = new URL('../' + path, import.meta.url);
+  vm.runInContext(load(sourceUrl), context, {filename: sourceUrl.href});
+}
 const {ui,game}=context.ForestHunter;
 const catalog=Object.values(game.createUpgradeCatalog({getPlayer:()=>({}),getConfig:()=>({})})).flat();
 assert.equal(catalog.length,18);

@@ -26,13 +26,7 @@ Open http://localhost:8000. The game needs JavaScript, WebGL, a keyboard and mou
 
 [![Forest Hunter main menu](docs/screenshots/01-main-menu.jpg)](docs/screenshots/01-main-menu.jpg)
 
-| Bizon SMG | Shotgun |
-| --- | --- |
-| [![Fighting a fast boar with the Bizon SMG](docs/screenshots/02-bizon.jpg)](docs/screenshots/02-bizon.jpg) | [![Firing a shotgun at an armored boar](docs/screenshots/03-shotgun.jpg)](docs/screenshots/03-shotgun.jpg) |
-
-| AKM | Bazooka |
-| --- | --- |
-| [![Firing an AKM at a rabid boar](docs/screenshots/04-akm.jpg)](docs/screenshots/04-akm.jpg) | [![Fighting the Alpha Boar with a bazooka](docs/screenshots/05-bazooka.jpg)](docs/screenshots/05-bazooka.jpg) |
+[![Fight with the Alpha Boar](docs/screenshots/06-alpha-boar.jpg)](docs/screenshots/06-alpha-boar.jpg)
 
 ## Controls
 

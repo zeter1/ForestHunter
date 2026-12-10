@@ -28,13 +28,7 @@
 
 [![Главное меню Forest Hunter](docs/screenshots/01-main-menu.jpg)](docs/screenshots/01-main-menu.jpg)
 
-| ПП «Бизон» | Дробовик |
-| --- | --- |
-| [![Бой с быстрым кабаном из ПП «Бизон»](docs/screenshots/02-bizon.jpg)](docs/screenshots/02-bizon.jpg) | [![Выстрел из дробовика по бронированному кабану](docs/screenshots/03-shotgun.jpg)](docs/screenshots/03-shotgun.jpg) |
-
-| АКМ | Базука |
-| --- | --- |
-| [![Выстрел из АКМ по бешеному кабану](docs/screenshots/04-akm.jpg)](docs/screenshots/04-akm.jpg) | [![Бой с Альфа-вепрём с базукой](docs/screenshots/05-bazooka.jpg)](docs/screenshots/05-bazooka.jpg) |
+[![Бой с Альфа-вепрём](docs/screenshots/06-alpha-boar.jpg)](docs/screenshots/06-alpha-boar.jpg)
 
 ## Возможности
 
