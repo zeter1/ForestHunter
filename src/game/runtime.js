@@ -18,7 +18,7 @@ if(!ForestHunter?.core||!ForestHunter?.game||!ForestHunter?.ai||!ForestHunter?.w
   throw new Error('Forest Hunter modules were not loaded in the expected order');
 }
 const {readJson,writeJson}=ForestHunter.core;
-const {CFG,createEnvironmentSystem,createUpgradeCatalog,canOfferUpgrade,upgradeCardCount,advanceXpState}=ForestHunter.game;
+const {CFG,createEnvironmentSystem,createUpgradeCatalog,canOfferUpgrade,upgradeCardCount,advanceXpState,SHOP_PRICES,SHOP_AMMO,killCash,shopOffer,createShopStock,restockShop,stockOffer,shopPurchasePlan,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,shopReputationDiscount,SHOP_TROPHIES}=ForestHunter.game;
 const {DIFFICULTIES,BOAR_VARIANTS,BS,canJoinAttack,queueMovementDecision,chargeSpeed,chooseVariant,boarCap,stepBoarState}=ForestHunter.ai;
 const {WDEFS,AMMO_COLORS,AMMO_NAMES,createWeapon,weaponFireGate,rollShotDamage,shotSpread,beginReloadState,reloadProgress,stepReloadFrame,deployableLimit,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate,rayCircleDistanceXZ}=ForestHunter.weapons;
 const {createAudioSystem}=ForestHunter.audio;
@@ -51,10 +51,22 @@ function applyGameLanguage(language){
   DOM.eventFeed?.querySelectorAll('.feed-item').forEach(item=>{if(item._gameMessage!=null)item.textContent=renderGameMessage(item._gameMessage);});
   const hint=document.getElementById('pickup-hint');
   if(hint._pickup)hint.textContent=hint._pickup.label();
+  for(const s of shops){ForestHunter.assets.updateShopSigns(s.mesh,language,shopName(s.id));updateShopStockLabels(s);}
+  sceneDirty=true;
+  updateShopHud();if(shopOpen)renderShop();updateNavigator();updateShopInteraction();
   if(gameStarted&&gamePaused&&!gameOver)menu.pauseStats(P,SETTINGS.difficulty,runSeconds,runContracts);
 }
 let runSeconds=0,runContracts=0,ownedUpgrades=[],lockPending=false,lockTimer=0,previewCamera=null,previewClock=0,lastPreviewFrame=0;
 let unlimitedArsenalActive=false;
+const shops=[],shopWalls=[];let shopInteriorLight=null,shopLightSite=null;
+const SHOP_DOOR_WIDTH=3.10,SHOP_DOOR_ANGLE=-Math.PI/2,SHOP_DOOR_SPEED=2.8;
+const _doorLocalBox=new THREE.Box3(new THREE.Vector3(0,0,-.20),new THREE.Vector3(SHOP_DOOR_WIDTH,3.15,.20));
+let gpsVisual=null,gpsRequested=false,gpsAmount=0,gpsCamp=-1;
+let shopOpen=false,activeShop=null,navigatorTarget=0,shopCategory="all",shopQuery="",shopReceipt="",shopSelectedKey=null,shopQuantities=new Map();
+const shopCart=new Map();let shopCartVersion=0;
+const shopHistory=[];let shopHistorySequence=0;
+const SHOP_HISTORY_LIMIT=100;
+const SHOP_PRODUCT_RANGE=4.2,_shopProductRay=new THREE.Ray(),_shopProductHit=new THREE.Vector3();
 const SETTINGS = {difficulty:'normal',diff:DIFFICULTIES.normal,quality:'medium',sensitivity:0.002,volume:0.7};
 
 // ===== GLOBALS =====
@@ -150,7 +162,8 @@ const {DOM,cacheDom}=createDomCache(document);
 
 // ===== PLAYER =====
 const P = {
-  hp:CFG.playerHp, maxHp:CFG.playerHp, score:0, kills:0, headshots:0,
+  hp:CFG.playerHp, maxHp:CFG.playerHp, score:0, kills:0, headshots:0, cash:0,
+  trophies:Object.create(null), shopReputation:0,
   combo:0, comboTimer:0, maxCombo:0,
   level:1, xp:0, xpToNext:100,
   weapons:[], curWeapon:0,
@@ -194,12 +207,19 @@ function makeSmokeTexture(){
   return new THREE.CanvasTexture(canvas);
 }
 
+const MUZZLE_PROFILES={
+  pistol:{size:.33,light:1.55},smg:{size:.37,light:1.65},shotgun:{size:.55,light:2.55},
+  rifle:{size:.49,light:2.20},sniper:{size:.51,light:2.35}
+};
+
 const FX = {
   pool:[], tracers:[],
   tracerPool:[], flashPool:[], explosionLightPool:[], muzzleMeshPool:[], shellPool:[],
-  smokePool:[], rocketModels:[], rocketGlows:[],
+  smokePool:[], muzzleSmokePool:[], rocketModels:[], rocketGlows:[],
   _init(){
     this.initRocketFX();
+    this.bulletBlood=ForestHunter.assets.createBulletBlood(THREE,scene,(x,z)=>environment.groundHeight(x,z));
+    this.surfaceImpact=ForestHunter.assets.createSurfaceImpacts(THREE,scene,(x,z)=>environment.groundHeight(x,z));
     // Pre-create particle pool
     const geo=new THREE.SphereGeometry(0.07,4,3);
     for(let i=0;i<60;i++){
@@ -228,11 +248,14 @@ const FX = {
       L.visible=false;scene.add(L);
       this.explosionLightPool.push({light:L,life:0,active:false});
     }
-    // Cheap geometry-based muzzle flashes: visible even when dynamic lights are disabled.
-    const flashGeo=new THREE.OctahedronGeometry(0.11,0);
+    const bounds=new THREE.BoxGeometry(2,2,2);
+    this.flashAxis=new THREE.Vector3(0,0,1);
+    this.flashDirection=new THREE.Vector3();
     for(let i=0;i<6;i++){
-      const m=new THREE.Mesh(flashGeo,new THREE.MeshBasicMaterial({color:0xffcc66,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
-      m.visible=false;scene.add(m);this.muzzleMeshPool.push({mesh:m,life:0,active:false});
+      const mesh=ForestHunter.assets.createMuzzleVolume(THREE,bounds);
+      scene.add(mesh);this.muzzleMeshPool.push({mesh,life:0,active:false});
+      const puff=ForestHunter.assets.createMuzzleVolume(THREE,bounds,true);
+      scene.add(puff);this.muzzleSmokePool.push({mesh:puff,age:0,velocity:new THREE.Vector3()});
     }
     const shellGeo=new THREE.CylinderGeometry(0.012,0.012,0.055,6);
     shellGeo.rotateZ(Math.PI/2);
@@ -313,16 +336,48 @@ const FX = {
     mesh.visible=true;
   },
   _get(){return this.pool.find(p=>!p.active)||null;},
-  flash(pos,rocket=false){
+  flash(pos,rocket=false,weaponType='pistol',direction=null){
+    // Retain the pre-existing visual random draws for deterministic shot sequences.
+    const variant=rocket?0:Math.random(),variation=rocket?0:Math.random();
+    if(weaponType==='crossbow')return;
+    const profile=MUZZLE_PROFILES[weaponType]||MUZZLE_PROFILES.pistol;
+    const reduced=menu.prefs.reduced;
+    const low=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2;
     const f=this.flashPool.find(f=>!f.active)||this.flashPool[0];
     f.light.position.copy(pos);
-    f.light.intensity=rocket?3.5:(SETTINGS.quality==='low'?5:14);f.light.visible=true;
-    f.active=true; f.life=rocket?.071:.065;
+    f.brightness=rocket?3.5:profile.light*(reduced?.19:low?.56:1);
+    f.light.distance=rocket?12:low?2.3:3.65;
+    f.light.intensity=f.brightness;f.light.visible=true;
+    f.active=true;f.duration=f.life=rocket?.071:reduced?.029:.049;f.rocket=rocket;
     if(rocket){this.rocketBurst(pos,true);return;}
     const fm=this.muzzleMeshPool.find(x=>!x.active)||this.muzzleMeshPool[0];
-    fm.mesh.position.copy(pos);fm.mesh.quaternion.copy(camera.quaternion);
-    fm.mesh.rotation.z=Math.random()*Math.PI;fm.mesh.scale.setScalar(.75+Math.random()*.5);
-    fm.mesh.material.opacity=1;fm.mesh.visible=true;fm.life=.055;fm.active=true;
+    const axis=direction||camera.getWorldDirection(this.flashDirection);
+    const seed=variant*19.0;
+    const steps=low||reduced?8:SETTINGS.quality==='medium'?12:16;
+    const uniforms=fm.mesh.material.uniforms;
+    fm.mesh.quaternion.setFromUnitVectors(this.flashAxis,axis);
+    const size=profile.size*1.15*(.90+.20*variation)*(reduced?.72:1);
+    const radius=size*(P.aiming?.52:.43);
+    fm.mesh.scale.set(radius,radius,size*(P.aiming?.42:.50));
+    fm.mesh.position.copy(pos).addScaledVector(axis,fm.mesh.scale.z);
+    fm.opacity=reduced?.52:1.17;
+    uniforms.seed.value=seed;uniforms.age.value=0;
+    uniforms.steps.value=steps;uniforms.strength.value=fm.opacity;
+    fm.mesh.visible=true;fm.duration=fm.life=reduced?.033:.058;fm.active=true;
+    if(!reduced&&(!low||!this.muzzleSmokePool.some(p=>p.mesh.visible))){
+      const puff=this.muzzleSmokePool.find(p=>!p.mesh.visible);
+      if(puff){
+        const smoke=puff.mesh.material.uniforms;
+        puff.mesh.quaternion.copy(fm.mesh.quaternion);
+        puff.mesh.position.copy(pos).addScaledVector(axis,.055);
+        puff.velocity.copy(axis).multiplyScalar(.60);puff.velocity.y+=.32;
+        puff.age=0;puff.size=profile.size*(low?.24:.28);
+        puff.opacity=low?.44:.68;
+        puff.mesh.scale.set(puff.size,puff.size,puff.size*1.25);
+        smoke.seed.value=seed;smoke.age.value=0;smoke.strength.value=0;smoke.steps.value=low?8:12;
+        puff.mesh.visible=true;
+      }
+    }
   },
   shell(pos,weaponType,anchored=false){
     if(SETTINGS.quality==='low'||weaponType==='crossbow'||weaponType==='bazooka')return;
@@ -350,7 +405,8 @@ const FX = {
     t.core.material.opacity=1;t.glow.material.opacity=.32;
     t.mesh.position.copy(start);t.mesh.lookAt(end);
     const shown=Math.min(.09,t.distance);
-    t.mesh.scale.set(1,1,shown);t.mesh.position.addScaledVector(dir,shown*.5);t.mesh.visible=true;
+    const width=weaponType==='crossbow'?1:.52;
+    t.mesh.scale.set(width,width,shown);t.mesh.position.addScaledVector(dir,shown*.5);t.mesh.visible=true;
   },
   impact(pos,blood,compact=false){
     const color=blood?0x990000:0xffaa33;
@@ -378,10 +434,13 @@ const FX = {
     f.active=true; f.life=0.18;
   },
   update(dt){
+    this.bulletBlood.update(dt);
+    this.surfaceImpact.update(dt,camera);
     for(const f of this.flashPool){
       if(!f.active)continue;
       f.life-=dt;
       if(f.life<=0){f.light.intensity=0;f.light.visible=false;f.active=false;}
+      else if(!f.rocket)f.light.intensity=f.brightness*(f.life/f.duration)**1.8;
     }
     for(const f of this.explosionLightPool){
       if(!f.active)continue;
@@ -392,8 +451,26 @@ const FX = {
     for(const f of this.muzzleMeshPool){
       if(!f.active)continue;
       f.life-=dt;
-      if(f.life<=0){f.mesh.visible=false;f.mesh.material.opacity=0;f.active=false;}
-      else{f.mesh.material.opacity=Math.max(0,f.life/.055);f.mesh.scale.multiplyScalar(.94);}
+      const uniforms=f.mesh.material.uniforms;
+      if(f.life<=0){f.mesh.visible=false;uniforms.strength.value=0;f.active=false;}
+      else{
+        const remaining=f.life/f.duration;
+        uniforms.age.value=1-remaining;
+        uniforms.strength.value=f.opacity*remaining**1.65;
+      }
+    }
+    for(const p of this.muzzleSmokePool){
+      if(!p.mesh.visible)continue;
+      p.age+=dt;
+      const progress=p.age/.34;
+      if(progress>=1){p.mesh.visible=false;continue;}
+      p.mesh.position.addScaledVector(p.velocity,dt);
+      const size=p.size*(1+1.15*progress);
+      p.mesh.scale.set(size,size,size*1.25);
+      const rise=THREE.MathUtils.smoothstep(p.age,.004,.046);
+      const uniforms=p.mesh.material.uniforms;
+      uniforms.age.value=progress;
+      uniforms.strength.value=p.opacity*rise*(1-progress)**1.55;
     }
     for(const s of this.shellPool){
       if(!s.active)continue;
@@ -550,13 +627,26 @@ function wmodel(type,firstPerson=true){
   clone.traverse(c=>{ if(c.isMesh){ c.castShadow=false; c.receiveShadow=false; } });
   return clone;
 }
-function addWeapon(type,assistanceOnly=false){
-  const w=mkWeapon(type);
+function addWeapon(type,assistanceOnly=false,prepared=null){
+  const w=prepared||mkWeapon(type);
   if(P.magBonus>0)w.magazine=Math.round(w.baseMag*(1+P.magBonus));
   w.assistanceOnly=assistanceOnly;
-  w.model=wmodel(type);w.model.visible=P.weapons.length===0;camera.add(w.model);
+  w.model=w.model||wmodel(type);w.model.visible=P.weapons.length===0;camera.add(w.model);
   P.weapons.push(w);
   return w;
+}
+// Converting a virtual assistance weapon must not transfer virtual pickups
+// or reload state into real, sellable inventory. Preserve its existing model.
+function acquireOwnedWeapon(type,prepared=null){
+  const existing=P.weapons.find(w=>w.type===type);
+  if(!existing)return addWeapon(type,false,prepared);
+  if(existing.assistanceOnly){
+    const fresh=prepared||mkWeapon(type),model=existing.model;
+    if(P.magBonus>0)fresh.magazine=Math.round(fresh.baseMag*(1+P.magBonus));
+    Object.assign(existing,fresh,{model,assistanceOnly:false});
+    existing.rocketVisualReload=0;
+  }
+  return existing;
 }
 function applyArsenalPreference(){
   const enabled=menu.prefs.unlimitedArsenal;
@@ -598,6 +688,11 @@ function canBoarAttack(boar){
 }
 const BOSS_SOLID_EXTRA=1.25;
 // Regular spawn uses .8, a conservative margin above every ordinary variant.
+// Ordinary boars fit the 3.10m entrance; retain the oversized boss exclusion.
+// This conservative horizontal core clearance is separate from forest circles.
+function shopAnimalPad(extra){
+  return extra>=BOSS_SOLID_EXTRA?2.2*2.1*1.04:1.12*(1+Math.max(0,extra-.55));
+}
 function boarSolidExtra(boar){
   return boar.isBoss?BOSS_SOLID_EXTRA:0.55+Math.max(0,(boar.variant?.scale||1)-1);
 }
@@ -730,12 +825,12 @@ function playerActorDescent(p,targetY,dt){
     const dx=nx*d,dz=nz*d;
     const clear=exit<clearExit&&solidSweepFraction(p.x,p.z,nx*exit,nz*exit)===1&&
       playerActorSweepFraction(p,nx*exit,nz*exit,support)===1&&
-      environment.groundHeight(p.x+nx*exit,p.z+nz*exit)+CFG.playerHeight<=p.y;
+      playerFloorHeight(p.x+nx*exit,p.z+nz*exit)<=p.y;
     if(!clear&&clearExit!==Infinity)continue;
     const f=Math.min(solidSweepFraction(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz,support));
     const progress=gap+d*f;
     if(f<=0||(!clear&&progress<=bestGap+1e-10))continue;
-    if(environment.groundHeight(p.x+dx*f,p.z+dz*f)+CFG.playerHeight>p.y)continue;
+    if(playerFloorHeight(p.x+dx*f,p.z+dz*f)>p.y)continue;
     if(clear)clearExit=exit;
     bestGap=progress;bestX=dx*f;bestZ=dz*f;
   }
@@ -819,6 +914,7 @@ function keepBoarAtAttackQueueDistance(boar,pp,dt){
 }
 
 // ===== BOAR CLASS =====
+const BOAR_CORPSE_LIFETIME_MS=180_000;
 class Boar{
   constructor(pos, lm=1, isBoss=false, variantKey=null){
     this.lm=lm; this.isBoss=isBoss;
@@ -827,7 +923,7 @@ class Boar{
     this.lastHitMeta={};
     this.dead=false; this.dying=false; this.removed=false;
     this.dyingTime=0; this.animTime=0;
-    this.isFlashing=false; this.flashTimer=0;
+    this.isFlashing=false; this.flashTimer=0; this.flashLit=false;
     this.state=BS.IDLE; this.idleT=1+Math.random()*2;
     this.patrolTarget=null; this.chargeT=0;
     this.chargeCooldown=2.8+Math.random()*3.0;
@@ -853,7 +949,6 @@ class Boar{
     this.mesh.userData.boar=this;
     this.mesh.traverse(c=>{if(c.isMesh&&!c.userData.visualOnly){c.userData.boar=this; _boarMeshes.push(c);}});
     scene.add(this.mesh);
-    this.buildHPBar();
     if(isBoss){ this.mesh.scale.set(2.1,2.1,2.1); this.state=BS.CHASE; }
     else if(this.variant&&this.variant.scale!==1)this.mesh.scale.setScalar(this.variant.scale);
     this.syncGroundSupport();
@@ -958,64 +1053,59 @@ class Boar{
     return g;
   }
 
-  buildHPBar(){
-    const c=document.createElement('canvas'); c.width=64; c.height=8;
-    this.hpCtx=c.getContext('2d');
-    const tex=new THREE.CanvasTexture(c);
-    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false}));
-    sp.scale.set(1.5,0.2,1); sp.position.set(0,this.isBoss?4.2:1.9,0);
-    this.mesh.add(sp); this.hpSprite=sp; this.hpCanvas=c;
-    this.updateHPBar();
-  }
-  updateHPBar(){
-    const pct=Math.max(0,this.hp/this.maxHp);
-    const ctx=this.hpCtx;
-    ctx.fillStyle='#1a0000'; ctx.fillRect(0,0,64,8);
-    ctx.fillStyle=pct>0.5?'#00cc00':pct>0.25?'#ffaa00':'#ff2222';
-    ctx.fillRect(1,1,Math.floor(62*pct),6);
-    this.hpSprite.material.map.needsUpdate=true;
-  }
-
-  startFlash(){
-    if(this.isFlashing)return; this.isFlashing=true; this.flashTimer=0.09;
-    this.mesh.traverse(c=>{if(c.isMesh&&c.material&&c.material.emissive)c.material.emissive.setHex(0x882200);});
+  startFlash(lightUp=true){
+    if(!this.isFlashing){this.isFlashing=true;this.flashTimer=0.09;}
+    if(lightUp&&!this.flashLit){
+      this.flashLit=true;
+      this.mesh.traverse(c=>{if(c.isMesh&&c.material&&c.material.emissive)c.material.emissive.setHex(0x882200);});
+    }
   }
   updateFlash(dt){
     if(!this.isFlashing)return;
     this.flashTimer-=dt;
     if(this.flashTimer<=0){
       this.isFlashing=false;
+      if(!this.flashLit)return;
+      this.flashLit=false;
       this.mesh.traverse(c=>{if(c.isMesh&&c.material&&c.material.emissive)c.material.emissive.setHex(c.userData.visualOnly?0x000000:this.isBoss?0x440000:0x000000);});
     }
   }
 
   update(dt,pp){
     if(this.removed)return;
+    if(this.deathPose?.settled){this.visual?.updateHitMarks(dt);return;}
     const dist=Math.sqrt(supportDistanceSq(this.mesh.position,pp,relativeHeight(this.mesh.position),relativeHeight(pp)));
     if(this.trappedBy&&!this.dying){
       this.state=BS.IDLE;this.chargeT=0;
       this.updateFlash(dt);
-      if(this.hpSprite)this.hpSprite.lookAt(camera.position);
       // Freeze locomotion and attack pose while the trap holds the animal.
       this.visual?.update(dt,0,'stun',false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,true);
+      this.syncGroundSupport();return;
+    }
+    // Hunt assistance: stop living animals without interrupting damage or death.
+    if(menu.prefs.stopBoars&&!this.dying){
+      if(this.state===BS.CHARGE||this.state===BS.ATTACK){
+        this.state=BS.CHASE;this.chargeT=0;
+        this.attackCooldown=Math.max(this.attackCooldown,.34);
+      }
+      this.updateFlash(dt);
+      for(const leg of this.legs)leg.rotation.x=0;
+      this.visual?.update(dt,0,'idle',false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,true);
       this.syncGroundSupport();return;
     }
     // Дальше 160м не тратим CPU на поведение, но дальнее зрение до alertRadius сохраняется.
     if(dist>160&&this.state!==BS.ATTACK&&!this.dying){
       this.visual?.update(dt,0,"idle",false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced);
       this.updateFlash(dt);
-      if(this.hpSprite)this.hpSprite.lookAt(camera.position);
       return;
     }
     if(this.dying){
       this.dyingTime+=dt;
       if(this.deathFragments)updateDeathFragments(this.deathFragments,dt);
       else updateCorpsePose(this,dt,dist);
-      if(this.hpSprite)this.hpSprite.visible=false;
       return;
     }
     this.updateFlash(dt);
-    if(this.hpSprite)this.hpSprite.lookAt(camera.position);
     if(this.stunTimer>0){this.stunTimer=Math.max(0,this.stunTimer-dt);this.visual?.update(dt,0,"stun",false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced);this.syncGroundSupport();return;}
 
     const toP=new THREE.Vector3().subVectors(pp,this.mesh.position); toP.y=0;
@@ -1025,12 +1115,14 @@ class Boar{
     const patrolDistance=this.patrolTarget
       ? Math.hypot(this.patrolTarget.x-this.mesh.position.x,this.patrolTarget.z-this.mesh.position.z)
       : Infinity;
+    const approach=shopPursuitWaypoint(this,pp,dist);
+    if(approach&&this.state===BS.CHARGE){this.state=BS.CHASE;this.chargeT=0;}
     const decision=stepBoarState({
       state:this.state,idleT:this.idleT,alertTimer:this.alertTimer,
-      chargeCooldown:this.chargeCooldown,chargeT:this.chargeT,attackCooldown:this.attackCooldown,
+      chargeCooldown:approach?Math.max(this.chargeCooldown,dt+.2):this.chargeCooldown,chargeT:this.chargeT,attackCooldown:this.attackCooldown,
       isBoss:this.isBoss,attackRange:this.attackRange,alertRadius:this.alertRadius
     },{
-      distance:dist,canAttack:canBoarAttack(this,pp),
+      distance:approach?Math.max(dist,this.attackRange+1.1):dist,canAttack:canBoarAttack(this,pp),
       hasPatrolTarget:Boolean(this.patrolTarget),patrolDistance
     },dt,Math.random);
 
@@ -1063,9 +1155,10 @@ class Boar{
         moveSpeed=moveBoarSafely(this,toPat,this.speed*0.32*dt,null,pp)?this.speed*0.32:0;
       }
     }else if(decision.action==='chase'&&toLen>0.01){
-      toP.normalize();
-      setBoarContactHeading(this,pp,Math.atan2(toP.x,toP.z));
-      moveSpeed=moveBoarSafely(this,toP,this.speed*dt,null,pp)?this.speed:0;
+      const pursuit=approach?new THREE.Vector3(approach.x-this.mesh.position.x,0,approach.z-this.mesh.position.z):toP;
+      const remaining=pursuit.length();pursuit.normalize();
+      setBoarContactHeading(this,pp,Math.atan2(pursuit.x,pursuit.z));
+      moveSpeed=moveBoarSafely(this,pursuit,Math.min(this.speed*dt,remaining),null,pp)?this.speed:0;
     }else if(decision.action==='chargeWindup'){
       if(toLen>0.01){this.chargeDir.copy(toP).normalize();setBoarContactHeading(this,pp,Math.atan2(this.chargeDir.x,this.chargeDir.z));}
     }else if(decision.action==='chargeMove'){
@@ -1081,8 +1174,8 @@ class Boar{
         else {this.state=BS.CHASE;this.chargeT=0;this.chargeCooldown=Math.max(this.chargeCooldown,1.2);}
       }
       if(contact.hit){
-        playerTakeDmg(this.damage*2.1,this.mesh.position);
-        playerKnockback(this.mesh.position,this.isBoss?9.0:6.8,this.isBoss?17:12.5);
+        playerTakeDmg(this.damage*2.1,this.mesh.position,true);
+        if(!shopBlocksAttack(this.mesh.position,pp))playerKnockback(this.mesh.position,this.isBoss?9.0:6.8,this.isBoss?17:12.5);
         this.state=BS.CHASE;
         this.chargeT=0;
       }
@@ -1090,8 +1183,8 @@ class Boar{
     }
 
     if(decision.attack){
-      playerTakeDmg(this.damage,this.mesh.position);
-      playerKnockback(this.mesh.position,this.isBoss?7.0:5.0,this.isBoss?15:10.5);
+      playerTakeDmg(this.damage,this.mesh.position,true);
+      if(!shopBlocksAttack(this.mesh.position,pp))playerKnockback(this.mesh.position,this.isBoss?7.0:5.0,this.isBoss?15:10.5);
       if(this.head){
         const baseZ=Number.isFinite(this.headBaseZ)?this.headBaseZ:0.96;
         this.head.position.z=baseZ+0.18;
@@ -1119,12 +1212,13 @@ class Boar{
     this.syncGroundSupport();
   }
 
-  takeDmg(amt,pt,meta={}){
+  takeDmg(amt,pt,meta={},shot=null){
     if(this.dead||this.dying||this.removed)return;
     this.lastHitMeta=meta||{};
     this.hp=Math.max(0,this.hp-amt);
-    this.updateHPBar();
-    this.startFlash();
+    const cause=this.lastHitMeta.weaponType;
+    const bullet=shot&&FX.bulletBlood.supports(cause);
+    this.startFlash(!bullet);
     if(!this.trappedBy)this.state=BS.CHASE;
     this.chargeCooldown=Math.min(this.chargeCooldown,0.55);
     boars.forEach(b=>{
@@ -1133,8 +1227,10 @@ class Boar{
         b.chargeCooldown=Math.min(b.chargeCooldown,1.0);
       }
     });
-    const cause=this.lastHitMeta.weaponType;
-    if(pt)FX.impact(pt,true,cause==='bazooka'||cause==='mine');
+    if(bullet){
+      const light=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
+      FX.bulletBlood.emit(this,shot.hit,shot.ray,cause,P.shotCount,light);
+    }else if(pt)FX.impact(pt,true,cause==='bazooka'||cause==='mine');
     if(this.isBoss){
       const pct=this.hp/this.maxHp*100;
       document.getElementById('boss-hp-fill').style.width=pct+'%';
@@ -1143,8 +1239,9 @@ class Boar{
   }
 
   die(hitPoint){
-    if(this.hpSprite)this.hpSprite.visible=false;
     if(this.trappedBy)removeDeployable(this.trappedBy);
+    _boarMeshes=_boarMeshes.filter(m=>m.userData.boar!==this);
+    if(this.radarDot)this.radarDot.visible=false;
     this.updateFlash(1);
     const awarded=registerKill(this);
     snd('die');
@@ -1155,24 +1252,6 @@ class Boar{
     grantXP(xpReward,!this.isBoss);
     updateHUD();
 
-    // Loot
-    const lootN=Math.round((1+Math.random()*2)*P.lootMult);
-    for(let i=0;i<(this.isBoss?8:lootN);i++){
-      const off=new THREE.Vector3((Math.random()-.5)*4,0,(Math.random()-.5)*4);
-      const lpos=this.mesh.position.clone().add(off);
-      const roll=Math.random();
-      if(roll<0.28)spawnPickup(lpos,'health');
-      else{
-        const owned=P.weapons.filter(w=>!w.assistanceOnly);
-        const w=owned[Math.floor(Math.random()*owned.length)];
-        spawnPickup(lpos,'ammo',w?.type||'pistol');
-      }
-    }
-    if(this.isBoss||Math.random()<0.18){
-      const pool=['smg','shotgun','rifle','sniper','crossbow','bazooka','trap','mine'];const wt=pool[Math.floor(Math.random()*pool.length)];
-      spawnWpnPickup(this.mesh.position.clone(),wt);
-    }
-
     // Terrain-conforming blood stain; its transparent texture has no visible quad.
     const bd=createDeathBlood(this.mesh.position,this.isBoss);
     scene.add(bd);
@@ -1181,7 +1260,10 @@ class Boar{
       this.deathFragments=ForestHunter.assets.withVisualRandom(()=>createDeathFragments(this,hitPoint));
       if(this.deathFragments)this.mesh.visible=false;
     }
-    if(!this.deathFragments)this.deathPose={x:this.mesh.rotation.x,z:this.mesh.rotation.z,side:Math.sin(this.mesh.position.x*17+this.mesh.position.z*31)>=0?1:-1,settled:false};
+    if(!this.deathFragments){
+      const side=this.visual?.markedSide()||(Math.sin(this.mesh.position.x*17+this.mesh.position.z*31)>=0?1:-1);
+      this.deathPose={x:this.mesh.rotation.x,z:this.mesh.rotation.z,side,settled:false};
+    }
 
     if(this.isBoss){
       bossActive=false; bossBoar=null;
@@ -1190,18 +1272,21 @@ class Boar{
       showMsg(gameMessage('bossDefeated',{points:awarded}),4500);
     }
 
-    const ref=this;
     setTimeout(()=>{
-      if(ref.removed)return;
-      ref.removed=true;
-      _boarMeshes=_boarMeshes.filter(m=>m.userData.boar!==ref);
-      disposeObject3D(ref.mesh,true);
-      scene.remove(ref.mesh);
-      if(ref.deathFragments){scene.remove(ref.deathFragments.group);disposeObject3D(ref.deathFragments.group,true);}
-      boars=boars.filter(b=>b!==ref);
-      setTimeout(()=>{scene.remove(bd);disposeObject3D(bd,true);},15000);
-      updateHUD();
-    },this.isBoss?8000:5000);
+      if(!this.removed){
+        this.removed=true;
+        scene.remove(this.mesh);
+        disposeObject3D(this.mesh,true);
+        if(this.deathFragments){
+          scene.remove(this.deathFragments.group);
+          disposeObject3D(this.deathFragments.group,true);
+        }
+        boars=boars.filter(b=>b!==this);
+        sceneDirty=true;
+        updateHUD();
+      }
+      setTimeout(()=>{scene.remove(bd);disposeObject3D(bd,true);sceneDirty=true;},15_000);
+    },BOAR_CORPSE_LIFETIME_MS);
   }
 }
 
@@ -1560,11 +1645,38 @@ function spawnBoss(){
 function activateRadar(){
   boars.forEach(b=>{if(!b.dead&&!b.removed)addRadarDot(b);});
 }
+let radarDotMap=null;
+const _radarRay=new THREE.Ray(),_radarTarget=new THREE.Vector3();
 function addRadarDot(boar){
   if(boar.radarDot)return;
-  const sp=new THREE.Sprite(new THREE.SpriteMaterial({color:boar.isBoss?0xff0000:0xff3300,depthTest:false}));
-  sp.scale.set(0.5,0.5,0.5); sp.position.y=boar.isBoss?5:2.5;
-  boar.mesh.add(sp); boar.radarDot=sp;
+  if(!radarDotMap){
+    const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
+    const ctx=canvas.getContext('2d');
+    ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(32,32,25,0,Math.PI*2);ctx.fill();
+    radarDotMap=new THREE.CanvasTexture(canvas);
+    radarDotMap.forestSharedSurface=true;
+  }
+  const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:radarDotMap,color:boar.isBoss?0xff0000:0xff3300,transparent:true,depthTest:false,depthWrite:false,toneMapped:false}));
+  sp.scale.set(.22,.22,.22);sp.position.y=.85;
+  sp.visible=false;
+  boar.mesh.add(sp);boar.radarDot=sp;
+}
+function updateRadarDots(){
+  camera.getWorldPosition(_radarRay.origin);
+  for(const boar of boars){
+    const dot=boar.radarDot;
+    if(!dot)continue;
+    if(boar.dead||boar.dying||boar.removed){dot.visible=false;continue;}
+    dot.getWorldPosition(_radarTarget);
+    _radarRay.direction.subVectors(_radarTarget,_radarRay.origin);
+    const distance=_radarRay.direction.length();
+    // Only reveal hidden targets; never draw an overhead marker on a visible boar.
+    dot.visible=false;
+    if(distance<=.1)continue;
+    _radarRay.direction.multiplyScalar(1/distance);
+    const hit=firstObstacleHit(_radarRay,distance);
+    dot.visible=!!hit&&hit.distance<distance-.15;
+  }
 }
 
 // ===== PICKUP CLASS =====
@@ -1670,8 +1782,8 @@ function applyPickup(p){
       has.totalAmmo+=bonus;
       showMsg(gameMessage('duplicateWeapon',{weapon:weaponMessage(has.type,has.name),count:bonus}),2000);
     } else {
-      const w=has||addWeapon(p.sub);
-      w.assistanceOnly=false;updateSlots();
+      const w=acquireOwnedWeapon(p.sub);
+      updateSlots();
       showMsg(gameMessage('weaponCollected',{weapon:weaponMessage(w.type,w.name)}),2500);
     }
   } else if(p.type==='health'){
@@ -1686,7 +1798,11 @@ function applyPickup(p){
 
 // ===== SHOOTING =====
 function shoot(){
+  if(!gameStarted||gamePaused||gameOver||shopOpen){shootOnce=false;return;}
+  stowGps(true);
   const w=P.weapons[P.curWeapon];
+  // Ordinary weapons defend the player indoors; keep placement and explosive launch restricted.
+  if((w?.deployable||w?.type==='bazooka')&&shopFootprint(playerObj.position.x,playerObj.position.z)){shootOnce=false;return;}
   const now=performance.now();
   const unlimitedAmmo=unlimitedArsenalActive;
   const fireGate=weaponFireGate(w,{shootOnce,now,unlimitedAmmo});
@@ -1715,7 +1831,10 @@ function shoot(){
   const mpos=w.model?.getViewAnchor?.('muzzle',new THREE.Vector3())||
     new THREE.Vector3(0,-0.12,-0.88).applyMatrix4(camera.matrixWorld);
   const epos=w.model?.getViewAnchor?.('eject',new THREE.Vector3());
-  if(!rocketShot)FX.flash(mpos);
+  if(!rocketShot){
+    const visualDirection=w.model?.getMuzzleDirection?.(FX.flashDirection)||rc.ray.direction;
+    FX.flash(mpos,false,w.type,visualDirection);
+  }
   FX.shell(epos||mpos,w.type,Boolean(epos));
   if(w.model&&!rocketShot){
     if(!menu.prefs.reduced)w.model.position.z+=w.type==='shotgun'||w.type==='sniper'?0.055:0.025;
@@ -1775,21 +1894,22 @@ function nearestPropHit(rc){
   }
   return null;
 }
-function damageProp(prop,amount,point){
+function damageProp(prop,amount,point,legacyImpact=true){
   if(!prop||prop.exploded)return;
   prop.hp-=amount;
-  prop.mesh.traverse(o=>{
+  if(legacyImpact)prop.mesh.traverse(o=>{
     if(o.isMesh&&o.material&&o.material.emissive){
       o.material.emissive.setHex(0x551100);
       setTimeout(()=>{if(!prop.exploded&&o.material)o.material.emissive.setHex(0x000000);},70);
     }
   });
-  FX.impact(point||prop.position,false);
+  if(legacyImpact)FX.impact(point||prop.position,false);
   if(prop.hp<=0)explodeBarrel(prop);
 }
 function explodeBarrel(prop){
   if(!prop||prop.exploded)return;
   prop.exploded=true;
+  FX.surfaceImpact.forget(prop.mesh);
   const pos=prop.position.clone();
   _propMeshes=_propMeshes.filter(m=>m.userData.prop!==prop);
   shootableProps=shootableProps.filter(p=>p!==prop);
@@ -1805,16 +1925,15 @@ function explodeBarrel(prop){
   });
   const pd=Math.sqrt(supportDistanceSq(playerObj.position,pos,relativeHeight(playerObj.position),pos.y));
   if(pd<7)playerTakeDmg(Math.max(5,58*(1-pd/7)),pos);
-  if(Math.random()<0.45)spawnPickup(pos.clone(),'ammo',P.weapons[P.curWeapon]?.type||'pistol');
 }
-function traceShot(rc,range,solidObstacles=false){
-  const obstacle=firstObstacleHit(rc.ray,range);
+function traceShot(rc,range,solidObstacles=false,surfaceImpact=false){
+  const obstacle=firstObstacleHit(rc.ray,range,surfaceImpact);
   const propHit=nearestPropHit(rc);
 
   let liveHit=null;
   if(_boarMeshes.length){
     // Keep fast moving enemies and their dedicated hitboxes on the current frame.
-    for(const b of boars)if(!b.removed)b.mesh.updateMatrixWorld(true);
+    for(const b of boars)if(!b.dead&&!b.removed)b.mesh.updateMatrixWorld(true);
     const hits=rc.intersectObjects(_boarMeshes,false);
     for(const h of hits){
       let boar=h.object.userData.boar;
@@ -1827,7 +1946,7 @@ function traceShot(rc,range,solidObstacles=false){
     obstacleDistance:obstacle?.distance,
     obstacleKind:obstacle?.kind,
     propDistance:propHit?.hit?.distance,
-    boarDistance:solidObstacles&&obstacle&&obstacle.distance<=liveHit?.hit.distance
+    boarDistance:(solidObstacles||obstacle?.shopSolid)&&obstacle&&obstacle.distance<=liveHit?.hit.distance
       ?null:liveHit?.hit.distance,
     range
   });
@@ -1836,23 +1955,42 @@ function traceShot(rc,range,solidObstacles=false){
 
 function doHit(rc,dmg,startPos,crit,opts={}){
   const range=opts.range||130;
-  resolveShot(traceShot(rc,range),rc.ray,dmg,startPos,crit,opts);
+  const result=traceShot(rc,range,false,FX.bulletBlood.supports(opts.weaponType));
+  if(FX.bulletBlood.supports(opts.weaponType)){
+    const stop=Math.min(result.first.distance,result.obstacle?.distance??range);
+    const contact=FX.bulletBlood.hitCorpse(boars,rc.ray,stop);
+    if(contact){
+      if(opts.visualTracer!==false)FX.tracer(startPos,contact.point,opts.weaponType);
+      const light=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
+      FX.bulletBlood.emit(contact.boar,contact,rc.ray,opts.weaponType,P.shotCount,light,true);
+      return;
+    }
+  }
+  resolveShot(result,rc.ray,dmg,startPos,crit,opts);
 }
 
 function resolveShot(result,ray,dmg,startPos,crit,opts){
   const {first,obstacle,propHit,liveHit}=result;
   const hasBlast=Boolean(opts.explosionRadius&&opts.explosionDmg);
+  const bullet=FX.bulletBlood.supports(opts.weaponType);
+  const reduced=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
   if(first.type==='obstacle'){
     const point=obstacle.point;
-    if(opts.visualTracer!==false)FX.tracer(startPos,point,opts.weaponType);
-    FX.impact(point,false);
+    const contact=bullet&&(obstacle.groundContact?{hit:obstacle.groundContact,kind:'ground'}:
+      FX.surfaceImpact.find(ray,obstacle.receiver,obstacle.distance,opts.range||130));
+    if(opts.visualTracer!==false)FX.tracer(startPos,contact?.hit.point||point,opts.weaponType);
+    if(bullet){
+      FX.surfaceImpact.emit(contact,ray.direction,camera,{reduced,
+        wet:environment.weather()?.wetnessAmount()>.40,owner:obstacle.receiver?.moving?obstacle.receiver.group:null});
+    }else FX.impact(point,false);
     if(hasBlast)explode(point,opts.explosionRadius,opts.explosionDmg*0.8,opts.weaponType);
     return;
   }
   if(first.type==='prop'){
     const {hit,prop}=propHit;
     if(opts.visualTracer!==false)FX.tracer(startPos,hit.point,opts.weaponType);
-    damageProp(prop,dmg,hit.point);
+    if(bullet)FX.surfaceImpact.emit({hit},ray.direction,camera,{reduced,owner:prop.mesh});
+    damageProp(prop,dmg,hit.point,!bullet);
     if(hasBlast)explode(hit.point,opts.explosionRadius,opts.explosionDmg*0.75,opts.weaponType);
     return;
   }
@@ -1862,7 +2000,7 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
     const dealt=dmg*(headshot?1.8:1);
     const rocketDirection=hasBlast&&opts.weaponType==='bazooka'?ray.direction.clone():null;
     if(opts.visualTracer!==false)FX.tracer(startPos,h.point,opts.weaponType);
-    boar.takeDmg(dealt,h.point,{headshot,weaponType:opts.weaponType||'unknown',rocketDirection});
+    boar.takeDmg(dealt,h.point,{headshot,weaponType:opts.weaponType||'unknown',rocketDirection},{hit:h,ray});
     if(headshot&&lastHeadshotShot!==P.shotCount){
       lastHeadshotShot=P.shotCount;
       P.headshots++;
@@ -1977,7 +2115,10 @@ function updateReloads(dt){
     const state=stepReloadFrame(w,dt);
     if(state.completed){
       changed=true;
-      if(w.type==='bazooka'&&w===P.weapons[P.curWeapon])snd('rocketReady');
+      if(w===P.weapons[P.curWeapon]){
+        if(w.type==='bazooka')snd('rocketReady');
+        else if(w.type==='smg')snd('smgSeat');
+      }
     }
     if(w.rocketVisualReload>0){
       w.rocketVisualReload=Math.max(0,w.rocketVisualReload-dt);
@@ -1995,7 +2136,7 @@ function startReload(w,automatic=false){
   if(automatic&&w===P.weapons[P.curWeapon])addFeed(gameMessage('autoReload'),900);
   updateReloadBar(P.weapons[P.curWeapon]);updateHUD();return true;
 }
-function reload(){startReload(P.weapons[P.curWeapon],false);}
+function reload(){stowGps(true);startReload(P.weapons[P.curWeapon],false);}
 
 // ===== TRAPS AND MINES =====
 function countDeployables(type){let count=0;for(const d of deployables)if(d.type===type&&!d.removed)count++;return count;}
@@ -2028,7 +2169,7 @@ function placeDeployable(type){
   if(countDeployables(type)>=max){showMsg(gameMessage(type==='trap'?'trapLimit':'mineLimit'),1500);return false;}
   const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;if(forward.lengthSq()<.01)forward.set(0,0,-1);forward.normalize();
   const pos=playerObj.position.clone().addScaledVector(forward,2.35);pos.y=environment.groundHeight(pos.x,pos.z)+.02;
-  if(isBlocked(pos,.45)||deployables.some(d=>!d.removed&&horizontalDistanceSq(d.mesh.position,pos)<2.25)){showMsg(gameMessage('deployBlocked'),1300);return false;}
+  if(shopFootprint(pos.x,pos.z)||isBlocked(pos,.45)||deployables.some(d=>!d.removed&&horizontalDistanceSq(d.mesh.position,pos)<2.25)){showMsg(gameMessage('deployBlocked'),1300);return false;}
   const mesh=buildDeployableMesh(type);mesh.position.copy(pos);mesh.rotation.y=playerObj.rotation.y;scene.add(mesh);
   const d={type,mesh,age:0,armTime:type==='mine'?1.05:.4,removed:false,triggered:false};deployables.push(d);
   snd('pickup');addFeed(gameMessage(type==='trap'?'trapPlaced':'minePlaced'));updateHUD();return true;
@@ -2079,10 +2220,12 @@ const _CELL=10;
 const TREE_MOVEMENT_RADIUS=1.6;
 const _treeGrid=new Map();
 const _treeColliders=[];
-function _regTree(x,z){
+function _regTree(x,z,mesh,index){
   const k=(Math.floor(x/_CELL)+1000)*2001+(Math.floor(z/_CELL)+1000);
   let a=_treeGrid.get(k); if(!a){a=[];_treeGrid.set(k,a);} a.push(x,z);
-  _treeColliders.push({x,z,r:0.62,h:8});
+  const transform=new THREE.Matrix4();mesh.getMatrixAt(index,transform);
+  transform.elements[13]+=environment.groundHeight(x,z);
+  _treeColliders.push({x,z,r:0.62,h:8,impact:{mesh,transform,kind:'bark'}});
 }
 function isBlocked(pos,extraRadius=0){
   const px=pos.x,pz=pos.z;
@@ -2093,6 +2236,12 @@ function isBlocked(pos,extraRadius=0){
     if(a){for(let i=0;i<a.length;i+=2){const ddx=px-a[i],ddz=pz-a[i+1];if(ddx*ddx+ddz*ddz<treeR*treeR)return true;}}
   }}
   for(const s of structureBoxes){const dx=px-s.x,dz=pz-s.z;const r=s.r+extraRadius;if(dx*dx+dz*dz<r*r)return true;}
+  const shopPad=extraRadius>0?shopAnimalPad(extraRadius):.25;
+  for(const wall of shopWalls){if(wall.walk&&insideWall(px,pz,wall.box,shopPad))return true;}
+  for(const s of shops){
+    if(extraRadius>=BOSS_SOLID_EXTRA&&insideWall(px,pz,s.animalBarrier,shopPad))return true;
+    const [x,z]=doorLocal(s,px,pz);if(insideWall(x,z,_doorLocalBox,shopPad))return true;
+  }
   return false;
 }
 function findSafeSpawn(center,minDist,maxDist,attempts=24,extraRadius=0.8){
@@ -2106,8 +2255,8 @@ function findSafeSpawn(center,minDist,maxDist,attempts=24,extraRadius=0.8){
     );
     // Clamping at the map edge can collapse the intended spawn ring.
     const d2=horizontalDistanceSq(center,p);
-    if(d2<minSq||d2>maxSq||isBlocked(p,extraRadius))return false;
-    return !boars.some(b=>!b.removed&&horizontalDistanceSq(b.mesh.position,p)<36);
+    if(d2<minSq||d2>maxSq||isBlocked(p,extraRadius)||shops.some(s=>Math.abs(p.x-s.x)<6&&Math.abs(p.z-s.z)<8))return false;
+    return !boars.some(b=>!b.dead&&!b.removed&&horizontalDistanceSq(b.mesh.position,p)<36);
   }
   for(let i=0;i<attempts;i++){
     const angle=Math.random()*Math.PI*2;
@@ -2123,20 +2272,32 @@ function findSafeSpawn(center,minDist,maxDist,attempts=24,extraRadius=0.8){
   }
   return null;
 }
-function firstObstacleHit(ray,maxDist){
-  let best=maxDist+1,bestKind='none';
+function firstObstacleHit(ray,maxDist,visual=false){
+  let best=maxDist+1,bestKind='none',shopSolid=false,receiver=null;
   for(const c of _treeColliders){
     const t=rayCircleDistanceXZ(ray,c,c.r,maxDist,c.h);
-    if(t!==null&&t<best){best=t;bestKind='tree';}
+    if(t!==null&&t<best){best=t;bestKind='tree';receiver=c.impact;}
   }
   for(const s of structureBoxes){
     const t=rayCircleDistanceXZ(ray,s,s.r,maxDist,s.h||5);
-    if(t!==null&&t<best){best=t;bestKind='structure';}
+    if(t!==null&&t<best){best=t;bestKind='structure';receiver=s.impact;}
   }
-  const groundT=environment.groundHitDistance(ray,Math.min(best,maxDist));
-  if(groundT!==null&&groundT<best){best=groundT;bestKind='ground';}
+  for(const wall of shopWalls){
+    const hit=ray.intersectBox(wall.box,_shopRayHit);
+    if(hit){const t=hit.distanceTo(ray.origin);if(t<best){best=t;bestKind='structure';shopSolid=true;receiver=wall.impact;}}
+  }
+  for(const s of shops){
+    const [x,z]=doorLocal(s,ray.origin.x,ray.origin.z),[dx,dz]=doorVector(s.door.angle,ray.direction.x,ray.direction.z);
+    const localRay=new THREE.Ray(new THREE.Vector3(x,ray.origin.y-s.base,z),new THREE.Vector3(dx,ray.direction.y,dz));
+    const hit=localRay.intersectBox(_doorLocalBox,_shopRayHit);
+    if(hit){const t=hit.distanceTo(localRay.origin);if(t<best){best=t;bestKind='structure';shopSolid=true;receiver=visual?{group:s.door.pivot,moving:true}:null;}}
+  }
+  const ground=environment.groundHitDistance(ray,Math.min(best,maxDist),visual);
+  const groundT=visual?ground?.distance??null:ground;
+  if(groundT!==null&&groundT<best){best=groundT;bestKind='ground';shopSolid=false;receiver=null;}
   if(best>maxDist)return null;
-  return {distance:best,kind:bestKind,point:ray.origin.clone().addScaledVector(ray.direction,best)};
+  return {distance:best,kind:bestKind,shopSolid,point:ray.origin.clone().addScaledVector(ray.direction,best),
+    receiver,groundContact:visual&&bestKind==='ground'?ground:null};
 }
 function disposeObject3D(root,disposeGeometry=false){
   const geometries=new Set(),materials=new Set(),textures=new Set();
@@ -2163,6 +2324,26 @@ function solidCircleStop(x,z,dx,dz,a,skin,cx,cz,r,stop){
   if(disc<=0)return stop;
   const t=c/(-b+Math.sqrt(disc));
   return t<stop?Math.max(0,t-skin):stop;
+}
+const _shopRayHit=new THREE.Vector3();
+function insideWall(x,z,box,pad){
+  return x>box.min.x-pad&&x<box.max.x+pad&&z>box.min.z-pad&&z<box.max.z+pad;
+}
+function shopWallStop(x,z,dx,dz,box,pad,skin,stop){
+  const minX=box.min.x-pad,maxX=box.max.x+pad,minZ=box.min.z-pad,maxZ=box.max.z+pad;
+  if(insideWall(x,z,box,pad)){
+    const distances=[x-minX,maxX-x,z-minZ,maxZ-z];
+    const nearest=Math.min(...distances);
+    return distances.some((d,i)=>d<=nearest+1e-8&&[-dx,dx,-dz,dz][i]>0)?stop:0;
+  }
+  let enter=0,exit=stop;
+  for(const [p,d,min,max] of [[x,dx,minX,maxX],[z,dz,minZ,maxZ]]){
+    if(Math.abs(d)<1e-12){if(p<=min||p>=max)return stop;continue;}
+    const a=(min-p)/d,b=(max-p)/d;
+    enter=Math.max(enter,Math.min(a,b));exit=Math.min(exit,Math.max(a,b));
+    if(exit<=enter)return stop;
+  }
+  return enter<stop?Math.max(0,enter-skin):stop;
 }
 // Shared horizontal movement contract. The tree grid bounds the swept
 // region; structure proxies retain their registered radii. No scene scans.
@@ -2195,6 +2376,19 @@ function solidSweepFraction(x,z,dx,dz,extra=0){
     stop=solidCircleStop(x,z,dx,dz,a,skin,s.x,s.z,s.r+extra,stop);
     if(stop===0)return 0;
   }
+  const shopPad=extra>0?shopAnimalPad(extra):.25;
+  for(const wall of shopWalls){
+    if(!wall.walk)continue;
+    stop=shopWallStop(x,z,dx,dz,wall.box,shopPad,skin,stop);
+    if(stop===0)return 0;
+  }
+  for(const s of shops){
+    // Only the oversized boss retains the full-building exclusion.
+    if(extra>=BOSS_SOLID_EXTRA)stop=shopWallStop(x,z,dx,dz,s.animalBarrier,shopPad,skin,stop);
+    const [lx,lz]=doorLocal(s,x,z),[ldx,ldz]=doorVector(s.door.angle,dx,dz);
+    stop=shopWallStop(lx,lz,ldx,ldz,_doorLocalBox,shopPad,skin,stop);
+    if(stop===0)return 0;
+  }
   return stop;
 }
 function clipPlayerKnockback(from,to){
@@ -2217,7 +2411,7 @@ function playerKnockback(fromPos,power=3.5,up=7.5){
   clipPlayerKnockback(playerObj.position,np);
   playerObj.position.x=np.x;
   playerObj.position.z=np.z;
-  const floor=environment.groundHeight(playerObj.position.x,playerObj.position.z)+CFG.playerHeight;
+  const floor=playerFloorHeight(playerObj.position.x,playerObj.position.z);
   playerObj.position.y=P.onGround?floor:Math.max(floor,playerObj.position.y);
   P.descentActor=null;P.vel.y=Math.max(P.vel.y,up);
   P.onGround=false;
@@ -2236,7 +2430,8 @@ function showDamageDirection(fromPos){
   clearTimeout(DOM.damageArrow._timer);
   DOM.damageArrow._timer=setTimeout(()=>DOM.damageArrow.classList.remove('show'),420);
 }
-function playerTakeDmg(amt,fromPos=null){
+function playerTakeDmg(amt,fromPos=null,animal=false){
+  if(animal&&fromPos&&shopBlocksAttack(fromPos,playerObj.position))return;
   if(gameOver||deathCinematic||menu.prefs.invulnerable)return;
   // Небольшое окно защиты не даёт нескольким врагам снять всё здоровье в один кадр.
   if(P.damageGrace>0)return;
@@ -2310,6 +2505,7 @@ function updateDeathCinematic(dt){
 }
 function switchWeapon(idx){
   if(idx<0||idx>=P.weapons.length||idx===P.curWeapon)return;
+  stowGps(true);
   P.weapons[P.curWeapon].model.visible=false;
   P.curWeapon=idx;
   const w=P.weapons[idx];
@@ -2348,7 +2544,7 @@ function updatePlayer(dt){
   const lim=CFG.worldSize/2-2;
   playerObj.position.x=Math.max(-lim,Math.min(lim,playerObj.position.x));
   playerObj.position.z=Math.max(-lim,Math.min(lim,playerObj.position.z));
-  const floor=environment.groundHeight(playerObj.position.x,playerObj.position.z)+CFG.playerHeight;
+  const floor=playerFloorHeight(playerObj.position.x,playerObj.position.z);
   if(P.onGround&&P.vel.y<=0){
     // Grounded movement follows both uphill and downhill without a false jump.
     playerObj.position.y=floor;P.vel.y=0;P.descentActor=null;
@@ -2365,6 +2561,11 @@ function updatePlayer(dt){
         if(P.vel.y<=0){P.vel.y=0;P.onGround=true;}
       }
     }
+  }
+  const ceiling=playerShopCeiling(playerObj.position);
+  if(playerObj.position.y>ceiling){
+    playerObj.position.y=Math.max(floor,ceiling);
+    if(P.vel.y>0)P.vel.y=0;
   }
   if(jumpQueued&&P.onGround){P.vel.y=10;P.onGround=false;}
   jumpQueued=false;
@@ -2395,11 +2596,12 @@ function updateViewMotion(dt){
     const progress=w.reloading?reloadProgress(w)/100:visualReload>0?1-visualReload/ROCKET_VISUAL_RELOAD:0;
     w.model.updateViewVisual?.({dt,reloading:w.reloading||visualReload>0,progress,aiming:P.aiming,reduced:menu.prefs.reduced,zoom:w.zoom,moving,running,loaded});
   }
+  updateGpsPose(dt);
   weaponSwayX*=Math.max(0,1-dt*8);weaponSwayY*=Math.max(0,1-dt*8);
 }
 
 function spawnBoar(){
-  const alive=boars.filter(b=>!b.removed).length;
+  const alive=countAliveBoars(boars);
   if(alive>=boarCap(P.level,CFG,SETTINGS.diff.capBonus))return;
   const pp=playerObj.position;
   const pos=findSafeSpawn(pp,CFG.spawnRadiusMin,CFG.spawnRadiusMax,24);
@@ -2427,13 +2629,15 @@ function registerKill(boar){
   const base=boar.isBoss?800:(boar.variant?boar.variant.score:100);
   const points=Math.round(base*comboMult*SETTINGS.diff.scoreMult);
   P.kills++;P.score+=points;
+  const cash=killCash(boar,P.lootMult);P.cash+=cash;
+  if(boar instanceof Boar)awardShopTrophy(P,boar);
+  addFeed(gameMessage('cashEarned',{cash}));
   updateContract('kill',boar);
   updateContract('combo',P.combo);
   if(P.combo>0&&P.combo%5===0){
     const streakBonus=Math.round(125*(P.combo/5)*SETTINGS.diff.scoreMult);
     P.score+=streakBonus;
-    P.hp=Math.min(P.maxHp,P.hp+8);
-    const cw=P.weapons[P.curWeapon];if(cw)cw.totalAmmo+=Math.max(1,Math.round(cw.baseMag*.6));
+    P.cash+=50;
     addFeed(gameMessage('streakReward',{count:P.combo,points:streakBonus}),3200);
   }else if(boar.variantKey&&boar.variantKey!=='normal'&&!boar.isBoss)addFeed(gameMessage('eliteDefeated',{enemy:gameMessage('enemy.'+boar.variantKey,{},boar.variant.name),points}));
   else if(P.combo>=3)addFeed(gameMessage('streakFeed',{count:P.combo,points}));
@@ -2480,8 +2684,7 @@ function completeContract(){
   // Contracts count toward the boss threshold just like ordinary combat XP.
   // Active/pending boss guards still prevent duplicate spawns.
   grantXP(contract.rewardXp);
-  P.hp=Math.min(P.maxHp,P.hp+25);
-  const w=P.weapons[P.curWeapon];if(w)w.totalAmmo+=Math.max(w.baseMag,Math.round(w.baseMag*1.5));
+  P.cash+=Math.round(rewardScore/2);
   snd('levelup');
   showMsg(gameMessage('contractAward',{points:rewardScore}),3200);
   addFeed(gameMessage('suppliesAward'),3400);
@@ -2530,7 +2733,7 @@ function showUpgradeMenu(){
   DOM.upgradeCountHint.textContent='Отпустите кнопки мыши, затем выберите способность.';
   document.getElementById('upgrade-subtitle').textContent=`Уровень ${P.level} · выберите одно улучшение`;
   const clean=up=>up.name.replace(/^[^А-Яа-яЁёA-Za-z]+/u,'');
-  const deltas={dmg:()=>`×${P.dmgMult.toFixed(2)} → ×${(P.dmgMult+.2).toFixed(2)}`,hp:()=>`${P.maxHp} → ${P.maxHp+40} HP`,spd:()=>'+15% скорости',reload:()=>`${Math.round(P.reloadMult*100)}% → ${Math.round(Math.max(.15,P.reloadMult-.2)*100)}%`,crit:()=>`${Math.round(P.critChance*100)}% → ${Math.round(Math.min(.65,P.critChance+.12)*100)}%`,regen:()=>`${P.regen.toFixed(1)} → ${(P.regen+1.5).toFixed(1)}/с`,vamp:()=>'+10 HP за убийство',mag:()=>'+50% базового объёма',loot:()=>'+50% добычи',adr:()=> '×1,5 при HP < 30%',armor:()=>`${Math.round(P.armor*100)}% → ${Math.round(Math.min(.72,P.armor+.18)*100)}%`,instinct:()=>'+10% / −10%',explode:()=> 'Радиус 2,5 м',berserk:()=> '+40% при HP < 50%',radar:()=> 'Обнаружение целей',last:()=> '40% HP',death:()=> '×3 каждый 5-й',multi:()=>`${Math.round(P.multiShot*100)}% → ${Math.round(Math.min(.6,P.multiShot+.15)*100)}%`};
+  const deltas={dmg:()=>`×${P.dmgMult.toFixed(2)} → ×${(P.dmgMult+.2).toFixed(2)}`,hp:()=>`${P.maxHp} → ${P.maxHp+40} HP`,spd:()=>'+15% скорости',reload:()=>`${Math.round(P.reloadMult*100)}% → ${Math.round(Math.max(.15,P.reloadMult-.2)*100)}%`,crit:()=>`${Math.round(P.critChance*100)}% → ${Math.round(Math.min(.65,P.critChance+.12)*100)}%`,regen:()=>`${P.regen.toFixed(1)} → ${(P.regen+1.5).toFixed(1)}/с`,vamp:()=>'+10 HP за убийство',mag:()=>'+50% базового объёма',loot:()=>'+50% денег за убийства',adr:()=> '×1,5 при HP < 30%',armor:()=>`${Math.round(P.armor*100)}% → ${Math.round(Math.min(.72,P.armor+.18)*100)}%`,instinct:()=>'+10% / −10%',explode:()=> 'Радиус 2,5 м',berserk:()=> '+40% при HP < 50%',radar:()=> 'Обнаружение целей',last:()=> '40% HP',death:()=> '×3 каждый 5-й',multi:()=>`${Math.round(P.multiShot*100)}% → ${Math.round(Math.min(.6,P.multiShot+.15)*100)}%`};
   const owned=document.getElementById('upgrade-owned');
   owned.textContent=ownedUpgrades.length?'Получено: '+ownedUpgrades.join(' · '):'Пока нет полученных улучшений';
   const finishChoice=(up)=>{
@@ -2594,6 +2797,7 @@ function updateHUD(){
     const armorLabel=playerView.armorLabel;
     if(HUD_LAST.armorLabel!==armorLabel){DOM.armorText.textContent=armorLabel;HUD_LAST.armorLabel=armorLabel;}
   }
+  updateShopHud();
   if(HUD_LAST.score!==P.score){DOM.scoreSpan.textContent=P.score;HUD_LAST.score=P.score;}
   if(HUD_LAST.kills!==P.kills){DOM.kcountSpan.textContent=P.kills;HUD_LAST.kills=P.kills;}
   if(HUD_LAST.level!==P.level){DOM.lvlSpan.textContent=P.level;HUD_LAST.level=P.level;}
@@ -2643,6 +2847,837 @@ function showMsg(txt,dur){
   clearTimeout(m._t);
   m._t=setTimeout(()=>{m.style.opacity=0;},dur);
 }
+// Deterministic clear sites in three separated regions.
+function createShops(){
+  const anchors=[[0,-25],[-112,75],[115,80]];
+  const props=scene.children.filter(o=>o.name.startsWith('forest-prop-'));
+  const siteOffsets=[];
+  for(let dz=-60;dz<=60;dz+=3)for(let dx=-60;dx<=60;dx+=3)siteOffsets.push([dx,dz]);
+  siteOffsets.sort((a,b)=>a[0]*a[0]+a[1]*a[1]-b[0]*b[0]-b[1]*b[1]);
+  for(const [ax,az] of anchors){
+    let site=null;
+    for(const [dx,dz] of siteOffsets){
+      const x=ax+dx,z=az+dz;
+      if(Math.abs(x)>CFG.worldSize/2-15||Math.abs(z)>CFG.worldSize/2-15||Math.hypot(x,z)<13)continue;
+      if(_treeColliders.some(t=>{
+        const tx=Math.abs(t.x-x),tz=t.z-z;
+        // Reserve the side/rear pursuit corridor (5.7 m + 2.35 m maximum tree collision radius + margin). Also reserve the front
+        // approach (12 m deep, 6 m either side) plus the mature crown margin.
+        // Select a clear site rather than moving trees or their colliders.
+        return (tx<8.5&&Math.abs(tz)<9)||Math.hypot(Math.max(0,tx-6),Math.max(0,3.5-tz,tz-12))<5.5;
+      }))continue;
+      if(structureBoxes.some(t=>Math.abs(t.x-x)<7+t.r&&Math.abs(t.z-z)<9+t.r))continue;
+      if(props.some(t=>Math.abs(t.position.x-x)<7&&Math.abs(t.position.z-z)<9))continue;
+      if(shops.some(t=>Math.hypot(t.x-x,t.z-z)<65))continue;
+      const heights=[];
+      for(let i=-5;i<=5;i++)for(let j=-4;j<=5;j++)heights.push(environment.groundHeight(x+i,z+j));
+      if(Math.max(...heights)-Math.min(...heights)>.85)continue;
+      site={x,z,base:Math.min(...heights)-.12,top:Math.max(...heights)+4.05};break;
+    }
+    if(!site)throw new Error('No clear shop site for region '+ax+','+az);
+    ForestHunter.assets.withVisualRandom(()=>buildShop(site,shops.length+1));shops.push(site);
+  }
+  updateShopHud();
+}
+function buildShop(site,id){
+  const {x,z,base,top}=site,h=top-base;
+  const g=new THREE.Group();g.name='forest-shop-'+id;g.position.set(x,base,z);
+  const palette=ForestHunter.assets.shopPalette(THREE);
+  const {wood,metal,glass,lamp}=palette;
+  const profile=ForestHunter.assets.shopArchitecture(id),{wall,trim,accent}=palette.profiles[id-1];
+  const cube=new THREE.BoxGeometry(1,1,1);
+  function box(px,py,pz,w,height,d,material,solid=false,walk=true){
+    const m=new THREE.Mesh(cube,material);m.position.set(px,py,pz);m.scale.set(w,height,d);
+    m.receiveShadow=true;g.add(m);
+    if(solid){const c=new THREE.Vector3(x+px,base+py,z+pz),half=new THREE.Vector3(w/2,height/2,d/2);
+      const impact={mesh:m,kind:material===glass?'glass':material===metal?'metal':'wood'};
+      m.userData.impactWall=impact;
+      shopWalls.push({box:new THREE.Box3(c.clone().sub(half),c.clone().add(half)),walk,impact});}
+    return m;
+  }
+  box(-4,h/2,0,.26,h,7,wall,true);box(4,h/2,0,.26,h,7,wall,true);
+  box(0,h/2,-3.5,8,h,.26,wall,true);
+  const [ww,wh]=profile.window,wy=h*.52,windows=[];
+  for(const side of [-1,1]){
+    const cx=side*2.86,left=side<0?-4:1.7,right=side<0?-1.7:4;
+    const lo=cx-ww/2,hi=cx+ww/2,bottom=wy-wh/2,top=wy+wh/2;
+    // Real wall aperture; glass retains collision/ray blocking, not opacity.
+    box((left+lo)/2,h/2,3.5,lo-left,h,.26,wall,true);
+    box((hi+right)/2,h/2,3.5,right-hi,h,.26,wall,true);
+    box(cx,bottom/2,3.5,ww,bottom,.26,wall,true);
+    box(cx,(top+h)/2,3.5,ww,h-top,.26,wall,true);
+    const pane=box(cx,wy,3.5,ww,wh,.045,glass,true);pane.name='shop-window-glass';pane.receiveShadow=false;windows.push(pane.userData.impactWall);
+  }
+  box(0,h-.43,3.5,3.4,.86,.26,wall,true,false);
+  if(h-.86>3.15)box(0,(h-.86+3.15)/2,3.5,3.4,h-.86-3.15,.26,wall,true,false);
+  box(0,h+.04,0,8.5,.20,7.5,trim,true,false);
+  ForestHunter.assets.buildShopRoof(THREE,g,h,id,palette);
+  const detail=(...args)=>{const m=box(...args);m.userData.shopDetail=true;return m;};
+  const frame=(...args)=>{box(...args).userData.windowFrame=true;};
+  for(const side of [-1,1]){
+    box(side*4.06,h/2,3.56,id===1?.26:.18,h,.22,trim);
+    box(side*1.65,h/2,3.57,.14,h,.22,trim);
+    // The thin frame receives visual hits in front of the glass proxy.
+    for(const dy of [-1,1])frame(side*2.86,wy+dy*(wh/2+.055),3.58,ww+.22,.11,.24,trim);
+    for(const dx of [-1,1])frame(side*2.86+dx*(ww/2+.055),wy,3.58,.11,wh,.24,trim);
+    if(id===2)for(const d of [-ww/6,ww/6])frame(side*2.86+d,h*.52,3.76,.045,wh,.05,accent);
+    else frame(side*2.86,h*.52,3.76,.055,wh,.05,trim);
+    if(id!==2)frame(side*2.86,h*.52,3.76,ww,.055,.05,trim);
+  }
+  if(id===2){
+    // Warehouse cladding: vertical seam strips instead of log courses.
+    for(let i=-9;i<=9;i++){
+      const z=i*.37;for(const side of [-1,1])detail(side*4.14,h/2,z,.028,h,.027,trim);
+    }
+    for(let i=-10;i<=10;i++)detail(i*.37,h/2,-3.64,.027,h,.028,trim);
+  }else for(let i=1;i<Math.floor(h/.36);i++){
+    const y=i*.36;
+    detail(-4.14,y,0,.025,.024,7,trim);detail(4.14,y,0,.025,.024,7,trim);
+    detail(0,y,-3.64,8,.024,.025,trim);
+    if(y<h-.86)for(const side of [-1,1]){
+      const cx=side*2.86,left=side<0?-4:1.7,right=side<0?-1.7:4;
+      if(Math.abs(y-wy)>wh/2+.11)detail(side*2.85,y,3.64,2.3,.024,.025,trim);
+      else for(const [a,b] of [[left,cx-ww/2-.11],[cx+ww/2+.11,right]])if(b>a)detail((a+b)/2,y,3.64,b-a,.024,.025,trim);
+    }
+  }
+  // Strong distinct structural details, above the walkable contact area.
+  if(id===1)for(const side of [-1,1]){
+    box(side*2.86,h*.77,3.68,2.08,.24,.14,metal);
+    box(side*4.12,h*.77,0,.17,.23,7.03,trim);
+  }
+  if(id===3)for(const side of [-1,1]){
+    const brace=box(side*4.15,h*.73,0,.12,.17,3.0,trim);brace.rotation.x=.32;
+    box(side*4.15,h*.45,0,.13,.14,6.8,accent);
+  }
+  const keeperX=0,keeperZ=-2.97,keeperY=environment.groundHeight(x+keeperX,z+keeperZ)-base+.025;
+  // Counter height follows the merchant floor, rather than the lowest site sample.
+  const counterTop=keeperY+1.02,counterBody=counterTop-.19;
+  box(0,.05+counterBody/2,-2.35,4.6,counterBody,.65,trim,true);
+  box(0,counterTop-.07,-2.35,4.8,.14,.85,wood,true);
+  for(const side of [-1,1]){
+    box(side*3.38,1.45,-1.05,.55,2.35,2.5,trim,true);
+    // Shelf boards are owned exclusively by decorateShop; collision envelope stays below.
+    box(side*1.93,h-.88,3.74,.22,.38,.16,lamp);
+  }
+  site.inventory=createShopStock(id);
+  ForestHunter.assets.decorateShop(THREE,g,box,h,id,wmodel,palette,counterTop,Object.keys(site.inventory.stock));
+  // Collision-only envelopes include shelf lips, labels, packages and fascia.
+  const shopProxy=(x0,y0,z0,x1,y1,z1)=>shopWalls.push({box:new THREE.Box3(
+    new THREE.Vector3(x+x0,base+y0,z+z0),new THREE.Vector3(x+x1,base+y1,z+z1)),walk:true,impact:{group:g,slack:.38}});
+  shopProxy(-2.40,.05,-2.775,2.40,counterTop,-1.865);
+  shopProxy(2.73,.10,-2.35,3.70,2.98,.25);
+  shopProxy(-3.70,.10,-2.35,-2.73,2.98,.25);
+  const floorGeo=new THREE.PlaneGeometry(7.7,6.7,24,24);floorGeo.rotateX(-Math.PI/2);
+  const v=floorGeo.attributes.position;
+  for(let i=0;i<v.count;i++)v.setY(i,environment.groundHeight(x+v.getX(i),z+v.getZ(i))-base+.025);
+  // Retain the same floor samples used by the rendered triangles.
+  site.floorSamples=Array.from({length:v.count},(_,i)=>v.getY(i)+base);
+  floorGeo.computeVertexNormals();
+  const floor=new THREE.Mesh(floorGeo,palette.floor);floor.name="shop-floor";floor.receiveShadow=true;g.add(floor);
+  box(0,h-.36,3.70,3.91,1.07,.15,trim);
+  ForestHunter.assets.createShopSign(THREE,g,palette,{key:'exterior',id,width:3.65,height:.91,position:[0,h-.36,3.79],color:profile.sign});
+  ForestHunter.assets.updateShopSigns(g,menu.prefs.language,shopName(id));
+  // Capture actual individual geometry before static instancing. This is
+  // presentation collision, separate from the locomotion and ballistic proxies.
+  g.updateWorldMatrix(true,true);
+  site.viewSolids=[];site.productSight=[];site.sightBlockers=[];
+  g.traverse(o=>{
+    if(o.isMesh&&o!==floor&&o.geometry){
+      if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+      if(o.geometry.boundingBox.isEmpty())return;
+      const bounds=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
+      site.viewSolids.push(bounds.clone().expandByScalar(.012));
+      let key=null;
+      for(let p=o;p&&p!==g;p=p.parent)if(p.userData.catalogKey){key=p.userData.catalogKey;break;}
+      if(key&&Object.hasOwn(site.inventory.stock,key))site.productSight.push({key,bounds});
+      else site.sightBlockers.push(bounds);
+    }
+  });
+  // Batch repeated timber boards and fittings by material instead of
+  // paying one draw call per board; wall proxies remain independent.
+  const groups=new Map(),windowFrameBatches=[];g.userData.detailBatches=[];g.userData.detailVisible=true;
+  for(const m of g.children.filter(o=>o.geometry===cube&&!o.material.transparent)){
+    const detail=!!m.userData.shopDetail,receiveShadow=m.receiveShadow,key=m.material.uuid+':'+Number(detail)+':'+Number(receiveShadow);
+    if(!groups.has(key))groups.set(key,{material:m.material,detail,receiveShadow,parts:[]});
+    m.updateMatrix();groups.get(key).parts.push(m);
+  }
+  for(const {material,detail,receiveShadow,parts} of groups.values()){
+    const batch=new THREE.InstancedMesh(cube,material,parts.length);
+    batch.name=detail?'shop-detail-batch':'shop-fittings';batch.receiveShadow=receiveShadow;
+    batch.userData.surfaceImpact=material===palette.metal||material===palette.brass?'metal':'wood';
+    parts.forEach((m,i)=>{
+      batch.setMatrixAt(i,m.matrix);
+      if(m.userData.impactWall)Object.assign(m.userData.impactWall,{mesh:batch,transform:m.matrix.clone()});
+      g.remove(m);
+    });
+    batch.instanceMatrix.needsUpdate=true;g.add(batch);
+    if(detail)g.userData.detailBatches.push(batch);
+    if(parts.some(m=>m.userData.windowFrame))windowFrameBatches.push(batch);
+  }
+  for(const window of windows)window.parts=[window.mesh,...windowFrameBatches];
+  const pivot=ForestHunter.assets.createShopDoor(THREE,palette,SHOP_DOOR_WIDTH);
+  pivot.position.set(-1.55,0,3.5);g.add(pivot);
+  site.door={pivot,angle:0,target:0,blocked:false};
+  // Placement anchor stays independent of the model, for future interior variants.
+  const keeper=ForestHunter.assets.createShopkeeper(THREE,id);
+  keeper.root.position.set(keeperX,keeperY,keeperZ);g.add(keeper.root);site.keeper=keeper;
+  site.counterTop=counterTop;
+  // A body proxy entirely behind the counter; no changes to the customer aisle.
+  const center=new THREE.Vector3(x+keeperX,base+keeperY+.90,z+keeperZ);
+  const half=new THREE.Vector3(.43,.93,.20);
+  shopWalls.push({box:new THREE.Box3(center.clone().sub(half),center.clone().add(half)),walk:true});
+  site.animalBarrier=new THREE.Box3(new THREE.Vector3(x-4.27,base,z-3.75),new THREE.Vector3(x+4.27,top,z+3.75));
+  scene.add(g);site.id=id;site.mesh=g;updateShopStockLabels(site);
+}
+// Exact piecewise-linear height of the shop's 24x24 floor grid, matching
+// Three.PlaneGeometry's triangle diagonal. Outside it retain terrain.
+function playerFloorHeight(x,z){
+  let ground=environment.groundHeight(x,z);
+  for(const s of shops){
+    const u=(x-s.x+3.85)/7.7*24,v=(z-s.z+3.35)/6.7*24;
+    if(u<0||u>24||v<0||v>24||!s.floorSamples)continue;
+    const i=Math.min(23,Math.floor(u)),j=Math.min(23,Math.floor(v)),a=u-i,b=v-j,k=j*25+i,f=s.floorSamples;
+    const y=a+b<=1?f[k]+a*(f[k+1]-f[k])+b*(f[k+25]-f[k]):
+      f[k+26]+(1-a)*(f[k+25]-f[k+26])+(1-b)*(f[k+1]-f[k+26]);
+    ground=Math.max(ground,y);
+  }
+  return ground+CFG.playerHeight;
+}
+function playerShopCeiling(p){
+  let y=Infinity;
+  for(const s of shops){
+    const x=Math.abs(p.x-s.x),z=p.z-s.z;
+    if(x<4.2&&Math.abs(z)<3.7)y=Math.min(y,s.top-.28);
+    // Closed/open door both retain a solid lintel above the opening.
+    if(x<1.95&&Math.abs(z-3.5)<.38)y=Math.min(y,s.base+3.15-.20);
+    // Exposed ceiling beams and lamps.
+    if(x<3.9&&[-2.5,0,2.5].some(t=>Math.abs(z-t)<.23))
+      y=Math.min(y,s.top-(x<.58?.70:.48));
+  }
+  return y;
+}
+// Render-only viewmodel clearance. Keep the simulation pose, shot anchors,
+ // camera and input untouched. Mesh-local boxes enclose all rigid triangles;
+ // transform them after the final animation and choose a clear render pose.
+function shopViewMeshBoxes(root,space=null){
+  const boxes=[];
+  root.updateWorldMatrix(true,true);
+  root.traverseVisible(o=>{
+    if(!o.isMesh||!o.geometry)return;
+    if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+    const matrix=space?new THREE.Matrix4().multiplyMatrices(space,o.matrixWorld):o.matrixWorld;
+    if(!o.geometry.boundingBox.isEmpty())boxes.push(o.geometry.boundingBox.clone().applyMatrix4(matrix));
+  });
+  return boxes;
+}
+function shopFloorIntersects(s,b){
+  const x0=Math.max(0,Math.floor((b.min.x-s.x+3.85)/7.7*24));
+  const x1=Math.min(24,Math.ceil((b.max.x-s.x+3.85)/7.7*24));
+  const z0=Math.max(0,Math.floor((b.min.z-s.z+3.35)/6.7*24));
+  const z1=Math.min(24,Math.ceil((b.max.z-s.z+3.35)/6.7*24));
+  if(x0>x1||z0>z1)return false;
+  for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++)if(b.min.y<=s.floorSamples[j*25+i]+.012)return true;
+  return false;
+}
+function nearbyViewShops(){
+  const p=playerObj.position;
+  return shops.filter(s=>Math.abs(p.x-s.x)<8.5&&Math.abs(p.z-s.z)<8);
+}
+function shopViewObstacles(sites){
+  return sites.map(s=>{
+    s.door.pivot.updateWorldMatrix(true,true);
+    const inverse=s.door.pivot.matrixWorld.clone().invert();
+    return {site:s,solids:s.viewSolids.concat(shopViewMeshBoxes(s.keeper.root)),inverse,
+      door:shopViewMeshBoxes(s.door.pivot,inverse).map(b=>b.expandByScalar(.012))};
+  });
+}
+function shopViewPoseClear(root,obstacles){
+  const boxes=shopViewMeshBoxes(root);
+  for(const {site,solids,inverse,door} of obstacles){
+    for(const b of boxes){
+      if(solids.some(s=>s.intersectsBox(b))||shopFloorIntersects(site,b))return false;
+    }
+    const local=shopViewMeshBoxes(root,inverse);
+    if(local.some(b=>door.some(d=>d.intersectsBox(b))))return false;
+  }
+  return true;
+}
+function withShopViewClearance(render){
+  const sites=nearbyViewShops();
+  const root=gpsVisual?.visible?gpsVisual:P.weapons[P.curWeapon]?.model;
+  if(!sites.length||!root?.visible)return render();
+  const obstacles=shopViewObstacles(sites),position=root.position.clone(),quaternion=root.quaternion.clone();
+  const visible=root.visible;
+  try{
+    // First keep the original pose; then progressively retract/lower it.
+    // A close wall, floor, shelf or register can leave no safe visible pose.
+    // In that case stow the viewmodel for this frame instead of intersecting.
+    const poses=[[0,0,0],[.12,.025,.10],[.24,.055,.20],[.36,.09,.30],[.48,.13,.42]];
+    let clear=false;
+    for(const [back,down,tilt] of poses){
+      root.position.copy(position);root.position.z+=back;root.position.y-=down;
+      root.quaternion.copy(quaternion);if(tilt)root.rotateX(-tilt);
+      if(shopViewPoseClear(root,obstacles)){clear=true;break;}
+    }
+    root.visible=clear;
+    return render();
+  }finally{
+    root.position.copy(position);root.quaternion.copy(quaternion);root.visible=visible;
+    root.updateWorldMatrix(true,true);
+  }
+}
+function shopFootprint(x,z){return shops.some(s=>Math.abs(x-s.x)<4.5&&Math.abs(z-s.z)<4);}
+function insideShop(){
+  if(!playerObj)return null;
+  const {x,y,z}=playerObj.position;
+  return shops.find(s=>Math.abs(x-s.x)<3.15&&z-s.z>-1.75&&z-s.z<2.9&&y<s.top)||null;
+}
+function doorVector(angle,x,z){const c=Math.cos(angle),s=Math.sin(angle);return [c*x-s*z,s*x+c*z];}
+function doorLocal(shop,x,z,angle=shop.door.angle){return doorVector(angle,x-shop.x+1.55,z-shop.z-3.5);}
+// Conservative swept angular clearance in the door's rotating frame.
+// Each coordinate is sinusoidal: endpoints and internal extrema bound
+// the whole arc, so contact on the opposite face does not freeze opening.
+function shopDoorArcClear(s,p,pad,next,from=s.door.angle){
+  const [x0,z0]=doorLocal(s,p.x,p.z,from),[x1,z1]=doorLocal(s,p.x,p.z,next);
+  let minX=Math.min(x0,x1),maxX=Math.max(x0,x1),minZ=Math.min(z0,z1),maxZ=Math.max(z0,z1);
+  const r=Math.hypot(x0,z0);
+  if(z0*z1<0){if(x0>0)maxX=r;else minX=-r;}
+  if(x0*x1<0){if(z0>0)maxZ=r;else minZ=-r;}
+  const b=_doorLocalBox;
+  if(maxX<=b.min.x-pad||minX>=b.max.x+pad||maxZ<=b.min.z-pad||minZ>=b.max.z+pad)return true;
+  if(!insideWall(x0,z0,b,pad))return false;
+  // Recover a legacy overlapping actor only by continuous separation
+  // through its closest face. Never sweep farther into the actor.
+  const distances=[x0-b.min.x+pad,b.max.x+pad-x0,z0-b.min.z+pad,b.max.z+pad-z0];
+  const nearest=Math.min(...distances);
+  const separates=[maxX<=x0&&x1<x0,minX>=x0&&x1>x0,maxZ<=z0&&z1<z0,minZ>=z0&&z1>z0];
+  return distances.some((v,i)=>v<=nearest+1e-8&&separates[i]);
+}
+function shopDoorActorsClear(s,next,from=s.door.angle){
+  return shopDoorArcClear(s,playerObj.position,.25,next,from)&&
+    !boars.some(b=>!b.dead&&!b.dying&&!b.removed&&!shopDoorArcClear(s,b.mesh.position,shopAnimalPad(boarSolidExtra(b)),next,from));
+}
+function shopDoorOpeningTarget(s){
+  const d=s.door,limit=Math.abs(SHOP_DOOR_ANGLE);
+  if(Math.abs(d.angle)>1e-8)return Math.sign(d.angle)*limit;
+  const preferred=playerObj.position.z>=s.z+3.5?limit:-limit;
+  // Prefer opening away from the player, but allow the other side when
+  // an animal or other actor occupies the preferred swing.
+  const pathClear=target=>{
+    const n=Math.ceil(Math.abs(target)/.025);
+    for(let i=0;i<n;i++)if(!shopDoorActorsClear(s,target*(i+1)/n,target*i/n))return false;
+    return true;
+  };
+  return pathClear(preferred)||!pathClear(-preferred)?preferred:-preferred;
+}
+// Shop geometry is included in the environment's static matrix cache.
+// Keep the hinged pivot's actual local matrix in sync with collision.
+function setShopDoorAngle(d,angle){
+  d.angle=angle;d.pivot.rotation.y=angle;d.pivot.updateMatrix();
+}
+function updateShopDoors(dt){
+  for(const s of shops){const d=s.door;if(d.angle===d.target){d.blocked=false;continue;}
+    let budget=menu.prefs.reduced?Math.PI:dt*SHOP_DOOR_SPEED;
+    while(budget>1e-8&&Math.abs(d.target-d.angle)>1e-8){
+      let step=Math.min(.025,budget,Math.abs(d.target-d.angle)),next=d.angle;
+      const clear=a=>shopDoorActorsClear(s,a);
+      // Subdivide near a corner instead of falsely rejecting a clear arc.
+      while(step>=1e-5){
+        next=d.angle+Math.sign(d.target-d.angle)*step;
+        if(clear(next))break;
+        step*=.5;
+      }
+      if(step<1e-5){
+        // A requested close must never trap the player. Reopen on its
+        // existing swing side; ordinary opening still requires the key.
+        if(d.target===0){d.target=Math.sign(d.angle||1)*Math.abs(SHOP_DOOR_ANGLE);d.blocked=false;}else d.blocked=true;
+        break;
+      }
+      d.blocked=false;setShopDoorAngle(d,next);budget-=step;
+      if(Math.abs(d.target-d.angle)<1e-8)setShopDoorAngle(d,d.target);
+    }
+  }
+}
+function shopItemName(kind,type,short=false){
+  if(kind==='health')return gameText('shopHealth');
+  const weapon=gameText('weapon.'+type,{},WDEFS[type]?.name||type);
+  if(kind==='weapon')return weapon;
+  if(short)return gameText('shopAmmoLabel',{weapon});
+  const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);
+  return gameText('shopAmmo',{weapon,count:Math.max(1,(w?.baseMag??WDEFS[type]?.mag??1)*2)});
+}
+function shopOfferReason(kind,type,offer){
+  if(offer.available)return 'shopAvailable';
+  const owned=P.weapons.some(w=>w.type===type&&!w.assistanceOnly);
+  if(kind==='weapon'&&owned)return 'shopOwned';
+  if(!offer.stock)return 'shopSoldOut';
+  if(kind==='ammo'&&!owned)return 'shopRequiresWeapon';
+  if(kind==='health'&&P.hp>=P.maxHp-.5)return 'shopFullHealth';
+  if(P.cash<offer.price)return 'shopNoMoney';
+  return 'shopUnavailable';
+}
+function updateShopStockLabels(s){
+  if(ForestHunter.assets.updateShopStockLabels(s.mesh,menu.prefs.language,s.inventory.stock,key=>shopItemName(...key.split(':'),true),count=>gameText('shopStock',{count})))sceneDirty=true;
+}
+function productRayDistance(ray,bounds){
+  if(bounds.containsPoint(ray.origin))return 0;
+  const hit=ray.intersectBox(bounds,_shopProductHit);
+  return hit?hit.distanceTo(ray.origin):Infinity;
+}
+function shopProductHit(s){
+  camera.getWorldPosition(_shopProductRay.origin);camera.getWorldDirection(_shopProductRay.direction);
+  let nearest=SHOP_PRODUCT_RANGE,key=null;
+  for(const p of s.productSight){
+    const distance=productRayDistance(_shopProductRay,p.bounds);
+    if(distance<nearest){nearest=distance;key=p.key;}
+  }
+  if(!key)return null;
+  // Actual pre-batch mesh bounds, not oversized locomotion proxies, protect
+  // the line of sight. Dynamic NPC/door geometry is checked only on a hit.
+  for(const box of s.sightBlockers)if(productRayDistance(_shopProductRay,box)<nearest-.001)return null;
+  for(const root of [s.door.pivot,s.keeper.root]){
+    for(const box of shopViewMeshBoxes(root))if(productRayDistance(_shopProductRay,box)<nearest-.001)return null;
+  }
+  return {shop:s,kind:'product',key,distance:nearest};
+}
+function shopInteraction(){
+  if(!playerObj||!P.onGround)return null;
+  const p=playerObj.position;
+  const s=insideShop();
+  if(s){
+    const product=shopProductHit(s);if(product)return product;
+    if(Math.abs(p.x-s.x)<2.2&&p.z-s.z<.15)return {shop:s,kind:'counter'};
+  }
+  for(const s of shops){
+    const [x,z]=doorLocal(s,p.x,p.z),near=Math.hypot(x-Math.max(0,Math.min(SHOP_DOOR_WIDTH,x)),z);
+    const frameNear=Math.hypot(Math.max(0,Math.abs(p.x-s.x)-1.55),p.z-s.z-3.5);
+    if(Math.min(near,frameNear)<2.05&&Math.abs(p.x-s.x)<3.4&&Math.abs(p.z-s.z-3.5)<3.5)return {shop:s,kind:'door'};
+  }
+  return null;
+}
+function shopInteractKey(){return menu.keyAction('KeyE')?'F4':'KeyE';}
+function updateShopkeepers(dt){
+  const player=playerObj.position;
+  for(const s of shops){
+    const near=shopSheltered(player)&&Math.abs(player.x-s.x)<3.86&&Math.abs(player.z-s.z)<3.37;
+    ForestHunter.assets.updateShopkeeper(s.keeper,dt,player,near,menu.prefs.reduced);
+  }
+  updateShopVisuals();
+}
+function updateShopVisuals(){
+  if(!playerObj||!shops.length)return;
+  const player=playerObj.position,quality=SETTINGS.quality;
+  const radius=quality==='low'?28:quality==='medium'?60:95;
+  let lit=null;
+  for(const s of shops){
+    if(restockShop(s.inventory,runSeconds))updateShopStockLabels(s);
+    const dx=player.x-s.x,dz=player.z-s.z;
+    // Hysteresis prevents flicker at the detail boundary; structural meshes,
+    // doors, stock, signs and NPCs are never removed by this visual LOD.
+    const limit=radius+(s.mesh.userData.detailVisible?5:0),visible=dx*dx+dz*dz<limit*limit;
+    if(s.mesh.userData.detailVisible!==visible){s.mesh.userData.detailVisible=visible;for(const b of s.mesh.userData.detailBatches)b.visible=visible;sceneDirty=true;}
+    if(Math.abs(dx)<3.86&&Math.abs(dz)<3.37&&player.y<s.top)lit=s;
+  }
+  if(!shopInteriorLight)return;
+  const enabled=quality!=='low'&&PERF.adaptiveLevel<2&&!!lit;
+  if(shopInteriorLight.visible!==enabled||shopLightSite!==lit){
+    shopInteriorLight.visible=enabled;shopLightSite=lit;
+    if(lit){
+      shopInteriorLight.position.set(lit.x,lit.top-.65,lit.z-.7);
+      shopInteriorLight.color.setHex(ForestHunter.assets.shopArchitecture(lit.id).light);
+      shopInteriorLight.updateMatrix();
+    }
+    sceneDirty=true;
+  }
+}
+function updateShopInteraction(){
+  const el=document.getElementById('shop-interact');if(!el)return;
+  const hit=gameStarted&&!gamePaused&&!gameOver?shopInteraction():null;
+  el.hidden=!hit;
+  if(hit){
+    const key=shopInteractKey().replace('Key','');let label;
+    if(hit.kind==='product'){
+      const [kind,type]=hit.key.split(':'),offer=stockOffer(P,hit.shop.inventory,kind,type);
+      label=gameText('shopInspect',{key,name:shopItemName(kind,type,true),price:offer.price,stock:offer.stock,status:gameText(shopOfferReason(kind,type,offer))});
+    }else{
+      const message=hit.kind==='counter'?'shopKeeperTrade':hit.shop.door.blocked?'shopDoorBlocked':hit.shop.door.target===0?'shopDoorOpen':'shopDoorClose';
+      label=gameText(message,{key,keeper:gameText('shopKeeper'+hit.shop.id)});
+    }
+    if(el.textContent!==label)el.textContent=label;
+  }
+}
+function interactShop(){
+  const hit=shopInteraction();if(!hit)return;
+  if(hit.kind==='counter'||hit.kind==='product')openShop(hit.shop);
+  else{const s=hit.shop,d=s.door;d.target=d.target===0||(d.blocked&&Math.abs(d.angle)<1e-8)?shopDoorOpeningTarget(s):0;d.blocked=false;}
+}
+function shopSheltered(p){return shops.some(s=>Math.abs(p.x-s.x)<3.86&&Math.abs(p.z-s.z)<3.37&&p.y<s.top);}
+// Route ordinary pursuers around solid walls to the real front opening.
+// Never teleport or waive door/wall/furniture collision; the existing swept
+// movement decides whether each step can actually be taken.
+function shopPursuitWaypoint(boar,pp,dist){
+  if(boar.isBoss)return null;
+  const p=boar.mesh.position;
+  const s=shops.find(s=>Math.abs(pp.x-s.x)<3.86&&Math.abs(pp.z-s.z)<3.37&&pp.y<s.top);
+  if(!s||Math.abs(p.x-s.x)>18||Math.abs(p.z-s.z)>18||shopSheltered(p))return null;
+  if(dist<boar.attackRange&&!shopBlocksAttack(p,pp))return null;
+  const x=p.x-s.x,z=p.z-s.z,center=.17;
+  const point=(a,b)=>({x:s.x+a,z:s.z+b});
+  if(z<-4.7&&Math.abs(x)<5.55)return point(x<0?-5.7:5.7,z);
+  if(z<4.8&&Math.abs(x)>2)return point(x<0?-5.7:5.7,5.2);
+  if(z>3.7&&Math.abs(x-center)>.09)return point(center,5.2);
+  return point(center,2.9);
+}
+function shopBlocksAttack(from,to){
+  const dx=to.x-from.x,dz=to.z-from.z;
+  return shopWalls.some(w=>w.walk&&shopWallStop(from.x,from.z,dx,dz,w.box,0,0,1)<1)||shops.some(s=>{const [x,z]=doorLocal(s,from.x,from.z),[a,b]=doorVector(s.door.angle,dx,dz);return shopWallStop(x,z,a,b,_doorLocalBox,0,0,1)<1;});
+}
+function updateShopHud(){
+  const el=document.getElementById('shop-hud');if(!el)return;
+  const text=gameText('shopBalance',{cash:P.cash});
+  if(el.textContent!==text)el.textContent=text;
+  if(shopOpen)document.getElementById('shop-balance').textContent=text;
+}
+function shopName(id){return gameText('shopName'+id);}
+function stowGps(immediate=false){
+  gpsRequested=false;
+  if(immediate&&gpsVisual&&(gpsAmount>0||gpsVisual.visible)){
+    gpsAmount=0;gpsVisual.visible=false;
+    const w=P.weapons[P.curWeapon];if(w?.model&&!gameOver)w.model.visible=true;
+  }
+}
+function toggleGps(fallback=false){
+  if(!gpsVisual)return;
+  if(fallback){
+    stowGps(true);document.body.classList.toggle('gps-fallback');updateNavigator();return;
+  }
+  document.body.classList.remove('gps-fallback');
+  if(gpsRequested){stowGps();return;}
+  const w=P.weapons[P.curWeapon];
+  if(shooting||aimHeld||w?.reloading||w?.rocketVisualReload)return;
+  gpsRequested=true;updateNavigator();
+  if(menu.prefs.reduced)updateGpsPose(0);
+}
+function updateGpsPose(dt){
+  if(!gpsVisual)return;
+  const w=P.weapons[P.curWeapon];
+  const next=gpsRequested?1:0;
+  gpsAmount=menu.prefs.reduced?next:Math.max(0,Math.min(1,gpsAmount+Math.sign(next-gpsAmount)*dt*4.5));
+  const eased=gpsAmount*gpsAmount*(3-2*gpsAmount);
+  const wasVisible=gpsVisual.visible;
+  gpsVisual.pose(eased,camera.aspect,viewBobX,viewBobY,SETTINGS.quality==='low');
+  if(w?.model&&wasVisible!==gpsVisual.visible)w.model.visible=!gpsVisual.visible;
+}
+function updateNavigator(){
+  if(!playerObj||!shops.length)return;
+  const pos=playerObj.position;
+  const distance=s=>Math.hypot(s.x-pos.x,s.z+4.4-pos.z);
+  const shop=shops.find(s=>s.id===navigatorTarget)||shops.reduce((a,b)=>distance(a)<=distance(b)?a:b);
+  const camp=gpsCamp>=0?environment.navigationCamps()[gpsCamp]:null;
+  const dx=(camp?camp.x:shop.x)-pos.x,dz=(camp?camp.z:shop.z+4.4)-pos.z;
+  const dist=Math.hypot(dx,dz),angle=Math.atan2(dx,-dz)+playerObj.rotation.y;
+  const bearing=((angle*180/Math.PI+180)%360+360)%360-180;
+  const heading=(((-playerObj.rotation.y*180/Math.PI)%360)+360)%360;
+  const name=camp?gameText('navCamp',{number:gpsCamp+1}):shopName(shop.id);
+  const status=gameText(dist<5?(camp?'navCampArrived':'navArrived'):Math.abs(bearing)<15?'navAhead':Math.abs(bearing)>150?'navBack':bearing<0?'navLeft':'navRight');
+  const label=gameText('navDistance',{distance:Math.round(dist)});
+  const headingText=String(Math.round(heading)%360).padStart(3,'0');
+  const put=(id,value)=>{const el=document.getElementById(id);if(el.textContent!==value)el.textContent=value;};
+  document.getElementById('navigator').dataset.target=String(camp?'camp-'+(gpsCamp+1):shop.id);
+  document.getElementById('nav-arrow').style.transform='rotate('+bearing.toFixed(1)+'deg)';
+  document.getElementById('nav-compass').style.transform='rotate('+(-heading).toFixed(1)+'deg)';
+  put('nav-target',name);put('nav-distance',label);
+  put('nav-heading',headingText+'°');put('nav-title',gameText('navTitle'));put('nav-hint',gameText('navDeviceHint'));
+  put('nav-status',status);
+  if(gpsVisual&&(gpsRequested||gpsAmount>0))gpsVisual.updateScreen({heading:headingText,bearing:Math.round(bearing),target:name,distance:label,status,direct:gameText('navDirect'),hint:gameText('navScreenHint')},SETTINGS.quality==='low');
+}
+function cycleNavigator(camps=false){
+  if(!shops.length)return;
+  if(camps){const count=environment.navigationCamps().length;if(count)gpsCamp=(gpsCamp+1)%count;}
+  else {
+    if(gpsCamp>=0){gpsCamp=-1;navigatorTarget=0;}
+    else {
+      updateNavigator();
+      const current=Number(document.getElementById('navigator').dataset.target)||shops[0].id;
+      navigatorTarget=shops[(shops.findIndex(s=>s.id===current)+1)%shops.length].id;
+    }
+  }
+  updateNavigator();
+}
+function renderShop(){
+  const shop=activeShop;if(!shop)return;
+  if(restockShop(shop.inventory,runSeconds))updateShopStockLabels(shop);
+  document.getElementById('shop-title').textContent=shopName(shop.id);
+  document.getElementById('shop-subtitle').textContent=gameText('shopSpecialty'+shop.id)+' · '+gameText('shopReputation',{points:P.shopReputation,discount:shopReputationDiscount(P)});
+  document.getElementById('shop-balance').textContent=gameText('shopBalance',{cash:P.cash});
+  document.getElementById('shop-close').textContent=gameText('shopClose');
+  document.getElementById('shop-restock').textContent=gameText('shopRestock',{seconds:Math.ceil(shop.inventory.nextRestock-runSeconds)});
+  document.getElementById('shop-receipt').textContent=shopReceipt;
+  const tabs=document.getElementById('shop-tabs');tabs.replaceChildren();
+  for(const kind of ['all','weapon','ammo','health','sell','cart','history']){
+    const b=document.createElement('button');b.type='button';b.textContent=gameText('shopCategory.'+kind);b.dataset.category=kind;
+    b.setAttribute('aria-pressed',String(shopCategory===kind));if(kind==='cart')b.textContent=gameText('shopCartTab',{count:shopCart.size});b.addEventListener('click',()=>{shopCategory=kind;document.getElementById('shop-items').scrollTop=0;renderShop();document.querySelector('[data-category="'+kind+'"]').focus({preventScroll:true});});tabs.append(b);
+  }
+  const search=document.getElementById('shop-search');search.placeholder=gameText('shopSearch');search.setAttribute('aria-label',gameText('shopSearch'));search.value=shopQuery;search.disabled=shopCategory==='cart'||shopCategory==='history';
+  search.oninput=()=>{shopQuery=search.value;renderShopItems();};
+  renderShopItems();
+}
+function focusShopQuantity(key,delta){
+  const row=document.querySelector('[data-item="'+key+'"]');
+  const buttons=row?.querySelectorAll('.shop-quantity button');
+  const target=buttons?.[delta<0?0:1],other=buttons?.[delta<0?1:0];
+  (target&&!target.disabled?target:other&&!other.disabled?other:row?.querySelector('button:not(:disabled)')||document.getElementById('shop-close')).focus({preventScroll:true});
+}
+function renderShopItems(){
+  const list=document.getElementById('shop-items'),scroll=list.scrollTop;
+  renderShopItemsBody(list);list.scrollTop=scroll;
+}
+function renderShopItemsBody(list){
+  list.replaceChildren();
+  if(shopCategory==='history'){renderShopHistory(list);return;}
+  if(shopCategory==='cart'){renderShopCart(list);return;}
+  if(shopCategory==='sell'){renderShopSales(list);return;}
+  function add(kind,type,label){
+    if(shopCategory!=='all'&&shopCategory!==kind)return;
+    if(shopQuery&&!label.toLocaleLowerCase().includes(shopQuery.trim().toLocaleLowerCase()))return;
+    const inventory=activeShop.inventory,key=kind+':'+type;
+    const base=stockOffer(P,inventory,kind,type);if(!base)return;
+    let qty=Math.min(Math.max(1,shopQuantities.get(key)||1),Math.max(1,base.max));
+    const offer=stockOffer(P,inventory,kind,type,qty);
+    const row=document.createElement('article');row.className='shop-item';row.dataset.item=key;
+    if(key===shopSelectedKey){row.dataset.selected='true';row.tabIndex=-1;}
+    const meta=document.createElement('div');meta.className='shop-item-meta';
+    const category=document.createElement('small');category.textContent=gameText('shopCategory.'+kind);
+    const name=document.createElement('strong');name.textContent=label;
+    const stock=document.createElement('span');stock.className='shop-stock';stock.textContent=gameText('shopStock',{count:offer.stock});
+    const details=document.createElement('span');details.className='shop-details';
+    if(kind==='weapon'){const w=WDEFS[type];details.textContent=gameText('shopWeaponStats',{damage:w.dmg,capacity:w.mag});}
+    else if(kind==='ammo'){const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);details.textContent=w?gameText('shopReserve',{count:w.totalAmmo}):gameText('shopRequiresWeapon');}
+    else details.textContent=gameText('health',{hp:Math.ceil(P.hp),max:P.maxHp});
+    const priceLabel=document.createElement('span');priceLabel.className='shop-details';priceLabel.textContent=gameText('shopPrice',{price:offer.price});
+    meta.append(shopPreview(kind,type),category,name,stock,details,priceLabel);
+    const actions=document.createElement('div');actions.className='shop-actions';
+    if(kind!=='weapon'){
+      const adjust=document.createElement('div');adjust.className='shop-quantity';
+      const n=document.createElement('span');n.textContent=String(qty);
+      for(const delta of [-1,1]){
+        const b=document.createElement('button');b.type='button';b.textContent=delta<0?'−':'+';b.setAttribute('aria-label',gameText(delta<0?'shopLess':'shopMore'));b.disabled=delta<0?qty<=1:qty>=offer.max;
+        b.addEventListener('click',()=>{shopQuantities.set(key,qty+delta);renderShopItems();focusShopQuantity(key,delta);});
+        if(delta<0)adjust.append(b,n);else adjust.append(b);
+      }actions.append(adjust);
+    }
+    const button=document.createElement('button');button.type='button';
+    const price=offer.price*qty;
+    button.textContent=offer.available?gameText('shopBuy',{price}):gameText(shopOfferReason(kind,type,offer));
+    if(!offer.available)button.title=gameText('shopPrice',{price});
+    button.disabled=!offer.available;button.dataset.kind=kind;button.dataset.type=type;
+    button.addEventListener('click',()=>{if(buyShopItem(kind,type,qty,offer.price)){shopReceipt=gameText('shopPurchased',{name:label,count:qty,price});shopQuantities.delete(key);renderShop();(document.querySelector('[data-kind="'+kind+'"][data-type="'+type+'"]:not(:disabled)')||document.getElementById('shop-close')).focus({preventScroll:true});}});
+    const addCart=document.createElement('button');addCart.type='button';addCart.dataset.cartAdd=key;addCart.textContent=gameText('shopCartAdd');
+    addCart.disabled=!offer.available||(shopCart.get(key)?.quantity||0)+qty>offer.max;
+    addCart.addEventListener('click',()=>{if(addShopCart(kind,type,qty,offer.price)){shopReceipt=gameText('shopCartAdded',{name:label,count:qty});renderShop();(document.querySelector('[data-cart-add="'+key+'"]:not(:disabled)')||document.querySelector('[data-category=cart]')).focus({preventScroll:true});}});
+    actions.append(button,addCart);row.append(meta,actions);list.append(row);
+  }
+  for(const type of Object.keys(SHOP_PRICES))if(type!=='pistol')add('weapon',type,shopItemName('weapon',type));
+  for(const type of Object.keys(SHOP_AMMO)){
+    const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);
+    if(w||shopSelectedKey==='ammo:'+type)add('ammo',type,shopItemName('ammo',type));
+  }
+  add('health','medkit',shopItemName('health','medkit'));
+  if(!list.children.length){const empty=document.createElement('p');empty.className='shop-empty';empty.textContent=gameText('shopEmpty');list.append(empty);}
+}
+function shopTradeLegal(){return !!(shopOpen&&gameStarted&&!gameOver&&gamePaused&&activeShop&&insideShop()===activeShop);}
+function purchaseQuote(entries,shopId){
+  if(!shopTradeLegal()||activeShop.id!==shopId)return {ok:false,reason:'shopCartInvalid'};
+  const inventory={...activeShop.inventory,stock:{...activeShop.inventory.stock}};
+  restockShop(inventory,runSeconds);
+  return {...shopPurchasePlan(P,inventory,entries,shopId),nextRestock:inventory.nextRestock};
+}
+function recordShopTrade(operation,shopId,lines,total){
+  shopHistory.push({sequence:++shopHistorySequence,shopId,operation,total,lines:lines.map(({kind,type,quantity,price})=>({kind,type,quantity,price}))});
+  if(shopHistory.length>SHOP_HISTORY_LIMIT)shopHistory.shift();
+}
+function renderShopHistory(list){
+  if(!shopHistory.length){const empty=document.createElement('p');empty.className='shop-empty';empty.textContent=gameText('shopHistoryEmpty');list.append(empty);return;}
+  for(const entry of [...shopHistory].reverse()){
+    const row=document.createElement('article');row.className='shop-history-row';row.dataset.trade=String(entry.sequence);
+    const heading=document.createElement('strong');heading.textContent=gameText(entry.operation==='buy'?'shopHistoryBuy':'shopHistorySell',{sequence:entry.sequence,shop:shopName(entry.shopId),price:entry.total});row.append(heading);
+    for(const line of entry.lines){
+      const detail=document.createElement('span');detail.className='shop-details';
+      const name=line.kind==='trophy'?gameText('shopTrophy.'+line.type):shopItemName(line.kind,line.type,line.kind==='ammo');
+      detail.textContent=name+' · '+gameText('shopCartLine',{count:line.quantity,price:line.price,total:line.quantity*line.price});row.append(detail);
+    }
+    list.append(row);
+  }
+}
+// Small cached catalog schematics; no WebGL renderer, scene or texture allocation.
+const shopPreviewCache=new Map();
+const shopPreviewShapes={
+  pistol:'M10 15H46V23H29L25 39H15L19 23H10Z',
+  smg:'M4 20L13 16H34V13H53V17H71V22H53L49 29H38L35 39H27L29 28H14L4 34Z M38 25H57V31H38Z',
+  shotgun:'M3 32L20 21H40V16H77V20H49V25H25L10 38Z M39 23H59V29H39Z',
+  rifle:'M3 32L18 19H44V15H74V20H47V24H39L42 34L35 39L29 25H24L19 35H13L16 25L7 36Z',
+  sniper:'M3 33L18 21H43V16H78V20H44L40 25H30L26 35H20L22 26L7 38Z M28 11H47V15H28Z M34 25H42V35H34Z',
+  crossbow:'M4 28H70V32H30L25 41H19L21 32H4Z M54 10L78 25L54 44L60 27Z M48 24H73V27H48Z',
+  bazooka:'M4 15H69L78 20V28L69 33H4L9 24Z M22 33H32L30 42H23Z M48 11H58V15H48Z',
+  trap:'M10 28L16 17L31 12H49L64 17L70 28L64 39H16Z M20 27L28 21H52L60 27L52 33H28Z',
+  mine:'M12 30L22 21H58L68 30V36H12Z M31 16H49V21H31Z',
+  medkit:'M14 13H66V39H14Z M34 18H46V23H51V30H46V35H34V30H29V23H34Z'
+};
+function shopPreview(kind,type){
+  const key=kind+':'+type;
+  if(!shopPreviewCache.has(key)){
+    const shape=shopPreviewShapes[type]||'M27 12L19 24L28 38L40 43L52 38L61 24L53 12L48 25L40 30L32 25Z';
+    const artwork=kind==='ammo'?'<rect x="4" y="5" width="72" height="42" rx="4" fill="#6b6546" stroke="#d3bb80"/><path d="'+shape+'" fill="#e8d8a8" transform="translate(9 4) scale(.8)"/><path d="M9 10H71" stroke="#d3bb80" stroke-width="2"/>':'<path d="'+shape+'" fill="#d8c99a" stroke="#e9d8a7" stroke-width="1" fill-rule="evenodd"/>';
+    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 50">'+artwork+'</svg>';
+    shopPreviewCache.set(key,'data:image/svg+xml,'+encodeURIComponent(svg));
+  }
+  const img=document.createElement('img');img.className='shop-preview';img.src=shopPreviewCache.get(key);img.alt='';img.width=80;img.height=50;img.dataset.preview=key;return img;
+}
+function completeShopPurchase(entries,shopId){
+  const plan=purchaseQuote(entries,shopId);if(!plan.ok)return false;
+  // Prepare weapon state/models before any economic mutation.
+  const prepared=new Map();
+  try{
+    for(const line of plan.lines)if(line.kind==='weapon'){
+      const w=mkWeapon(line.type);if(!P.weapons.some(v=>v.type===line.type))w.model=wmodel(line.type);prepared.set(line.type,w);
+    }
+  }catch(error){
+    for(const w of prepared.values())if(w.model)disposeObject3D(w.model,true);
+    console.error('Shop weapon preparation failed',error);return false;
+  }
+  for(const line of plan.lines){
+    if(line.kind==='weapon')acquireOwnedWeapon(line.type,prepared.get(line.type));
+    else if(line.kind==='ammo')P.weapons.find(w=>w.type===line.type&&!w.assistanceOnly).totalAmmo+=line.amount;
+  }
+  P.hp=plan.hp;P.cash=plan.cash;Object.assign(activeShop.inventory.stock,plan.stock);activeShop.inventory.nextRestock=plan.nextRestock;
+  recordShopTrade('buy',shopId,plan.lines,plan.total);
+  updateShopStockLabels(activeShop);snd('pickup');updateSlots();sceneDirty=true;return true;
+}
+function buyShopItem(kind,type,quantity=1,quotedPrice=null){
+  if(!shopTradeLegal())return false;
+  const offer=stockOffer(P,activeShop.inventory,kind,type,quantity);if(!offer)return false;
+  return completeShopPurchase([{kind,type,quantity,price:quotedPrice??offer.price}],activeShop.id);
+}
+function clearShopCart(){shopCart.clear();shopCartVersion++;}
+function addShopCart(kind,type,quantity,price){
+  if(!shopTradeLegal()||!Number.isSafeInteger(quantity)||quantity<1)return false;
+  const key=kind+':'+type,old=shopCart.get(key),qty=(old?.quantity||0)+quantity,offer=stockOffer(P,activeShop.inventory,kind,type,qty);
+  if(!offer?.available||offer.price!==price||(old&&old.price!==price))return false;
+  shopCart.set(key,{kind,type,quantity:qty,price});shopCartVersion++;return true;
+}
+function checkoutShopCart(version,shopId){
+  if(version!==shopCartVersion||!shopCart.size||!completeShopPurchase([...shopCart.values()],shopId))return false;
+  clearShopCart();return true;
+}
+function renderShopCart(list){
+  const version=shopCartVersion,shopId=activeShop.id,entries=[...shopCart.values()];
+  const plan=purchaseQuote(entries,shopId),total=entries.reduce((sum,e)=>sum+e.price*e.quantity,0);
+  const action=(key,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=gameText(key);b.disabled=disabled;b.addEventListener('click',fn);return b;};
+  const refresh=(selector,alternate)=>{renderShop();(document.querySelector(selector+':not(:disabled)')||(alternate&&document.querySelector(alternate+':not(:disabled)'))||document.querySelector('[data-category=cart]')).focus({preventScroll:true});};
+  const summary=document.createElement('div');summary.className='shop-cart-summary';
+  const label=document.createElement('strong');label.textContent=gameText('shopCartTotal',{price:total});summary.append(label);
+  if(entries.length){
+    const confirm=action('shopCartConfirm',()=>{if(checkoutShopCart(version,shopId)){shopReceipt=gameText('shopCartPurchased',{price:total});refresh('[data-category=cart]');}else{shopReceipt=gameText('shopCartInvalid');refresh('[data-category=cart]');}},!plan.ok);confirm.dataset.cartConfirm='true';summary.append(confirm);
+    const clear=action('shopCartClear',()=>{clearShopCart();refresh('[data-category=cart]');});clear.dataset.cartClear='true';summary.append(clear);
+    const reprice=action('shopCartReprice',()=>{for(const e of shopCart.values())e.price=stockOffer(P,activeShop.inventory,e.kind,e.type,e.quantity)?.price??e.price;shopCartVersion++;refresh('[data-cart-confirm]');},!entries.some(e=>stockOffer(P,activeShop.inventory,e.kind,e.type,e.quantity)?.price!==e.price));reprice.dataset.cartReprice='true';summary.append(reprice);
+  }
+  const status=document.createElement('span');status.className='shop-details';status.textContent=gameText(entries.length?(plan.ok?'shopAvailable':plan.reason):'shopCartEmpty');summary.append(status);list.append(summary);
+  for(const e of entries){
+    const key=e.kind+':'+e.type,offer=stockOffer(P,activeShop.inventory,e.kind,e.type,e.quantity);
+    const row=document.createElement('article');row.className='shop-item shop-cart-row';row.dataset.cartItem=key;
+    const meta=document.createElement('div');meta.className='shop-item-meta';
+    const name=document.createElement('strong');name.textContent=shopItemName(e.kind,e.type);
+    const line=document.createElement('span');line.className='shop-details';line.textContent=gameText('shopCartLine',{count:e.quantity,price:e.price,total:e.price*e.quantity});
+    const status=document.createElement('span');status.className='shop-stock';status.textContent=gameText(offer?.price!==e.price?'shopCartPriceChanged':offer?.available?'shopAvailable':offer?shopOfferReason(e.kind,e.type,offer):'shopUnavailable');meta.append(shopPreview(e.kind,e.type),name,line,status);
+    const actions=document.createElement('div');actions.className='shop-actions';
+    for(const delta of [-1,1]){const b=action(delta<0?'shopLess':'shopMore',()=>{e.quantity+=delta;shopCartVersion++;refresh('[data-cart-item="'+key+'"] [data-cart-delta="'+delta+'"]','[data-cart-item="'+key+'"] [data-cart-delta="'+(-delta)+'"]');},delta<0?e.quantity<=1:e.quantity>=(offer?.max||0));b.textContent=delta<0?'−':'+';b.setAttribute('aria-label',gameText(delta<0?'shopLess':'shopMore'));b.dataset.cartDelta=String(delta);actions.append(b);}
+    const remove=action('shopCartRemove',()=>{shopCart.delete(key);shopCartVersion++;refresh('[data-cart-confirm]');});remove.dataset.cartRemove=key;actions.append(remove);row.append(meta,actions);list.append(row);
+  }
+}
+function currentSaleOffer(kind,type,quantity=1){
+  return shopSaleOffer(P,kind,type,quantity,{equipmentBlocked:unlimitedArsenalActive,activeDeployables:(type==='trap'||type==='mine')&&countDeployables(type)>0});
+}
+function sellShopItem(kind,type,quantity=1){
+  if(!shopOpen||!gameStarted||gameOver||!gamePaused||insideShop()!==activeShop)return false;
+  const inventory=activeShop.inventory;
+  if(restockShop(inventory,runSeconds))updateShopStockLabels(activeShop);
+  const offer=currentSaleOffer(kind,type,quantity);if(!offer?.available)return false;
+  if(kind!=='trophy'&&!returnShopStock(inventory,kind,type,quantity))return false;
+  if(kind==='weapon'){
+    const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);
+    if(!w||w.type==='pistol')return false;
+    if(w===P.weapons[P.curWeapon])switchWeapon(0);
+    const current=P.weapons[P.curWeapon];
+    camera.remove(w.model);disposeObject3D(w.model,true);
+    P.weapons.splice(P.weapons.indexOf(w),1);P.curWeapon=P.weapons.indexOf(current);
+  }else if(kind==='ammo'){
+    const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);
+    if(!w)return false;
+    w.totalAmmo-=offer.amount*quantity;
+  }else if(kind==='trophy'){
+    P.trophies[type]-=quantity;addShopReputation(P,quantity);
+  }else return false;
+  P.cash+=offer.price*quantity;recordShopTrade('sell',activeShop.id,[{kind,type,quantity,price:offer.price}],offer.price*quantity);updateShopStockLabels(activeShop);snd('pickup');updateSlots();sceneDirty=true;return true;
+}
+function renderShopSales(list){
+  function add(kind,type,label){
+    if(shopQuery&&!label.toLocaleLowerCase().includes(shopQuery.trim().toLocaleLowerCase()))return;
+    const key='sell:'+kind+':'+type,base=currentSaleOffer(kind,type);
+    if(!base)return;
+    const qty=Math.min(Math.max(1,shopQuantities.get(key)||1),Math.max(1,base.max));
+    const offer=currentSaleOffer(kind,type,qty);
+    const row=document.createElement('article');row.className='shop-item shop-sale-item';row.dataset.item=key;
+    const meta=document.createElement('div');meta.className='shop-item-meta';
+    const name=document.createElement('strong');name.textContent=label;
+    const stock=document.createElement('span');stock.className='shop-stock';stock.textContent=gameText('shopSaleOwned',{count:offer.owned});
+    const details=document.createElement('span');details.className='shop-details';details.textContent=gameText(kind==='weapon'?'shopSaleWeaponNote':kind==='ammo'?'shopSaleAmmoNote':'shopSaleTrophyNote',{count:offer.amount});
+    const price=document.createElement('span');price.className='shop-details';price.textContent=gameText('shopPrice',{price:offer.price});
+    meta.append(shopPreview(kind,type),name,stock,details,price);
+    const actions=document.createElement('div');actions.className='shop-actions';
+    if(kind!=='weapon'){
+      const adjust=document.createElement('div');adjust.className='shop-quantity';
+      const n=document.createElement('span');n.textContent=String(qty);
+      for(const delta of [-1,1]){
+        const b=document.createElement('button');b.type='button';b.textContent=delta<0?'−':'+';b.setAttribute('aria-label',gameText(delta<0?'shopLess':'shopMore'));b.disabled=delta<0?qty<=1:qty>=offer.max;
+        b.addEventListener('click',()=>{shopQuantities.set(key,qty+delta);renderShopItems();focusShopQuantity(key,delta);});
+        if(delta<0)adjust.append(b,n);else adjust.append(b);
+      }actions.append(adjust);
+    }
+    const b=document.createElement('button');b.type='button';b.dataset.saleKind=kind;b.dataset.saleType=type;
+    b.disabled=!offer.available;b.textContent=gameText(offer.available?'shopSell':offer.reason||'shopSaleUnavailable',{price:offer.price*qty});
+    b.addEventListener('click',()=>{if(sellShopItem(kind,type,qty)){shopReceipt=gameText('shopSold',{name:label,count:qty,price:offer.price*qty});shopQuantities.delete(key);renderShop();(document.querySelector('[data-sale-kind="'+kind+'"][data-sale-type="'+type+'"]:not(:disabled)')||document.getElementById('shop-close')).focus({preventScroll:true});}});
+    actions.append(b);row.append(meta,actions);list.append(row);
+  }
+  for(const w of P.weapons)if(!w.assistanceOnly){
+    if(w.type!=='pistol')add('weapon',w.type,shopItemName('weapon',w.type));
+    add('ammo',w.type,shopItemName('ammo',w.type,true));
+  }
+  for(const type of Object.keys(SHOP_TROPHIES))add('trophy',type,gameText('shopTrophy.'+type));
+  if(!list.children.length){const empty=document.createElement('p');empty.className='shop-empty';empty.textContent=gameText('shopEmpty');list.append(empty);}
+}
+function openShop(shop){
+  if(!gameStarted||gamePaused||gameOver||isUpgradeOpen())return;
+  const hit=shopInteraction();
+  if(hit?.shop!==shop||!['counter','product'].includes(hit.kind))return;
+  shopSelectedKey=hit.kind==='product'?hit.key:null;
+  shopCategory="all";shopQuery="";shopReceipt="";shopQuantities.clear();clearShopCart();
+  activeShop=shop;shopOpen=true;gamePaused=true;resetCombatInput();unlockedResume=false;
+  ForestHunter.assets.shopkeeperTrade(shop.keeper,true,menu.prefs.reduced);sceneDirty=true;
+  if(document.pointerLockElement)document.exitPointerLock();
+  document.getElementById('shop-screen').hidden=false;
+  renderShop();updateShopInteraction();updateCursorState();
+  const selected=document.querySelector('#shop-items [data-selected="true"]');
+  if(selected){selected.scrollIntoView({block:'nearest'});(selected.querySelector('[data-kind]:not(:disabled)')||selected).focus({preventScroll:true});}
+  else document.getElementById('shop-close').focus();
+}
+function closeShop(){
+  if(!shopOpen)return;
+  // Keep the position, orientation and movement state when leaving the UI.
+  ForestHunter.assets.shopkeeperTrade(activeShop.keeper,false,menu.prefs.reduced);
+  shopOpen=false;activeShop=null;shopSelectedKey=null;clearShopCart();document.getElementById('shop-screen').hidden=true;
+  updateNavigator();sceneDirty=true;
+  requestPointerLockSafe(true);
+}
 function isUpgradeOpen(){
   return document.getElementById('upgrade-screen').style.display==='flex';
 }
@@ -2651,6 +3686,7 @@ function actionActive(action){
   return Boolean(keys[menu.prefs.keys[action]]||(aliases[action]||[]).some(k=>keys[k]));
 }
 function setAimState(held){
+  if(held)stowGps(true);
   aimHeld=held;
   const weapon=P.weapons[P.curWeapon];
   P.aiming=Boolean(held&&weapon&&!weapon.deployable);
@@ -2660,6 +3696,7 @@ function setAimState(held){
   camera.updateProjectionMatrix();
 }
 function resetCombatInput(){
+  stowGps(true);
   keys={};
   shooting=false;
   shootOnce=false;
@@ -2669,6 +3706,7 @@ function resetCombatInput(){
   viewBobX=0;viewBobY=0;
 }
 function updateCursorState(){
+  updateShopInteraction();
   const showCursor=!gameStarted||gamePaused||(!gameOver&&unlockedResume)||isUpgradeOpen()||(gameOver&&!deathCinematic);
   document.body.classList.toggle('menu-open',showCursor);
   document.body.classList.toggle('gameplay-active',gameStarted&&!showCursor);
@@ -2771,7 +3809,7 @@ function applyAdaptiveVisualBudget(){
     devicePixelRatio:window.devicePixelRatio||1,width:window.innerWidth,height:window.innerHeight,
     sunLight
   });
-  sceneDirty=true;
+  updateShopVisuals();sceneDirty=true;
 }
 function resetFrameSampling(){
   frameMeter.reset();PERF.sampling=false;PERF.lastFps=null;PERF.slowWindows=0;PERF.fastWindows=0;
@@ -2864,7 +3902,7 @@ function init(){
   scene.fog=new THREE.FogExp2(0xa0aaa4,0.0105);
 
   camera=new THREE.PerspectiveCamera(75,window.innerWidth/window.innerHeight,0.1,800);
-  renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'high-performance',precision:'highp'});
+  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance',precision:'highp'});
   renderer.setSize(window.innerWidth,window.innerHeight,false);
   renderer.domElement.style.width='100%';
   renderer.domElement.style.height='100%';
@@ -2887,7 +3925,7 @@ function init(){
   const fill=new THREE.DirectionalLight(0x91b4d2,.20);fill.position.set(-80,55,-60);scene.add(fill);
   environment=createEnvironmentSystem({
     THREE,scene,CFG,VISUAL_MAX,structureBoxes,renderer,
-    registerTree:_regTree,
+    registerTree:_regTree,prepareShops:createShops,shopFootprint,
     registerPropMesh:mesh=>_propMeshes.push(mesh),
     registerShootableProp:prop=>shootableProps.push(prop),
     getPlayer:()=>playerObj,
@@ -2902,34 +3940,20 @@ function init(){
   precacheAssets();
   FX._init();
   environment.createWorld();
+  // One non-shadow-casting warm fixture, only active in a nearby interior.
+  shopInteriorLight=new THREE.PointLight(0xffe6bf,.82,8.5,1.5);
+  shopInteriorLight.name='shop-interior-light';shopInteriorLight.visible=false;shopInteriorLight.matrixAutoUpdate=false;scene.add(shopInteriorLight);
   playerObj.position.y=environment.groundHeight(playerObj.position.x,playerObj.position.z)+CFG.playerHeight;P.onGround=true;
   environment.initWeather();
   setQuality(SETTINGS.quality,false);
   previewCamera=new THREE.PerspectiveCamera(54,window.innerWidth/window.innerHeight,.1,800);
   updateMenuBackground();
   addWeapon('pistol');
+  gpsVisual=ForestHunter.assets.createNavigatorVisual(THREE,P.weapons[0].model);camera.add(gpsVisual);
   updateSlots();
 
   // Первые противники создаются после выбора сложности и нажатия «Начать охоту».
 
-  // Initial loot
-  const ammoTypes=['pistol','pistol','smg','shotgun','rifle','sniper','crossbow','bazooka','trap','mine','generic'];
-  for(let i=0;i<CFG.initialPickups;i++){
-    let pos;
-    for(let a=0;a<12;a++){
-      pos=new THREE.Vector3((Math.random()-.5)*CFG.worldSize*0.8,0,(Math.random()-.5)*CFG.worldSize*0.8);
-      if(pos.length()>=18&&!isBlocked(pos,0.4))break;
-    }
-    if(!pos||pos.length()<18||isBlocked(pos,0.4))continue;
-    const roll=Math.random();
-    if(roll<0.25)spawnPickup(pos,'health');
-    else if(roll<0.55)spawnPickup(pos,'ammo',ammoTypes[Math.floor(Math.random()*ammoTypes.length)]);
-    else spawnWpnPickup(pos);
-  }
-
-  // Guaranteed nearby tactical weapons so the new mechanics are easy to discover.
-  spawnWpnPickup(new THREE.Vector3(8,0,7),'trap');
-  spawnWpnPickup(new THREE.Vector3(-8,0,7),'mine');
 
   // Spawn intervals
   setInterval(()=>{
@@ -2953,6 +3977,7 @@ function init(){
   document.addEventListener('pointerlockchange',()=>{
     updateCursorState();
     if(document.pointerLockElement===renderer.domElement){
+      if(shopOpen){document.exitPointerLock();return;}
       if(lockPending){resumeAfterLock();}else if(gamePaused||gameOver||isUpgradeOpen()){document.exitPointerLock();}else if(unlockedResume){resumeAfterLock();}
       return;
     }
@@ -2964,6 +3989,15 @@ function init(){
   document.addEventListener('pointerlockerror',()=>pointerLockFailed());
   document.addEventListener('keydown',e=>{
     if(menu.dialogOpen()||e.defaultPrevented)return;
+    if(shopOpen){
+      if(e.code==='Escape'&&!e.repeat){e.preventDefault();closeShop();}
+      if(e.code==='Tab'){
+        const items=[...document.querySelectorAll('#shop-screen button:not(:disabled),#shop-search:not(:disabled)')];
+        if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1)?.focus();}
+        else if(!e.shiftKey&&document.activeElement===items.at(-1)){e.preventDefault();items[0]?.focus();}
+      }
+      return;
+    }
     if(isUpgradeOpen()){
       if(!upgradeChoiceArmed||e.repeat){if(e.code==='Enter'||e.code==='Space'||/^Digit[1-5]$/.test(e.code))e.preventDefault();return;}
       const cards=[...document.querySelectorAll('#uopts button:not(:disabled)')];
@@ -2984,6 +4018,9 @@ function init(){
       return;
     }
     if(!gameStarted||gameOver||gamePaused||(document.pointerLockElement!==renderer.domElement&&!unlockedResume))return;
+    if(e.code==="F2"){e.preventDefault();if(!e.repeat)cycleNavigator(e.shiftKey);return;}
+    if(e.code==="F3"){e.preventDefault();if(!e.repeat)toggleGps(e.shiftKey);return;}
+    if(e.code===shopInteractKey()){e.preventDefault();if(!e.repeat)interactShop();return;}
     keys[e.code]=true;
     if(menu.keyAction(e.code)==='jump'&&!e.repeat){e.preventDefault();jumpQueued=true;}
     if(menu.keyAction(e.code)==='reload'||(e.code==='KeyK'&&menu.prefs.keys.reload==='KeyR'&&!menu.keyAction(e.code)))reload();
@@ -3022,11 +4059,13 @@ function init(){
     applyArsenalPreference();
     updateCursorState();
     spawnInitialBoars();
+    updateNavigator();
     startNewContract();
     resetCombatInput();
     requestPointerLockSafe();
     audio.resume();
   });
+  document.getElementById('shop-close').addEventListener('click',closeShop);
   document.getElementById('resume-btn').addEventListener('click',()=>setPaused(false,true));
   document.getElementById('new-hunt-btn').addEventListener('click',()=>{try{sessionStorage.setItem('forestHunterOpenHunt','1');}catch(e){}location.reload();});
   document.getElementById('death-home-btn').addEventListener('click',()=>location.reload());
@@ -3061,13 +4100,16 @@ function animate(){
     updateCombo(dt);
     spawnTimer+=dt*1000;
     if(spawnTimer>=CFG.respawnDelay*SETTINGS.diff.spawnMult){spawnTimer=0;spawnBoar();}
+    updateShopDoors(dt);
     updatePlayer(dt);
+    updateShopkeepers(dt);
     updateAdaptivePerformance(rawDt);
     updateViewMotion(dt);
     environment.updateEnvironmentVisuals(dt);
     const pp=playerObj.position;
     for(let i=boars.length-1;i>=0&&!gameOver;i--){if(!boars[i].removed)boars[i].update(dt,pp);}
     if(!gameOver&&!gamePaused){
+      if(P.radar&&_frameN%4===0)updateRadarDots();
       FX.update(dt);
       advanceRockets(dt);
     }
@@ -3088,7 +4130,9 @@ function animate(){
         else if(shootOnce)shoot();
       }
       checkPickups();
-      if(_frameN%4===0)updateHUD();
+      updateShopHud();
+      if(_frameN%4===0){updateHUD();updateNavigator();}
+      updateShopInteraction();
       if(_frameN%30===0&&menu.prefs.fps){const label=document.getElementById('fps-indicator');const text=PERF.lastFps===null?'FPS —':'FPS '+Math.round(PERF.lastFps);if(label.textContent!==text)label.textContent=text;}
     }
   }
@@ -3101,7 +4145,7 @@ function animate(){
       previewCamera.lookAt(-12,2,-20);renderer.render(scene,previewCamera);sceneDirty=false;
     }
   }else if(mode==='live'||(mode==='static'&&sceneDirty)){
-    environment.renderFrame(camera);sceneDirty=false;
+    withShopViewClearance(()=>{environment.renderFrame(camera);sceneDirty=false;});
   }
 }
 

@@ -129,7 +129,7 @@ function resetEnemies(){for(const b of [...boars]){b.removed=true;scene.remove(b
 function enemies(){for(const [i,type] of ['normal','runner','armored','rabid','boss'].entries()){
  const d=sky.material.uniforms.sunDir.value.clone();d.y=0;d.normalize();const side=new THREE.Vector3(-d.z,0,d.x);
  const pos=origin.clone().addScaledVector(d,9+i*1.1).addScaledVector(side,(i-2)*2.8);pos.y=0;
- const b=new Boar(pos,1,type==='boss',type==='boss'?null:type);b.update=()=>{};b.hpSprite.visible=false;boars.push(b);fixtureEnemies.push(b);
+ const b=new Boar(pos,1,type==='boss',type==='boss'?null:type);b.update=()=>{};boars.push(b);fixtureEnemies.push(b);
  }}
 window.__gpuQA={
  setup:()=>{resetEnemies();spawnTimer=-1e9;contract=null;P.damageGrace=1e6;updateAdaptivePerformance=()=>{};updateViewMotion=()=>{};updatePlayer=()=>{};

@@ -79,7 +79,7 @@ try{
     await page.evaluate(id=>window.__localeQA.contract(id),id);
     assert.equal(await text('#contract strong'),title);
     assert.ok((await text('#contract span')).includes(description));
-    assert.match(await text('#contract span'),/Reward: \d+ points \+ supplies/);
+    assert.match(await text('#contract span'),/Reward: \d+ points \+ cash/);
   }
   await page.evaluate(()=>{window.__localeQA.contract('kills');window.__localeQA.complete();});
   assert.equal(await text('#contract strong'),'CONTRACT COMPLETE');

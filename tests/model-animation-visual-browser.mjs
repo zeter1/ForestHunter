@@ -68,7 +68,7 @@ window.__modelQA={
   removeEnemy();for(const w of P.weapons)w.model.visible=false;
   playerObj.position.set(0,CFG.playerHeight,0);camera.rotation.set(key==='boss'?.015:-.15,0,0);camera.position.set(0,0,0);
   enemy=new Boar(new THREE.Vector3(0,0,key==='boss'?-7:-4.6),1,key==='boss',key==='boss'?null:key);
-  enemy.mesh.rotation.y=.86;enemy.update=()=>{};enemy.hpSprite.visible=false;boars.push(enemy);
+  enemy.mesh.rotation.y=.86;enemy.update=()=>{};boars.push(enemy);
   const v=enemy.visual,m=v.mesh,g=m.geometry,ids=g.getAttribute('skinIndex'),weights=g.getAttribute('skinWeight');
   const use=Array(v.bones.length).fill(0);let valid=true;
   for(let i=0;i<ids.count;i++){
@@ -157,7 +157,7 @@ window.__modelQA={
   const rocketCount=rockets.length;
   const before=combat(w),observed={flash:null,eject:null,anchored:false,tracers:[]};
   const a=FX.flash,b=FX.shell,c=FX.tracer;
-  FX.flash=function(p){observed.flash=p.toArray();return a.call(this,p);};
+  FX.flash=function(p,...args){observed.flash=p.toArray();return a.call(this,p,...args);};
   FX.shell=function(p,t,anchored){observed.eject=p.toArray();observed.anchored=anchored;return b.call(this,p,t,anchored);};
   FX.tracer=function(p,...args){observed.tracers.push(p.toArray());return c.call(this,p,...args);};
   try{shootOnce=true;shoot();}finally{FX.flash=a;FX.shell=b;FX.tracer=c;}

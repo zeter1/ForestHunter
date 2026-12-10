@@ -139,10 +139,10 @@ window.__postQA={
    amount.set(.000001,0,0,0);amount.setComponent(index,value);
    const after=render();result[name]=difference(before,after);
   }
-  // With only a near plane filling the viewport, depth effects and edge AA
-  // must not alter foreground pixels even with all three effects enabled.
+  // With only a near plane filling the viewport, depth effects
+  // must not alter foreground pixels. Edge AA also resolves near silhouettes.
   close.scale.set(15,15,1);amount.set(.000001,0,0,0);const near=render();
-  amount.set(.000001,.24,.2,.1);result.nearProtection=difference(near,render());
+  amount.set(.000001,0,.2,.1);result.nearProtection=difference(near,render());
   for(const m of s.children){m.geometry?.dispose();m.material?.dispose();}
   post.setEnabled(true);vol.setEnabled(true);
   return result;
@@ -177,6 +177,13 @@ window.__postQA={
    }
   }
   await call('enable',true);await shot('hardware-high');console.log('Post processing A/B benchmark PASS');
+ }else if(process.env.FOREST_POST_EDGE_ONLY){
+  report.gpu=await call('gpu');
+  if(hardware)assert.ok(!/swiftshader|software|basic render/i.test(report.gpu.renderer));
+  await call('budget','high',0);report.synthetic=await call('synthetic');
+  for(const k of ['edgeAA','contactAO','bloom'])assert.ok(report.synthetic[k].changed>0,k+' must change real framebuffer pixels');
+  assert.equal(report.synthetic.nearProtection.changed,0);
+  console.log('MSAA color/depth resolve and post effect pixel regression PASS',JSON.stringify(report.synthetic));
  }else if(targeted){
   await call('budget','high',0);const first=await call('frame');
   assert.deepEqual(first.colorSize,[1728,972]);assert.equal(first.post.texel[0],1/1728);

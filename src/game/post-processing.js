@@ -46,24 +46,24 @@
       float protect=smoothstep(1.7,3.8,d);
       vec3 c=base;
       if(postAmount.y>0.0){
-        #ifdef FOREST_POST_DERIVATIVES
-        float l=postLuma(base);
-        vec2 gradient=vec2(dFdx(l),dFdy(l));
-        float contrast=length(gradient);
-        if(contrast>.035&&protect>0.0){
-          // Two taps only at detected edges; bounded subpixel coverage resolve.
-          vec2 offset=gradient/max(contrast,.001)*postTexel*.75;
-          vec3 resolved=(postSample(uv+offset)+postSample(uv-offset))*.5;
-          c=mix(c,resolved,smoothstep(.035,.12,contrast)*postAmount.y*protect);
+        // Directional FXAA-style resolve in display color, including near shop
+        // geometry. Diagonal taps detect both horizontal and vertical edges.
+        float m=postLuma(base);
+        float nw=postLuma(postSample(uv+postTexel*vec2(-1.0,1.0)));
+        float ne=postLuma(postSample(uv+postTexel*vec2(1.0,1.0)));
+        float sw=postLuma(postSample(uv+postTexel*vec2(-1.0,-1.0)));
+        float se=postLuma(postSample(uv+postTexel*vec2(1.0,-1.0)));
+        float lo=min(m,min(min(nw,ne),min(sw,se)));
+        float hi=max(m,max(max(nw,ne),max(sw,se)));
+        if(hi-lo>max(.035,hi*.12)){
+          vec2 dir=vec2(-(nw+ne-sw-se),nw+sw-ne-se);
+          float reduce=max((nw+ne+sw+se)*.03125,.0078125);
+          dir=clamp(dir/(min(abs(dir.x),abs(dir.y))+reduce),vec2(-4.0),vec2(4.0))*postTexel;
+          vec3 a=.5*(postSample(uv-dir/6.0)+postSample(uv+dir/6.0));
+          vec3 b=.5*a+.25*(postSample(uv-dir*.5)+postSample(uv+dir*.5));
+          float lb=postLuma(b);
+          c=mix(c,(lb<lo||lb>hi)?a:b,postAmount.y);
         }
-        #else
-        if(protect>0.0){
-          vec3 n=postSample(uv+vec2(0.0,postTexel.y));
-          vec3 s=postSample(uv-vec2(0.0,postTexel.y));
-          float edge=smoothstep(.035,.12,abs(postLuma(n)-postLuma(s)));
-          c=mix(c,(n+s)*.5,edge*postAmount.y*protect);
-        }
-        #endif
       }
       if(postAmount.z>0.0&&d>1.7&&d<45.0){
         float confidence=1.0-smoothstep(.25,1.3,abs(mask.a*45.0-d));
@@ -86,7 +86,7 @@
       // Low/adaptive2 retain the existing ACES and DOM vignette without
       // allocating a frame target or adding a fullscreen pass.
       if(!enabled||quality==='low'||level===2)amounts.set(0,0,0,0);
-      else if(level===1)amounts.set(.55,0,0,0);
+      else if(level===1)amounts.set(.55,.45,0,0);
       else amounts.set(...globalThis.ForestHunter.game.graphicsProfile(quality,level).post);
     }
     function budget(q,l){quality=q;level=Math.max(0,Math.min(2,l||0));update();}

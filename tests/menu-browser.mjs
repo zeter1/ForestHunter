@@ -16,16 +16,16 @@ try{
  for(const [w,h] of [[360,740],[390,844],[768,1024],[1280,720],[1920,1080],[3840,2160]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h}}),page=await ctx.newPage();await installSafePointerLock(ctx);observe(page);await boot(page);await page.waitForTimeout(300);await shot(page,'main-'+w);
   assert.equal(await page.locator('#start-screen').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
-  await page.locator('#start-screen [data-action="settings"]').click();await page.getByLabel('Качество графики').selectOption('low');await page.getByLabel('Показывать FPS').check();await page.getByLabel('Уменьшить анимации').check();
+  await page.locator('#start-screen [data-action="settings"]').click();await page.getByLabel('Качество графики').selectOption('low');await page.getByLabel('Показывать FPS').check();await page.getByLabel('Уменьшить анимации').check();assert.equal(await page.getByLabel('Остановить кабанов').isChecked(),false);await page.getByLabel('Остановить кабанов').check();
   assert.equal(await page.locator('#menu-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth),true);await shot(page,'settings-'+w);
-  await page.locator('[data-language]').selectOption('en');await page.getByRole('heading',{name:'Settings',exact:true}).waitFor();await page.getByLabel('Graphics quality').waitFor();await shot(page,'settings-en-'+w);
+  await page.locator('[data-language]').selectOption('en');await page.getByRole('heading',{name:'Settings',exact:true}).waitFor();await page.getByLabel('Graphics quality').waitFor();assert.equal(await page.getByLabel('Stop boars').isChecked(),true);await shot(page,'settings-en-'+w);
   await page.locator('[data-language]').selectOption('ru');await page.getByRole('heading',{name:'Настройки',exact:true}).waitFor();await page.keyboard.press('Escape');
   assert.equal(await page.locator('#menu-dialog').evaluate(x=>x.open),false);
   await page.locator('#start-screen [data-action="contacts"]').click();assert.equal(await page.locator('.contact-grid a').count(),13);assert.equal(await page.getByRole('link',{name:'Email'}).getAttribute('href'),'mailto:zeter11@gmail.com');if(w===1280)await shot(page,'contacts');await page.keyboard.press('Escape');
   await page.locator('#start-screen [data-action="controls"]').click();await page.locator('[data-action="bind:up"]').click();await page.keyboard.press('KeyZ');assert.equal(await page.locator('[data-action="bind:up"]').textContent(),'Z');
   await page.locator('[data-action="bind:down"]').click();await page.keyboard.press('KeyZ');assert.match(await page.locator('#capture-status').textContent(),/уже занятая/);await page.keyboard.press('Escape');await page.keyboard.press('Escape');
   await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
-  await page.locator('#start-screen [data-action="settings"]').click();assert.equal(await page.getByLabel('Качество графики').inputValue(),'low');assert.equal(await page.getByLabel('Показывать FPS').isChecked(),true);await page.keyboard.press('Escape');
+  await page.locator('#start-screen [data-action="settings"]').click();assert.equal(await page.getByLabel('Качество графики').inputValue(),'low');assert.equal(await page.getByLabel('Показывать FPS').isChecked(),true);assert.equal(await page.getByLabel('Остановить кабанов').isChecked(),true);await page.getByLabel('Остановить кабанов').uncheck();await page.keyboard.press('Escape');
   await page.locator('#start-screen [data-action="controls"]').click();assert.equal(await page.locator('[data-action="bind:up"]').textContent(),'Z');await page.keyboard.press('Escape');
   if(w===1280){
    await page.locator('#hunt-btn').click();await page.getByRole('radio',{name:/Тяжёлая/}).check();await shot(page,'difficulty');await page.getByRole('button',{name:'Выйти на охоту'}).click();

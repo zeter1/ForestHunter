@@ -52,7 +52,7 @@ window.__lifeQA={
   const attacker=new Boar(pos,1,false,'normal');
   attacker.state=BS.ATTACK;attacker.attackCooldown=0;boars.push(attacker);
  },
- snapshot:()=>({id:contract.id,target:contract.target,progress:contract.progress,serial:contract.serial,completed:contract.completed,rewardScore:contract.rewardScore,rewardXp:contract.rewardXp,score:P.score,xp:P.xp,level:P.level,levelStreak:P.levelStreak,hp:P.hp,maxHp:P.maxHp,kills:P.kills,combo:P.combo,maxCombo:P.maxCombo,reserve:P.weapons[P.curWeapon].totalAmmo,baseMag:P.weapons[P.curWeapon].baseMag,contracts:runContracts,queue:upgradeQueue,owned:ownedUpgrades.length,paused:gamePaused,locked:!!document.pointerLockElement,over:gameOver,lastStandUsed:P.lastStandUsed,upgrade:isUpgradeOpen(),time:runSeconds,bossActive,bossSpawnPending,bossHp:bossBoar?.hp,bossMaxHp:bossBoar?.maxHp,bossCount:boars.filter(b=>b.isBoss&&!b.dead&&!b.removed).length,bossEntities:boars.filter(b=>b.isBoss).length,pickups:pickups.length,weaponPickups:pickups.filter(p=>p.type==='weapon').length})
+ snapshot:()=>({id:contract.id,target:contract.target,progress:contract.progress,serial:contract.serial,completed:contract.completed,rewardScore:contract.rewardScore,rewardXp:contract.rewardXp,score:P.score,cash:P.cash,xp:P.xp,level:P.level,levelStreak:P.levelStreak,hp:P.hp,maxHp:P.maxHp,kills:P.kills,combo:P.combo,maxCombo:P.maxCombo,reserve:P.weapons[P.curWeapon].totalAmmo,baseMag:P.weapons[P.curWeapon].baseMag,contracts:runContracts,queue:upgradeQueue,owned:ownedUpgrades.length,paused:gamePaused,locked:!!document.pointerLockElement,over:gameOver,lastStandUsed:P.lastStandUsed,upgrade:isUpgradeOpen(),time:runSeconds,bossActive,bossSpawnPending,bossHp:bossBoar?.hp,bossMaxHp:bossBoar?.maxHp,bossCount:boars.filter(b=>b.isBoss&&!b.dead&&!b.removed).length,bossEntities:boars.filter(b=>b.isBoss).length,pickups:pickups.length,weaponPickups:pickups.filter(p=>p.type==='weapon').length})
 };
 }`;
 async function scenario(name,run){
@@ -109,8 +109,9 @@ try{
    },id);
    assert.equal(complete.progress,before.target);assert.equal(complete.completed,true);
    assert.equal(complete.score-before.score,before.rewardScore);
-   assert.equal(complete.hp,Math.min(before.maxHp,before.hp+25));
-   assert.equal(complete.reserve-before.reserve,Math.round(before.baseMag*1.5));
+   assert.equal(complete.hp,before.hp);
+   assert.equal(complete.reserve,before.reserve);
+   assert.equal(complete.cash-before.cash,Math.round(before.rewardScore/2));
    assert.equal(complete.contracts-before.contracts,1);
    assert.equal(complete.xp+100*(complete.level-1)-before.xp,before.rewardXp);
    await page.locator('#pause-screen').waitFor({state:'visible'});
@@ -124,7 +125,7 @@ try{
  if(mode==='all'||mode==='contracts')await scenario('combo-streak',async(page,snap)=>{
    await page.evaluate(()=>window.__lifeQA.contract('headshots'));
    const state=await page.evaluate(()=>{const q=window.__lifeQA;for(let i=0;i<5;i++)q.kill('normal');return q.snapshot();});
-   assert.equal(state.kills,5);assert.equal(state.combo,5);assert.equal(state.maxCombo,5);
+   assert.equal(state.cash,550);assert.equal(state.kills,5);assert.equal(state.combo,5);assert.equal(state.maxCombo,5);
    assert.equal(state.score,Math.round(100)+112+124+136+148+125);
    const expired=await page.evaluate(()=>{const q=window.__lifeQA;q.comboExpire();q.kill('normal');return q.snapshot();});
    assert.equal(expired.combo,1);assert.equal(expired.maxCombo,5);assert.equal(expired.score,state.score+100);
@@ -188,17 +189,17 @@ try{
    const attacked=await snap();assert.ok(attacked.hp>0);
    const killed=await page.evaluate(()=>{const q=window.__lifeQA;q.killBossTwice();return q.snapshot();});
    assert.equal(killed.bossActive,false);assert.equal(killed.bossCount,0);assert.equal(killed.kills,attacked.kills+1);assert.equal(killed.score,attacked.score+800);
-   assert.equal(killed.pickups-attacked.pickups,9);assert.equal(killed.weaponPickups-attacked.weaponPickups,1);
+   assert.equal(killed.pickups-attacked.pickups,0);assert.equal(killed.weaponPickups-attacked.weaponPickups,0);
    assert.equal(await page.locator('#boss-wrap').isVisible(),false);
    assert.equal(killed.xp+(killed.level>attacked.level?440:0)-attacked.xp,500);
-   await page.waitForFunction(()=>window.__lifeQA.snapshot().bossEntities===0,null,{timeout:15000});
+    assert.equal(killed.bossEntities,1,'dead boss remains in the world while its body is visible');
    await chooseAll(page);
    // A later qualifying level streak can create exactly one new boss.
    await page.evaluate(()=>window.__lifeQA.xp(1200));
    await page.locator('#upgrade-screen').waitFor({state:'visible'});
    await chooseAll(page);
    await page.waitForFunction(()=>window.__lifeQA.snapshot().bossCount===1,null,{timeout:15000});
-   const repeated=await snap();assert.equal(repeated.bossEntities,1);assert.equal(repeated.bossActive,true);assert.equal(repeated.bossSpawnPending,false);
+    const repeated=await snap();assert.equal(repeated.bossEntities,2,'a living boss can spawn while the previous body is still visible');assert.equal(repeated.bossActive,true);assert.equal(repeated.bossSpawnPending,false);
    console.log('Boss lifecycle',JSON.stringify({appeared,hit,attacked,killed,repeated}));
  });
  if(mode==='all'||mode==='boss')await scenario('boss-cancel-on-death',async(page,snap)=>{

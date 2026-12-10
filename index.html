@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.10-improved" data-revision="8">
+<meta name="game-version" content="2026.12.10-improved" data-revision="51">
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
 <link rel="preload" as="script" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
@@ -350,6 +350,8 @@ if(!window.THREE){
       <div id="reload-track"><div id="reload-fill"></div></div>
     </div>
   </div>
+  <div id="shop-hud" aria-live="off"></div>
+  <div id="navigator" aria-label="Navigator"><div class="nav-head"><span id="nav-title"></span><span id="nav-heading">000°</span></div><div class="nav-dial"><div id="nav-compass"><span class="nav-n">N</span><span class="nav-e">E</span><span class="nav-s">S</span><span class="nav-w">W</span></div><div id="nav-arrow"><svg viewBox="0 0 42 60" aria-hidden="true"><path d="M21 2 39 51 21 41 3 51Z" fill="#f3d183" stroke="#382d16" stroke-width="2"/><path d="M21 2 21 41 3 51Z" fill="#a68849"/></svg></div></div><strong id="nav-target"></strong><div id="nav-distance"></div><div id="nav-status"></div><div id="nav-hint"></div></div>
   <div id="score">Очки: <span>0</span></div>
   <div id="lvl">Ур. <span>1</span></div>
   <div id="xp-bar"><div id="xp-fill"></div></div>
@@ -377,6 +379,7 @@ if(!window.THREE){
   <div id="deployable-status"></div>
   <div id="msg"></div>
   <div id="pickup-hint"></div>
+<div id="shop-interact" hidden style="position:absolute;left:50%;top:63%;transform:translateX(-50%);padding:8px 14px;border:1px solid #aa9260;border-radius:4px;background:rgba(15,27,22,.86);color:#f5dc9e;font-size:15px;pointer-events:none;white-space:nowrap"></div>
   <div id="esc-hint">ESC — пауза</div>
   <div id="enemy-legend">Рыжий — быстрый · Серый — бронированный · Красный — бешеный</div>
   <div id="cinematic-vignette"></div>
@@ -387,6 +390,58 @@ if(!window.THREE){
 </div>
 </div>
 
+<section id="shop-screen" hidden role="dialog" aria-modal="true" aria-labelledby="shop-title">
+  <div class="shop-panel">
+    <header><div><h2 id="shop-title">Магазин охотника</h2><p id="shop-subtitle"></p></div><div class="shop-header-end"><p id="shop-balance"></p><p id="shop-restock"></p></div><button id="shop-close" type="button">Закрыть (Esc)</button></header>
+    <div class="shop-toolbar"><div id="shop-tabs" role="group"></div><input id="shop-search" type="search" autocomplete="off"></div>
+    <div id="shop-receipt" role="status"></div>
+    <div id="shop-items"></div>
+  </div>
+</section>
+<style>
+#shop-hud{position:absolute;right:44px;top:85px;color:#ffe09a;font-size:17px;font-weight:700;text-shadow:1px 2px 4px #000;pointer-events:none;z-index:24}
+body:not(.gps-fallback) #navigator .nav-dial,body:not(.gps-fallback) #navigator #nav-target,body:not(.gps-fallback) #navigator #nav-distance,body:not(.gps-fallback) #navigator #nav-status,body:not(.gps-fallback) #navigator .nav-head{display:none}
+#navigator{position:absolute;right:44px;top:112px;width:180px;padding:10px 11px;background:linear-gradient(155deg,#24382aef,#101d16f5);border:1px solid #857346;border-radius:12px;box-shadow:0 6px 20px #0007;color:#e8e7d5;text-align:center;pointer-events:none;z-index:19;font-size:12px}
+.nav-head{display:flex;justify-content:space-between;font-size:10px;letter-spacing:1.5px;color:#c0c8ab}.nav-dial{position:relative;width:106px;height:106px;margin:6px auto;border:1px solid #718268;border-radius:50%;background:repeating-conic-gradient(#93a18580 0deg 1deg,transparent 1deg 15deg),radial-gradient(circle,#22372b 0 60%,#15251c 61%);overflow:hidden}
+#nav-compass{position:absolute;inset:0;border-radius:50%;font-size:10px;font-weight:700;color:#e1e9d4}#nav-compass span{position:absolute;display:block}.nav-n{top:3px;left:46px;color:#f2ca75}.nav-s{bottom:3px;left:47px}.nav-e{right:5px;top:45px}.nav-w{left:4px;top:45px}
+#nav-arrow{position:absolute;inset:24px 31px;transform-origin:center;filter:drop-shadow(0 2px 3px #000)}#nav-arrow svg{width:100%;height:100%}#nav-target{display:block;color:#f2d89e;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#nav-distance{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0}#nav-status{color:#d9e7cd;font-size:11px}#nav-hint{margin-top:5px;color:#b5c3a9;font-size:10px}
+#combo{top:350px}
+#event-feed{top:379px}
+@media (max-width:760px),(max-height:680px){
+ #shop-hud{right:18px;top:85px;font-size:14px}
+ #navigator{right:18px;top:107px;width:140px;padding:7px}.nav-dial{transform:scale(.8);margin:-4px auto}#nav-distance{font-size:18px}
+ #combo{top:323px}
+ #event-feed{top:347px}
+}
+#shop-screen[hidden]{display:none}
+#shop-screen{position:fixed;inset:0;z-index:260;display:grid;place-items:center;background:rgba(3,10,5,.82);padding:16px;cursor:default;color:#edf1e8}
+.shop-panel{width:min(980px,100%);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(145deg,#223127,#101b15);border:1px solid #8e773f;border-radius:16px;padding:24px;box-shadow:0 16px 70px #000c}
+.shop-panel header{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #4f5941}
+.shop-panel h2{color:#f3d28a;margin:0 0 6px;font-size:clamp(20px,3vw,32px);font-family:Georgia,serif}.shop-header-end{text-align:right;margin-left:auto}
+#shop-subtitle,#shop-restock{color:#b4c0aa;font-size:12px;margin:3px 0}#shop-balance{color:#ffe09a;font-weight:700;font-size:19px;margin:0}
+.shop-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin-bottom:12px}#shop-tabs{display:flex;flex-wrap:wrap;gap:6px}
+#shop-screen #shop-tabs button{background:#263b2b;color:#d9e3ce;border:1px solid #53634b}#shop-screen #shop-tabs button[aria-pressed=true]{background:#e5bd66;color:#142017;border-color:#e5bd66}
+#shop-search{min-width:145px;flex:1;max-width:250px;background:#101d16;color:#e9efdf;border:1px solid #66735a;border-radius:6px;padding:10px;font:inherit}
+#shop-receipt{color:#b9dda5;font-size:13px;min-height:1.4em;margin-bottom:8px}
+#shop-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px;overflow:auto;min-height:0;align-content:start;grid-auto-rows:max-content;scroll-padding:8px}
+.shop-panel>header,.shop-toolbar,#shop-receipt{flex-shrink:0}.shop-cart-summary{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;background:#1a2a20;border:1px solid #53634b;border-radius:8px}.shop-cart-summary .shop-details{flex-basis:100%}.shop-cart-row .shop-actions{display:flex;flex-wrap:wrap;justify-content:flex-end}.shop-cart-row .shop-actions button{white-space:normal!important}.shop-item:not(.shop-sale-item) .shop-actions>button{white-space:normal!important;max-width:100%;overflow-wrap:anywhere}
+#shop-interact{max-width:min(90vw,720px);white-space:normal!important;text-align:center}
+.shop-item[data-selected="true"]{outline:2px solid #e8c576;outline-offset:-2px}
+.shop-item{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:108px;min-width:0;padding:12px;background:linear-gradient(120deg,#2c4030,#1d2c22);border:1px solid #52634d;border-radius:9px;font-size:14px}
+.shop-item-meta{display:grid;gap:5px;min-width:0}.shop-item-meta small{color:#c3b484;text-transform:uppercase;font-size:10px;letter-spacing:1px}.shop-item-meta strong{font-size:15px;overflow-wrap:anywhere}.shop-stock{color:#c0d2b6;font-size:12px}.shop-details{color:#acb8a5;font-size:11px}.shop-actions{display:grid;justify-items:end;gap:8px}.shop-quantity{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}.shop-quantity button{min-width:30px;padding:5px!important}.shop-empty{color:#b4c0aa;grid-column:1/-1}
+@media(max-width:600px){.shop-panel{padding:12px}.shop-panel header{flex-wrap:wrap}.shop-header-end{text-align:left;margin-left:0}#shop-search{max-width:none}}
+#shop-screen button{background:#e5bd66;color:#142017;border:0;border-radius:6px;padding:9px 12px;font-weight:700;cursor:pointer;white-space:nowrap}
+/* Sale cards need their full width for localized names and status text. */
+.shop-sale-item{flex-direction:column;align-items:stretch;justify-content:space-between;gap:12px;min-height:144px}
+.shop-sale-item .shop-item-meta strong{overflow-wrap:break-word}
+.shop-sale-item .shop-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+#shop-screen .shop-sale-item .shop-actions>button{white-space:normal;text-align:center;flex:1;min-width:0;overflow-wrap:break-word}
+#shop-screen button:disabled{opacity:.42;cursor:not-allowed}
+#shop-screen button:focus-visible,#shop-search:focus-visible{outline:2px solid white;outline-offset:-2px}
+.shop-preview{display:block;width:80px;height:50px;max-width:100%;object-fit:contain;background:#14231a;border:1px solid #53634b;border-radius:6px;box-sizing:border-box}
+.shop-history-row{grid-column:1/-1;display:grid;gap:7px;min-width:0;padding:12px;background:#203226;border:1px solid #52634d;border-radius:8px;overflow-wrap:anywhere}.shop-history-row strong{color:#f3d28a}.shop-history-row .shop-details{font-size:13px}
+@media(max-height:560px){.shop-panel{padding:10px;max-height:96vh}.shop-panel header{margin-bottom:5px;padding-bottom:5px;gap:5px}.shop-toolbar{margin-bottom:4px;gap:4px}#shop-screen button{padding:5px 8px}#shop-search{padding:5px}#shop-receipt{margin-bottom:4px}}
+</style>
 <script src="src/core/storage.js"></script>
 <script src="src/core/seeded-rng.js"></script>
 <script src="src/game/config.js"></script>
@@ -396,8 +451,14 @@ if(!window.THREE){
   <script src="src/assets/forest-boar.js"></script>
   <script src="src/assets/surface-materials.js"></script>
   <script src="src/assets/boar-visual.js"></script>
+  <script src="src/assets/boar-hit-effects.js"></script>
+  <script src="src/assets/surface-impacts.js"></script>
   <script src="src/assets/view-sleeve.js"></script>
   <script src="src/assets/weapon-visual.js"></script>
+  <script src="src/assets/muzzle-volume.js"></script>
+  <script src="src/assets/shop-visual.js"></script>
+  <script src="src/assets/shopkeeper-visual.js"></script>
+  <script src="src/assets/navigator-visual.js"></script>
   <script src="src/assets/terrain-detail.js"></script>
   <script src="src/game/weather.js"></script>
   <script src="src/game/post-processing.js"></script>

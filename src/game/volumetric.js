@@ -85,7 +85,12 @@
       const old=Math.random;
       try{
         Math.random=random;
-        colorTarget=new THREE.WebGLRenderTarget(1,1,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:true,stencilBuffer:false,encoding:renderer.outputEncoding});
+        // r128 resolves color AND depth from this WebGL2 multisample target.
+        // The default framebuffer MSAA does not cover the offscreen scene.
+        const msaa=renderer.capabilities.isWebGL2&&THREE.WebGLMultisampleRenderTarget&&renderer.capabilities.maxSamples>=2;
+        const Target=msaa?THREE.WebGLMultisampleRenderTarget:THREE.WebGLRenderTarget;
+        colorTarget=new Target(1,1,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:true,stencilBuffer:false,encoding:renderer.outputEncoding});
+        if(msaa){colorTarget.samples=Math.min(4,renderer.capabilities.maxSamples);colorTarget.ignoreDepthForMultisampleCopy=false;}
         colorTarget.depthTexture=new THREE.DepthTexture(1,1,THREE.UnsignedIntType);
         scatterTarget=new THREE.WebGLRenderTarget(1,1,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,depthBuffer:false,stencilBuffer:false});
         geometry=new THREE.PlaneGeometry(2,2);
@@ -156,7 +161,7 @@
       colorTarget?.dispose();colorTarget?.depthTexture.dispose();scatterTarget?.dispose();
       geometry?.dispose();scatterMaterial?.dispose();compositeMaterial?.dispose();enabled=false;post.setEnabled(false);
     }
-    return {budget,render,dispose,postProcessing:()=>post,setEnabled:value=>{enabled=Boolean(value);},snapshot:()=>({supported,enabled,quality,level,passes,strength,samples,scale,calls,triangles,sceneCalls,sceneTriangles,sunUV:uv.toArray(),post:post.snapshot(),colorSize:passes>1?[colorTarget.width,colorTarget.height]:null,target:passes===3?[scatterTarget.width,scatterTarget.height]:null})};
+    return {budget,render,dispose,postProcessing:()=>post,setEnabled:value=>{enabled=Boolean(value);},snapshot:()=>({supported,enabled,quality,level,passes,strength,samples,scale,calls,triangles,sceneCalls,sceneTriangles,sunUV:uv.toArray(),post:post.snapshot(),colorSize:passes>1?[colorTarget.width,colorTarget.height]:null,sceneMSAA:passes>1?(colorTarget.samples||0):0,target:passes===3?[scatterTarget.width,scatterTarget.height]:null})};
   }
   return {createVolumetricLighting};
 });

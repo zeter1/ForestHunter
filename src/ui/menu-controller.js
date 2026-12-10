@@ -4,11 +4,11 @@ const ui=globalThis.ForestHunter.ui;
 const {readJson,writeJson}=globalThis.ForestHunter.core;
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString(prefs.language==='en'?'en-US':'ru-RU');
-const defaults={fps:false,reduced:false,uiSound:true,effects:true,liveBackground:false,invulnerable:false,unlimitedArsenal:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
+const defaults={fps:false,reduced:false,uiSound:true,effects:true,liveBackground:false,invulnerable:false,unlimitedArsenal:false,stopBoars:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
 const raw=readJson('forestHunterUi2',{})||{};
 const prefs={...defaults,keys:{...defaults.keys}};
 const validKey=code=>typeof code==='string'&&/^(Key[A-Z]|ShiftLeft|ShiftRight|Space|ControlLeft|ControlRight|AltLeft|AltRight)$/.test(code);
-for(const k of ['fps','reduced','uiSound','effects','liveBackground','invulnerable','unlimitedArsenal'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
+for(const k of ['fps','reduced','uiSound','effects','liveBackground','invulnerable','unlimitedArsenal','stopBoars'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
 for(const k of ['effectVolume','interfaceVolume','musicVolume'])if(Number.isFinite(raw[k]))prefs[k]=Math.max(0,Math.min(100,raw[k]));
 if(raw.language==='en')prefs.language='en';
 const assigned=new Set();
@@ -80,7 +80,7 @@ body.innerHTML='<p>Выберите сложность. Она останетс�
 if(name==='settings')renderSettings();
 if(name==='controls')renderControls();
 if(name==='records')renderRecords();
-if(name==='about')body.innerHTML='<p>Forest Hunter — одиночный браузерный survival FPS на Three.js. Выполняйте контракты, собирайте припасы, развивайте персонажа и сражайтесь с Альфа-вепрём.</p><p>Интерфейс 2.0 · ПК, клавиатура и мышь · WebGL</p>'+btn('Контакты разработчика','contacts','mail');
+if(name==='about')body.innerHTML='<p>Forest Hunter — одиночный браузерный survival FPS на Three.js. Выполняйте контракты, покупайте припасы, развивайте персонажа и сражайтесь с Альфа-вепрём.</p><p>Интерфейс 2.0 · ПК, клавиатура и мышь · WebGL</p>'+btn('Контакты разработчика','contacts','mail');
 if(name==='contacts')body.innerHTML='<p>Автор проекта — Дмитрий Колесниченко (zeter1). Связь, обратная связь и исходный код.</p><div class="contact-grid">'+contacts.map(([label,href])=>'<a href="'+href+'" target="_blank" rel="noopener noreferrer">'+label+'</a>').join('')+'</div>';
 if(name==='restart'||name==='home')body.innerHTML='<p>Прогресс текущей охоты будет потерян. Сохранённые рекорды и настройки останутся.</p><div class="dialog-actions">'+btn('Отмена','close','','primary')+btn(name==='home'?'В главное меню':'Начать заново','confirm-reload',name==='home'?'home':'restart','danger')+'</div>';
 if(!dialog.open)dialog.showModal();
@@ -91,6 +91,7 @@ if(settings.parentElement===body)$('settings-storage').append(settings);
 body.innerHTML='<p>Изменения применяются сразу и сохраняются в браузере.</p>';
 body.insertAdjacentHTML('beforeend','<fieldset class="hunt-assistance"><legend>Помощь в охоте</legend>'+
  checkbox('invulnerable','Бессмертие')+
+ checkbox('stopBoars','Остановить кабанов')+
  checkbox('unlimitedArsenal','Всё оружие с бесконечными патронами')+'</fieldset>');
 body.append(settings);
 body.insertAdjacentHTML('beforeend','<label class="setting">Язык игры<select data-language><option value="ru" '+(prefs.language==='ru'?'selected':'')+'>Русский</option><option value="en" '+(prefs.language==='en'?'selected':'')+'>English</option></select></label>'+Object.entries({effectVolume:'Громкость эффектов',interfaceVolume:'Громкость интерфейса',musicVolume:'Фоновая музыка'}).map(([k,label])=>'<label class="setting">'+label+' <output class="setting-value">'+prefs[k]+'%</output><input type="range" min="0" max="100" step="5" value="'+prefs[k]+'" data-volume="'+k+'"></label>').join(''));
@@ -101,7 +102,7 @@ body.querySelector('.fullscreen-btn').addEventListener('click',api.fullscreen);
 api.updateFullscreen();
 }
 function renderControls(){
-body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9 / колесо'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–5 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
+body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9 / колесо'],['Дверь / торговля',keyAction('KeyE')?'F4':'E'],['Навигатор: сменить цель','F2'],['Навигатор: поднять / убрать','F3'],['Навигатор: лагеря','Shift+F2'],['Навигатор: облегчённый HUD','Shift+F3'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–5 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
 }
 function history(){const h=readJson('forestHunterHistoryV2',[]);return Array.isArray(h)?h.filter(x=>x&&Number.isFinite(x.score)).slice(0,10):[];}
 function records(){const r=readJson('forestHunterDifficultyRecordsV2',{});return r&&typeof r==='object'?r:{};}

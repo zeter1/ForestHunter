@@ -9,7 +9,7 @@
 
   function createEnvironmentSystem({
     THREE,scene,CFG,VISUAL_MAX,structureBoxes,
-    registerTree,registerPropMesh,registerShootableProp,
+    registerTree,registerPropMesh,registerShootableProp,prepareShops=()=>{},shopFootprint=()=>false,
     getPlayer,getSunLight,getReducedMotion=()=>false,weatherLights,renderer
   }){
     let skyDome=null,grassMesh=null,dustField=null,weather=null,groundMaterial=null;
@@ -42,7 +42,7 @@
     }
     // Exact nearest hit against the same immutable triangles used by groundHeight.
     // Called on ballistic events only, not for actor support in the frame loop.
-    function groundHitDistance(ray,maxDist){
+    function groundHitDistance(ray,maxDist,withContact=false){
       if(!groundMesh||maxDist<=0)return null;
       groundRaycaster.ray.copy(ray);
       groundRaycaster.near=0;groundRaycaster.far=maxDist;
@@ -50,7 +50,7 @@
       groundRaycaster.intersectObject(groundMesh,false,groundRayHits);
       const hit=groundRayHits.find(h=>h.distance>0);
       groundRayHits.length=0;
-      return hit?hit.distance:null;
+      return withContact?hit??null:hit?hit.distance:null;
     }
     function solidCrown(radius,height){
       // Low-overdraw LOD: irregular, layered profile instead of flat cards.
@@ -523,6 +523,7 @@
           for(let j=0;j<m.count;j++){
             m.getMatrixAt(j,forestDummy.matrix);
             const e=forestDummy.matrix.elements;e[13]=groundHeight(e[12],e[14])-.015;
+            if(shopFootprint(e[12],e[14])){forestDummy.matrix.scale(new THREE.Vector3(0,0,0));}
             m.setMatrixAt(j,forestDummy.matrix);
             b.records.push(forestDummy.matrix.clone());
           }
@@ -597,7 +598,7 @@
           const v=cellHash(ix,iz,11),patch=cellHash(Math.floor(ix/5),Math.floor(iz/5),81);
           if(v<.07+patch*.34)continue;
           const px=(ix+cellHash(ix,iz,17)*.8)*grid,pz=(iz+cellHash(ix,iz,29)*.8)*grid;
-          if(Math.abs(px)>half||Math.abs(pz)>half)continue;
+          if(Math.abs(px)>half||Math.abs(pz)>half||shopFootprint(px,pz))continue;
           const tx=Math.floor(px/grassTileSize),tz=Math.floor(pz/grassTileSize),key=tx+','+tz;
           if(!tiles.has(key))tiles.set(key,{tx,tz,records:[]});
           tiles.get(key).records.push({ix,iz,px,pz,v,order:cellHash(ix,iz,151)});
@@ -624,7 +625,7 @@
     function createFernTiles(){
       const grid=1.16,half=CFG.worldSize/2-2,tileSize=48,tiles=new Map();
       function add(rec){
-        if(Math.abs(rec.px)>half||Math.abs(rec.pz)>half)return;
+        if(Math.abs(rec.px)>half||Math.abs(rec.pz)>half||shopFootprint(rec.px,rec.pz))return;
         const tx=Math.floor(rec.px/tileSize),tz=Math.floor(rec.pz/tileSize),key=tx+','+tz;
         if(!tiles.has(key))tiles.set(key,{tx,tz,records:[]});
         tiles.get(key).records.push(rec);
@@ -733,6 +734,7 @@
       createDecorations();
       createExtraWoodland();
       createMossyBoulders();
+      prepareShops();
       upgradeVegetation();
       upgradeSurfaceMaterials();
       // World geometry and props have fixed local transforms. Instance matrices,
@@ -905,8 +907,8 @@
         if(Math.abs(x)<14&&Math.abs(z)<14)continue;
         const scale=.82+Math.random()*.55,ry=Math.random()*Math.PI*2;
         const normal=ni<normCount&&(pi>=pineCount||Math.random()<.75);
-        if(normal){set(trunkA,ni,x,3.9*scale,z,scale,ry);set(crownA,ni,x,5.8*scale,z,scale,ry);registerTree(x,z);ni++;}
-        else if(pi<pineCount){set(trunkB,pi,x,4.65*scale,z,scale,ry);set(crownB,pi,x,7.0*scale,z,scale,ry);registerTree(x,z);pi++;}
+        if(normal){set(trunkA,ni,x,3.9*scale,z,scale,ry);set(crownA,ni,x,5.8*scale,z,scale,ry);registerTree(x,z,trunkA,ni);ni++;}
+        else if(pi<pineCount){set(trunkB,pi,x,4.65*scale,z,scale,ry);set(crownB,pi,x,7.0*scale,z,scale,ry);registerTree(x,z,trunkB,pi);pi++;}
       }
       trunkA.count=crownA.count=ni;trunkB.count=crownB.count=pi;
       registerForestBatch(trunkA,crownA,2.6,7.9);
@@ -928,7 +930,7 @@
         d.position.set(x,4.15*scale,z);d.updateMatrix();trunks.setMatrixAt(placed,d.matrix);
         d.position.y=6.6*scale;d.updateMatrix();crowns.setMatrixAt(placed,d.matrix);
         crowns.setColorAt(placed,new THREE.Color().setRGB(.72+vr()*.28,.83+vr()*.17,.76+vr()*.24));
-        registerTree(x,z);placed++;
+        registerTree(x,z,trunks,placed);placed++;
       }
       trunks.count=crowns.count=placed;
       registerForestBatch(trunks,crowns,2.35,8.6);
@@ -945,7 +947,7 @@
         if(isBlocked(new THREE.Vector3(x,0,z),scale+.7))continue;
         d.position.set(x,groundHeight(x,z)+scale*.30,z);d.scale.setScalar(scale);d.rotation.set(0,vr()*Math.PI*2,0);d.updateMatrix();mesh.setMatrixAt(n++,d.matrix);
         // Only large rocks become real movement/raycast obstacles.
-        if(scale>1.1)structureBoxes.push({x,z,r:scale*.82,h:scale*1.1});
+        if(scale>1.1)structureBoxes.push({x,z,r:scale*.82,h:scale*1.1,impact:{mesh,transform:d.matrix.clone(),kind:'stone'}});
       }
       mesh.name="forest-boulders";mesh.count=n;mesh.instanceMatrix.needsUpdate=true;mesh.receiveShadow=true;scene.add(mesh);canopyMeshes.push(mesh);
     }
@@ -1038,7 +1040,7 @@
       const cp=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,2.6),new THREE.MeshLambertMaterial({color:0x5c3a1e})); cp.position.y=1.3; g.add(cp);
       for(let i=0;i<4;i++){const a=(i/4)*Math.PI*2+Math.PI/4;const pg=new THREE.Mesh(new THREE.CylinderGeometry(0.018,0.01,0.28),new THREE.MeshLambertMaterial({color:0x444444}));pg.position.set(Math.cos(a)*2.4,0.14,Math.sin(a)*2.4);pg.rotation.z=0.25;g.add(pg);}
       g.position.set(x,0,z); g.rotation.y=Math.random()*Math.PI*2; scene.add(g);
-      structureBoxes.push({x,z,r:3,h:4.2});
+      structureBoxes.push({x,z,r:3,h:4.2,impact:{group:g,slack:3.2}});
     }
     
     function mkGazebo(x,z){
@@ -1055,7 +1057,7 @@
         const b=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.08,0.34),wood); b.position.set(Math.cos(a)*1.55,0.44,Math.sin(a)*1.55); b.rotation.y=a; g.add(b);
       }
       g.position.set(x,0,z); g.rotation.y=Math.random()*Math.PI/3; scene.add(g);
-      structureBoxes.push({x,z,r:3.2,h:4.8});
+      structureBoxes.push({x,z,r:3.2,h:4.8,impact:{group:g,kind:'wood',slack:3.2}});
     }
     
     function mkCampfire(x,z){
@@ -1171,7 +1173,7 @@
       }
     }
 
-    return {createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
+    return {navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
   }
 
   return {createEnvironmentSystem};

@@ -124,4 +124,97 @@ assert.equal(perf.sceneRenderMode({started:true,paused:false,over:false}),'live'
 assert.equal(perf.sceneRenderMode({started:true,paused:true,over:false}),'static');
 assert.equal(perf.sceneRenderMode({started:true,over:true,cinematic:true}),'live');
 assert.equal(perf.sceneRenderMode({started:true,over:true,cinematic:false}),'static');
+// Stock is independent by site, affordability and healing cap enforced.
+const stockA=progression.createShopStock(1),stockB=progression.createShopStock(2),stockC=progression.createShopStock(3);
+const customer={cash:100,hp:50,maxHp:100,weapons:[{type:'pistol',baseMag:12}]};
+assert.equal(progression.stockOffer(customer,stockA,'ammo','pistol',2).available,true);
+assert.equal(progression.stockOffer(customer,stockA,'ammo','pistol',3).available,false);
+assert.equal(progression.stockOffer(customer,stockA,'ammo','pistol',-1).available,false);
+assert.equal(progression.stockOffer(customer,stockA,'weapon','pistol'),null);
+assert.equal(progression.stockOffer(customer,stockA,'health','medkit',2).available,false);
+assert.equal(progression.stockOffer(customer,stockA,'ammo','pistol').amount,24);
+stockA.stock['ammo:pistol']=0;
+assert.equal(progression.stockOffer(customer,stockA,'ammo','pistol').available,false);
+assert.equal(progression.stockOffer(customer,stockB,'ammo','pistol').available,true);
+assert.ok(stockC.stock['health:medkit']>stockA.stock['health:medkit']);
+assert.equal(progression.restockShop(stockA,179),false);assert.equal(stockA.stock['ammo:pistol'],0);
+assert.equal(progression.restockShop(stockA,180),true);assert.equal(stockA.stock['ammo:pistol'],12);
+assert.equal(progression.restockShop(stockA,181),false);
+// Economy contracts: catalogue prices, valid quantities, finite balances,
+ // independent shelf capacities, actual inventory, trophies and reputation.
+const customerE={cash:10000,hp:50,maxHp:100,shopReputation:0,trophies:Object.create(null),weapons:[{type:'pistol',baseMag:12,totalAmmo:120}]};
+const shopsE=[1,2,3].map(progression.createShopStock);
+assert.equal(progression.stockOffer(customerE,shopsE[0],'weapon','smg').price,270);
+assert.equal(progression.stockOffer(customerE,shopsE[1],'weapon','smg').price,300);
+assert.equal(progression.stockOffer(customerE,shopsE[1],'ammo','pistol').price,31);
+assert.equal(progression.stockOffer(customerE,shopsE[2],'health','medkit').price,54);
+assert.equal(progression.stockOffer(customerE,shopsE[2],'ammo','trap').price,49);
+assert.equal(progression.stockOffer(customerE,shopsE[2],'weapon','mine').price,225);
+for(const qty of [0,-1,1.5,NaN,Infinity,'1',Number.MAX_SAFE_INTEGER+1]){
+ assert.equal(progression.stockOffer(customerE,shopsE[0],'ammo','pistol',qty).available,false);
+ assert.equal(progression.shopSaleOffer(customerE,'ammo','pistol',qty).available,false);
+}
+assert.equal(progression.shopSaleOffer(customerE,'weapon','pistol'),null);
+assert.equal(progression.shopSaleOffer(customerE,'weapon','smg').available,false);
+assert.equal(progression.shopSaleOffer(customerE,'ammo','pistol').max,5);
+assert.equal(progression.shopSaleOffer(customerE,'ammo','pistol',6).available,false);
+assert.equal(progression.shopSaleOffer(customerE,'ammo','pistol',1,{equipmentBlocked:true}).available,false);
+customerE.weapons[0].reloading=true;assert.equal(progression.shopSaleOffer(customerE,'ammo','pistol').available,false);customerE.weapons[0].reloading=false;
+customerE.weapons.push({type:'smg',baseMag:30,totalAmmo:180,assistanceOnly:true});
+assert.equal(progression.shopSaleOffer(customerE,'weapon','smg').available,false);
+assert.equal(progression.shopSaleOffer(customerE,'ammo','smg').available,false);
+customerE.weapons.push({type:'trap',baseMag:1,totalAmmo:7});
+for(const kind of ['weapon','ammo'])assert.equal(progression.shopSaleOffer(customerE,kind,'trap',1,{activeDeployables:true}).available,false);
+shopsE[0].stock['ammo:pistol']=10;
+assert.equal(progression.returnShopStock(shopsE[0],'ammo','pistol',5),true);
+assert.equal(shopsE[0].stock['ammo:pistol'],12);assert.equal(shopsE[1].stock['ammo:pistol'],18);
+assert.equal(progression.returnShopStock(shopsE[0],'ammo','pistol',-1),false);
+assert.equal(progression.restockShop(shopsE[0],Infinity),false);
+assert.equal(progression.awardShopTrophy(customerE,{dead:false,hp:0,variantKey:'normal'}),false);
+assert.equal(progression.awardShopTrophy(customerE,{dead:true,hp:1,variantKey:'normal'}),false);
+for(const type of Object.keys(progression.SHOP_TROPHIES)){
+ const boar={dead:true,hp:0,variantKey:type,isBoss:type==='boss'};
+ assert.equal(progression.awardShopTrophy(customerE,boar),true);
+ assert.equal(progression.awardShopTrophy(customerE,boar),false);
+ assert.equal(customerE.trophies[type],1);
+ assert.equal(progression.shopSaleOffer(customerE,'trophy',type).price,progression.SHOP_TROPHIES[type]);
+ assert.equal(progression.shopSaleOffer(customerE,'trophy',type,2).available,false);
+}
+assert.equal(progression.addShopReputation(customerE,-1),false);
+assert.equal(progression.addShopReputation(customerE,5),true);
+assert.equal(progression.shopReputationDiscount(customerE),1);
+assert.equal(progression.addShopReputation(customerE,1000),true);
+assert.equal(customerE.shopReputation,25);assert.equal(progression.shopReputationDiscount(customerE),5);
+assert.equal(progression.stockOffer(customerE,shopsE[0],'weapon','smg').price,256);
+require('../src/weapons/config.js');
+const liquidation=[];
+for(const [type,def] of Object.entries(globalThis.ForestHunter.weapons.WDEFS)){
+ if(type==='pistol')continue;
+ const player={...customerE,weapons:[combat.createWeapon(def)]};
+ const buyer={...player,weapons:[]};
+ const buy=Math.min(...shopsE.map(s=>progression.stockOffer(buyer,s,'weapon',type).price));
+ const gun=progression.shopSaleOffer(player,'weapon',type).price;
+ const ammo=progression.shopSaleOffer(player,'ammo',type).price;
+ const maxPacks=Math.floor((def.ammo+def.mag)/(def.mag*2));
+ const loss=buy-gun-ammo*maxPacks;
+ assert.ok(loss>0,type+' positive arbitrage');liquidation.push({type,buy,gun,ammo,maxPacks,loss});
+}
+customerE.weapons[0].totalAmmo=Number.MAX_SAFE_INTEGER;
+assert.equal(progression.stockOffer(customerE,shopsE[0],'ammo','pistol').available,false);
+customerE.cash=Number.MAX_SAFE_INTEGER;
+assert.equal(progression.shopSaleOffer(customerE,'trophy','boss').available,false);
+// Atomic cart plan must never mutate caller state, including failure paths.
+const cartPlayer={cash:1000,hp:50,maxHp:100,shopReputation:0,weapons:[{type:'pistol',baseMag:12,totalAmmo:24}]};
+const cartShop=progression.createShopStock(1),cartEntries=[{kind:'ammo',type:'pistol',quantity:2,price:35},{kind:'health',type:'medkit',quantity:1,price:60}];
+const cartSnapshot=JSON.stringify([cartPlayer,cartShop]);
+const cartPlan=progression.shopPurchasePlan(cartPlayer,cartShop,cartEntries,1);
+assert.equal(cartPlan.ok,true);assert.equal(cartPlan.total,130);assert.equal(cartPlan.cash,870);assert.equal(cartPlan.hp,80);assert.equal(cartPlan.stock['ammo:pistol'],10);assert.equal(cartPlan.lines[0].amount,48);
+assert.equal(JSON.stringify([cartPlayer,cartShop]),cartSnapshot);
+for(const entries of [[],[cartEntries[0],cartEntries[0]],[{...cartEntries[0],quantity:0}],[{...cartEntries[0],quantity:1.5}],[{...cartEntries[0],quantity:13}],[{...cartEntries[0],price:34}],[{kind:'ammo',type:'smg',quantity:1,price:70}],[{kind:'health',type:'medkit',quantity:3,price:60}],[{kind:'weapon',type:'smg',quantity:1,price:270},{kind:'ammo',type:'smg',quantity:1,price:70}]])assert.equal(progression.shopPurchasePlan(cartPlayer,cartShop,entries,1).ok,false);
+assert.equal(progression.shopPurchasePlan({...cartPlayer,cash:100},cartShop,cartEntries,1).ok,false);
+assert.equal(progression.shopPurchasePlan(cartPlayer,cartShop,cartEntries,2).ok,false);
+assert.equal(progression.shopPurchasePlan({...cartPlayer,weapons:[{type:'pistol',baseMag:12,totalAmmo:Number.MAX_SAFE_INTEGER-1}]},cartShop,cartEntries,1).ok,false);
+assert.equal(JSON.stringify([cartPlayer,cartShop]),cartSnapshot);
+console.log('Shop cart pure contract PASS');
+console.log('Shop economy contract PASS',JSON.stringify(liquidation));
 console.log('Forest Hunter gameplay contract tests passed (including RU/EN HUD, messages and performance policy).');

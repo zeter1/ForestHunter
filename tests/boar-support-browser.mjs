@@ -42,7 +42,7 @@ window.__boarSupportQA={
  probe(index,key){
   cleanup();const [x,z]=sites[index],y=terrainY(x,z);
   enemy=new Boar(new THREE.Vector3(x,0,z),1,key==='boss',key==='boss'?null:key);
-  enemy.hpSprite.visible=false;
+  if(enemy.mesh.children.some(child=>child.isSprite))throw Error("Unexpected boar overhead sprite");
   playerObj.position.set(x,y+1.6,z+(key==='boss'?7:4.5));playerObj.rotation.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(-.18,0,0);
   environment.updateEnvironmentVisuals(0);
   function measure(phase){
@@ -148,7 +148,7 @@ window.__boarSupportQA={
   // Real death/loot path. Verify posed surface contact, awards and new pickup roots.
   enemy=new Boar(new THREE.Vector3(x,0,z),1,false,'normal');boars.push(enemy);const kills=P.kills,score=P.score,loot=pickups.length;
   enemy.takeDmg(enemy.hp,null);for(let i=0;i<10;i++)enemy.update(.1,p);
-  const death={killed:enemy.dead&&enemy.dying,killDelta:P.kills-kills,scoreDelta:P.score-score,lootDelta:pickups.length-loot,surfaceGap:corpseSurfaceGap(enemy),settled:enemy.deathPose?.settled,lootError:Math.max(...pickups.slice(loot).map(q=>Math.abs(q.mesh.position.y-terrainY(q.mesh.position.x,q.mesh.position.z)-.55)))};
+  const death={killed:enemy.dead&&enemy.dying,killDelta:P.kills-kills,scoreDelta:P.score-score,lootDelta:pickups.length-loot,surfaceGap:corpseSurfaceGap(enemy),settled:enemy.deathPose?.settled};
   cleanup();for(let i=pickups.length-1;i>=0;i--)removePickupAt(i);
   return {index,pickup,head,body,placed,death};
  },
@@ -203,7 +203,7 @@ window.__boarSupportQA={
  for(const c of combat){
   assert.ok(c.pickup.consumed&&c.pickup.hp>50&&Math.abs(c.head-18)<1e-8&&Math.abs(c.body-10)<1e-8,JSON.stringify(c));
   for(const d of c.placed)assert.ok(d.ok&&d.triggered&&Math.abs(d.supportError)<=supportTolerance&&(d.type==='trap'?d.damage===0&&d.caught:d.damage>0),JSON.stringify(d));
-  assert.ok(c.death.killed&&c.death.killDelta===1&&c.death.scoreDelta>0&&c.death.lootDelta>0&&c.death.settled&&Math.abs(c.death.surfaceGap-.018)<=supportTolerance&&c.death.lootError<=supportTolerance,JSON.stringify(c.death));
+  assert.ok(c.death.killed&&c.death.killDelta===1&&c.death.scoreDelta>0&&c.death.lootDelta===0&&c.death.settled&&Math.abs(c.death.surfaceGap-.018)<=supportTolerance,JSON.stringify(c.death));
  }
  console.log('Terrain support, dynamic gait, player grounding, hit zones, deployables and death/loot PASS');
 }catch(error){await captureBrowserFailure(browser,'boar-support');throw error;}

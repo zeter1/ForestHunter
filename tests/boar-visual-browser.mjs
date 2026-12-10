@@ -34,7 +34,7 @@ window.__boarQA={
   const boss=key==='boss';
   specimen=new Boar(new THREE.Vector3(0,0,boss?-7:-3.8),1,boss,boss?null:key);
   boars.push(specimen);specimen.update=()=>{};specimen.mesh.rotation.y=.78;
-  specimen.hpSprite.visible=false;
+  if(specimen.mesh.children.some(child=>child.isSprite))throw Error("Unexpected boar overhead sprite");
   const visual=[],legacyMeshes=[];
   specimen.mesh.traverse(o=>{if(o.isMesh){if(o.userData.visualOnly)visual.push(o);else legacyMeshes.push(o);}});
   const before=visual.every(o=>o.visible)&&legacyMeshes.every(o=>!o.visible);
@@ -128,7 +128,7 @@ window.__boarQA={
   keys.forEach((key,i)=>{
    const x=(i%4-1.5)*2.7,z=-8-Math.floor(i/4)*4,boss=key==='boss';
    const b=new Boar(new THREE.Vector3(x,0,z),1,boss,boss?null:key);
-   b.mesh.rotation.y=.65;b.update=()=>{};b.hpSprite.visible=false;boars.push(b);
+   b.mesh.rotation.y=.65;b.update=()=>{};boars.push(b);
   });
   return boars.length;
  },

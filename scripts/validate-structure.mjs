@@ -2,8 +2,10 @@ import {existsSync,readFileSync} from 'node:fs';
 
 const fail=message=>{console.error('VALIDATION ERROR:',message);process.exitCode=1;};
 const required=[
+  'src/assets/boar-hit-effects.js','src/assets/surface-impacts.js','src/assets/surface-impact-atlas.png','src/assets/surface-impact-atlas-local.js',
+  'scripts/update-surface-impact-atlas.mjs',
   'src/core/storage.js','src/core/seeded-rng.js',
-  'src/game/config.js','src/game/progression.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-visual.js','src/assets/view-sleeve.js','src/assets/weapon-visual.js','src/assets/terrain-detail.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js','src/game/environment.js','src/game/runtime.js','tests/weather-visual-browser.mjs','tests/volumetric-visual-browser.mjs','tests/vegetation-visual-browser.mjs','tests/materials-visual-browser.mjs','tests/post-processing-visual-browser.mjs','tests/model-animation-visual-browser.mjs','tests/ultra-graphics-browser.mjs','tests/gpu-performance-browser.mjs','tests/cold-start-browser.mjs','tests/light-variants-browser.mjs',
+  'src/game/config.js','src/game/progression.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-visual.js','src/assets/view-sleeve.js','src/assets/weapon-visual.js','src/assets/muzzle-volume.js','src/assets/shop-visual.js','src/assets/shopkeeper-visual.js','src/assets/navigator-visual.js','src/assets/terrain-detail.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js','src/game/environment.js','src/game/runtime.js','tests/weather-visual-browser.mjs','tests/volumetric-visual-browser.mjs','tests/vegetation-visual-browser.mjs','tests/materials-visual-browser.mjs','tests/post-processing-visual-browser.mjs','tests/model-animation-visual-browser.mjs','tests/ultra-graphics-browser.mjs','tests/gpu-performance-browser.mjs','tests/cold-start-browser.mjs','tests/light-variants-browser.mjs',
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
   'src/audio/audio-system.js',
@@ -14,10 +16,20 @@ const required=[
 ];
 for(const file of required)if(!existsSync(file))fail('missing '+file);
 
+const impactAtlas='src/assets/surface-impact-atlas.png';
+const localImpactAtlas='src/assets/surface-impact-atlas-local.js';
+if(existsSync(impactAtlas)&&existsSync(localImpactAtlas)){
+  const localSource=readFileSync(localImpactAtlas,'utf8');
+  const image=localSource.match(/'data:image\/png;base64,([A-Za-z0-9+/=]+)'/);
+  if(!image||!readFileSync(impactAtlas).equals(Buffer.from(image[1],'base64'))){
+    fail('surface impact atlas differs from its file:// copy; run node scripts/update-surface-impact-atlas.mjs');
+  }
+}
+
 const html=readFileSync('index.html','utf8');
 const ordered=[
   'src/core/storage.js','src/core/seeded-rng.js',
-  'src/game/config.js','src/game/progression.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-visual.js','src/assets/view-sleeve.js','src/assets/weapon-visual.js','src/assets/terrain-detail.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js','src/game/environment.js',
+  'src/game/config.js','src/game/progression.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-visual.js','src/assets/boar-hit-effects.js','src/assets/surface-impacts.js','src/assets/view-sleeve.js','src/assets/weapon-visual.js','src/assets/muzzle-volume.js','src/assets/shop-visual.js','src/assets/shopkeeper-visual.js','src/assets/navigator-visual.js','src/assets/terrain-detail.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js','src/game/environment.js',
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
   'src/audio/audio-system.js',

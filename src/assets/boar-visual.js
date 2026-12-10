@@ -2,6 +2,7 @@
   'use strict';
   const assets=globalThis.ForestHunter.assets;
   const cache=new Map();
+  const hitCapacity=8;
   function geometry(THREE,key,lod){
     const id=key+'/'+lod;
     if(cache.has(id))return cache.get(id);
@@ -22,17 +23,33 @@
     g.userData.forestSharedBoar=true;cache.set(id,g);
     return g;
   }
-  assets.createBoarCoatMaterial=(THREE,detail)=>{
+  function createHitMarks(THREE){
+    return {
+      hits:{value:Array.from({length:hitCapacity},()=>new THREE.Vector4(0,0,0,0))},
+      flow:{value:Array.from({length:hitCapacity},()=>new THREE.Vector4(1,0,0,1))},
+      down:{value:Array.from({length:hitCapacity},()=>new THREE.Vector3())},
+      count:{value:0}
+    };
+  }
+  assets.createBoarCoatMaterial=(THREE,detail,marks=createHitMarks(THREE))=>{
     const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.89,metalness:0});
     // Object-space fibers: stable under animation and no texture/network dependency.
     mat.onBeforeCompile=shader=>{
       shader.uniforms.uBoarDetail=detail;shader.uniforms.uBoarWet=assets.surfaceWetUniform;
+      shader.uniforms.uBoarHits=marks.hits;
+      shader.uniforms.uBoarHitFlow=marks.flow;
+      shader.uniforms.uBoarHitDown=marks.down;
+      shader.uniforms.uBoarHitCount=marks.count;
       shader.vertexShader=shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float furMask; varying vec3 vBoarLocal; varying float vBoarFur;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBoarLocal=position;vBoarFur=furMask;');
       shader.fragmentShader=shader.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vBoarLocal;
 varying float vBoarFur;
 uniform float uBoarDetail,uBoarWet;
+uniform vec4 uBoarHits[${hitCapacity}];
+uniform vec4 uBoarHitFlow[${hitCapacity}];
+uniform vec3 uBoarHitDown[${hitCapacity}];
+uniform int uBoarHitCount;
 float boarHash(vec3 p){
   p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
 }
@@ -42,6 +59,49 @@ float boarNoise(vec3 p){
                  mix(boarHash(i+vec3(0,1,0)),boarHash(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(boarHash(i+vec3(0,0,1)),boarHash(i+vec3(1,0,1)),f.x),
                  mix(boarHash(i+vec3(0,1,1)),boarHash(i+vec3(1,1,1)),f.x),f.y),f.z);
+}
+vec4 boarHitSurface(vec4 hit,vec4 flow,vec3 gravity,float pixelSize){
+  vec3 localDelta=vBoarLocal-hit.xyz;
+  float stainRadius=.056+6.*hit.w;
+  vec3 delta=localDelta/stainRadius;
+  float radius=length(delta);
+  if(radius>1.82)return vec4(0.);
+  float shape=boarNoise(vBoarLocal*51.)-.5;
+  float fibers=boarNoise(vec3(vBoarLocal.x*136.,vBoarLocal.y*83.+vBoarLocal.z*33.,vBoarLocal.z*37.));
+  float noise=shape*.72+(fibers-.5)*.51;
+  float depthMask=1.-smoothstep(.25,.68,abs(dot(delta,flow.xyz)));
+  float stain=(1.-smoothstep(.18,1.,radius+noise))*(.44+.56*fibers)*depthMask;
+  float opening=hit.w*(1.+noise*.20);
+  float distanceToCenter=length(localDelta);
+  // Filter subpixel edges by covered area, without giving the hole a minimum size.
+  float aa=max(pixelSize,.06*hit.w);
+  float ratio=min(1.,hit.w/max(aa,.0001));
+  float coverage=ratio*ratio;
+  float hollow=(1.-smoothstep(opening-aa,opening+aa,distanceToCenter))*coverage;
+  float rim=(1.-smoothstep(.14*hit.w,.44*hit.w+aa,abs(distanceToCenter-opening*1.18)))
+    *(1.-hollow)*coverage;
+
+  // Wet clumps grow downslope. Near a horizontal face they spread around the hit.
+  vec3 slope=gravity-flow.xyz*dot(gravity,flow.xyz);
+  float grade=length(slope);
+  vec3 down=slope/max(grade,.001);
+  float along=dot(delta,down);
+  float side=dot(delta,cross(flow.xyz,down));
+  float wetFront=.26+1.31*flow.w*(2.-flow.w)*grade;
+  float bend=.18*sin(3.6*along+shape)+.17*noise;
+  float width=mix(.38,.12,smoothstep(.24,1.57,along));
+  float stream=(1.-smoothstep(width*.24,width,abs(side-bend)))
+    *smoothstep(-.02,.16,along)*(1.-smoothstep(wetFront-.24,wetFront,along+noise*.26))
+    *depthMask*smoothstep(.08,.38,grade)*(.31+.69*fibers);
+  float wet=stream+(1.-smoothstep(.08,.58,radius+noise*.65))*flow.w*.48*depthMask;
+  return vec4(stain,rim,hollow,wet);
+}
+vec3 boarWoundNormal(vec3 base,float height,float facing){
+  vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
+  vec3 acrossX=cross(dy,base),acrossY=cross(base,dx);
+  float area=dot(dx,acrossX)*facing;
+  vec3 gradient=dFdx(height)*acrossX+dFdy(height)*acrossY;
+  return normalize(max(abs(area),1e-10)*base-sign(area)*gradient);
 }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
 if(uBoarDetail>0.5){
@@ -52,8 +112,27 @@ float fade=1.-smoothstep(.5,2.4,length(fwidth(fiberCoord)));
 diffuseColor.rgb*=mix(1.,(.73+.49*broad)*mix(1.,.70+.60*detail,fade),vBoarFur);
 }
 diffuseColor.rgb*=1.-uBoarWet*(.08+.10*vBoarFur);
+bool boarHasWound=uBoarHitCount>0;
+vec4 wound=vec4(0.);
+if(boarHasWound){
+  float pixelSize=.5*max(length(dFdx(vBoarLocal)),length(dFdy(vBoarLocal)));
+  for(int i=0;i<${hitCapacity};i++){
+    if(i>=uBoarHitCount)break;
+    wound=max(wound,boarHitSurface(uBoarHits[i],uBoarHitFlow[i],uBoarHitDown[i],pixelSize));
+  }
+}
+vec3 wetFur=diffuseColor.rgb*vec3(.55,.22,.24)+vec3(.024,.0016,.0026);
+diffuseColor.rgb=mix(diffuseColor.rgb,wetFur,clamp(.89*wound.x+.39*wound.w,0.,.89));
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.058,.008,.010),.51*wound.y);
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.0025,.0006,.0009),.98*wound.z);
 `)
-        .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(.66,.93,vBoarFur)-uBoarWet*.17;');
+        .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+roughnessFactor=mix(mix(.66,.93,vBoarFur)-uBoarWet*.17,.57,max(wound.w,max(wound.x,wound.y*.8)));
+roughnessFactor=mix(roughnessFactor,.85,wound.z);`)
+        .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+if(boarHasWound){
+  normal=boarWoundNormal(normal,.0008*wound.y-.0022*wound.z,faceDirection);
+}`);
     };
     return mat;
   };
@@ -62,7 +141,36 @@ diffuseColor.rgb*=1.-uBoarWet*(.08+.10*vBoarFur);
     // The old animated raycast geometry stays intact; it is not rendered.
     root.traverse(o=>{if(o.isMesh)o.visible=false;});
     const detail={value:1};
-    const mat=assets.createBoarCoatMaterial(THREE,detail);
+    const marks=createHitMarks(THREE);
+    let nextHit=0;
+    const mat=assets.createBoarCoatMaterial(THREE,detail,marks);
+    function markBulletHit(local,radius,normal,down){
+      let slot=marks.hits.value.findIndex((mark,i)=>i<marks.count.value&&
+        (mark.x-local.x)**2+(mark.y-local.y)**2+(mark.z-local.z)**2<.028**2&&
+        normal.dot(marks.flow.value[i])>.6);
+      if(slot<0){
+        slot=nextHit;
+        nextHit=(nextHit+1)%hitCapacity;
+        marks.count.value=Math.min(hitCapacity,marks.count.value+1);
+      }
+      marks.hits.value[slot].set(local.x,local.y,local.z,radius);
+      marks.flow.value[slot].set(normal.x,normal.y,normal.z,0);
+      marks.down.value[slot].copy(down);
+    }
+    function markedSide(){
+      let vote=0;
+      for(let i=0;i<marks.count.value;i++){
+        const x=marks.flow.value[i].x;
+        if(Math.abs(x)>.42)vote+=x;
+      }
+      return Math.abs(vote)>.25?Math.sign(vote):0;
+    }
+    function updateHitMarks(dt){
+      for(let i=0;i<marks.count.value;i++){
+        const flow=marks.flow.value[i];
+        if(flow.w<1)flow.w=Math.min(1,flow.w+dt/.62);
+      }
+    }
     if('skinning' in mat)mat.skinning=true;
     mat.morphTargets=true;
     // This owner controls LOD selection, not the mutable native attribute bytes.
@@ -164,6 +272,7 @@ diffuseColor.rgb*=1.-uBoarWet*(.08+.10*vBoarFur);
       selectLod(distance,quality,adaptive);
       if(!Number.isFinite(dt)||dt<=0)return;
       pose.time+=dt;
+      updateHitMarks(dt);
       const smooth=1-Math.exp(-dt*12);
       if(attack)pose.attack=.26;
       if(hit&&!pose.hit)pose.recoil=.18;
@@ -227,7 +336,7 @@ diffuseColor.rgb*=1.-uBoarWet*(.08+.10*vBoarFur);
     for(const name of Object.keys(pose))Object.defineProperty(poseView,name,{
       enumerable:true,get:()=>pose[name]
     });
-    return Object.freeze({body:mesh,mesh,material:mat,bones:Object.freeze(bones.slice()),
+    return Object.freeze({body:mesh,mesh,material:mat,bones:Object.freeze(bones.slice()),markBulletHit,markedSide,updateHitMarks,
       pose:Object.freeze(poseView),setLod,update,captureOwnerEpoch,isOwnerEpochCurrent});
   };
   const attach=assets.attachBoarVisual;

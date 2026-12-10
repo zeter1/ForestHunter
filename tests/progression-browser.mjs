@@ -36,7 +36,7 @@ window.__progressQA={
  },
  event:()=>updateContract('headshot'),
  xp:n=>grantXP(n,false),
- snapshot:()=>({serial:contract.serial,id:contract.id,progress:contract.progress,target:contract.target,completed:contract.completed,rewardScore:contract.rewardScore,rewardXp:contract.rewardXp,score:P.score,xp:P.xp,level:P.level,hp:P.hp,maxHp:P.maxHp,reserve:P.weapons[P.curWeapon].totalAmmo,baseMag:P.weapons[P.curWeapon].baseMag,contracts:runContracts,queue:upgradeQueue,owned:ownedUpgrades.length,paused:gamePaused,locked:!!document.pointerLockElement,upgrade:isUpgradeOpen(),armed:upgradeChoiceArmed,token:upgradeCountdownToken,time:runSeconds,shots:P.shotCount})
+ snapshot:()=>({serial:contract.serial,id:contract.id,progress:contract.progress,target:contract.target,completed:contract.completed,rewardScore:contract.rewardScore,rewardXp:contract.rewardXp,score:P.score,cash:P.cash,xp:P.xp,level:P.level,hp:P.hp,maxHp:P.maxHp,reserve:P.weapons[P.curWeapon].totalAmmo,baseMag:P.weapons[P.curWeapon].baseMag,contracts:runContracts,queue:upgradeQueue,owned:ownedUpgrades.length,paused:gamePaused,locked:!!document.pointerLockElement,upgrade:isUpgradeOpen(),armed:upgradeChoiceArmed,token:upgradeCountdownToken,time:runSeconds,shots:P.shotCount})
 };
 }`;
    await route.fulfill({response,body:source.replace(marker,hook)});
@@ -66,8 +66,9 @@ try{
   assert.equal(completed.completed,true);assert.equal(completed.progress,initial.target);
   assert.equal(completed.score-initial.score,initial.rewardScore);
   assert.equal(completed.level,2);assert.equal(completed.xp,initial.rewardXp-100);
-  assert.equal(completed.hp,Math.min(initial.maxHp,initial.hp+25));
-  assert.equal(completed.reserve-initial.reserve,Math.round(initial.baseMag*1.5));
+  assert.equal(completed.hp,initial.hp);
+  assert.equal(completed.reserve,initial.reserve);
+  assert.equal(completed.cash-initial.cash,Math.round(initial.rewardScore/2));
   assert.equal(completed.contracts-initial.contracts,1);
   await page.locator('#pause-screen').waitFor({state:'visible'});
   await page.waitForTimeout(2600);

@@ -41,10 +41,11 @@ const suites = (coreOnly || verticalOnly || process.argv.includes('--actor-camer
   process.argv.includes('--natural') ? ['natural-hunt'] :
   process.argv.includes('--audio') ? ['audio-browser'] :
   process.argv.includes('--pointer-lock') ? ['pointer-lock-browser'] :
+  process.argv.includes('--shop') ? ['shop-browser'] :
   process.argv.includes('--lifecycle') ? ['lifecycle-browser'] :
   process.argv.includes('--localization') ? ['localization-browser'] :
   process.argv.includes('--performance') ? ['performance-browser'] :
-  ['combat-browser', 'menu-browser', 'progression-browser', 'lifecycle-browser', 'localization-browser', 'performance-browser'];
+  ['combat-browser', 'menu-browser', 'progression-browser', 'shop-browser', 'lifecycle-browser', 'localization-browser', 'performance-browser'];
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 // Bind only to loopback and let the OS choose a free port; a threaded
