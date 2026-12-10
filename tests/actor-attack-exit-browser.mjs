@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
+const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
+const seed=Number(process.env.FOREST_WORLD_SEED||123456789)>>>0;
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const page=await browser.newPage({viewport:{width:1000,height:650},deviceScaleFactor:1});
+const errors=[];observePage(page,errors);await installSafePointerLock(page.context(),true);
+await page.addInitScript(s=>{Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};},seed);
+const hashes={};
+const sha=b=>createHash('sha256').update(b).digest('hex');
+try{
+ await page.route('**/src/ai/boar-brain.js',async route=>{
+  const response=await route.fetch(),raw=process.env.FOREST_ATTACK_BASELINE_BRAIN?readFileSync(process.env.FOREST_ATTACK_BASELINE_BRAIN):await response.body();
+  hashes.brain=sha(raw);await route.fulfill({response,body:raw});
+ });
+ await page.route('**/src/game/runtime.js',async route=>{
+  const response=await route.fetch(),raw=await response.body();hashes.runtime=sha(raw);
+  const source=raw.toString('utf8').replace(/\r\n/g,'\n'),marker='init();\n}';assert.ok(source.includes(marker));
+  const hook="init();\nfunction clearActors(){for(const b of boars){b.removed=true;scene.remove(b.mesh);disposeObject3D(b.mesh,true);}boars=[];_boarMeshes=[];}\nfunction freeSite(){for(let x=-80;x<80;x+=4)for(let z=-80;z<80;z+=4){const p=new THREE.Vector3(x,0,z);if(!isBlocked(p,14)&&_treeColliders.every(c=>Math.hypot(c.x-x,c.z-z)>15))return p;}throw Error('no free site');}\nfunction setPlayer(p,relativeY=CFG.playerHeight){\n playerObj.position.copy(p);playerObj.position.y=environment.groundHeight(p.x,p.z)+relativeY;\n playerObj.rotation.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(0,Math.PI/2,0);\n P.onGround=relativeY===CFG.playerHeight;P.vel.y=0;P.hp=P.maxHp=10000;P.armor=0;P.damageGrace=0;P.spdBonus=0;P.aiming=false;P.adrenaline=false;P.regen=0;keys={};scene.updateMatrixWorld(true);\n}\nfunction setup(){gamePaused=true;clearActors();setQuality('medium',true);spawnTimer=0;const gl=renderer.getContext(),e=gl.getExtension('WEBGL_debug_renderer_info');return {renderer:gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER),webgl:gl.getParameter(gl.VERSION),extensions:gl.getSupportedExtensions(),site:freeSite().toArray()};}\nfunction create(v,difficulty,lm,dt,mode){\n clearActors();SETTINGS.diff=DIFFICULTIES[difficulty];const site=freeSite(),b=new Boar(site.clone(),lm,v==='boss',v);boars.push(b);\n b.mesh.rotation.y=Math.PI/2;b.syncGroundSupport();b.state=BS.ATTACK;b.attackCooldown=mode==='not-ready'?dt+.2:dt*.5;\n const range=b.attackRange,limit=range+1,relativeY=mode==='jump'?limit+.2:CFG.playerHeight;\n const targetDistance=mode==='inside'?range-.05:mode==='hysteresis'?limit-.05:mode==='raf'?limit-.15:limit+.05;\n const x=mode==='jump'?1:Math.sqrt(targetDistance*targetDistance-relativeY*relativeY);\n setPlayer(site.clone().add(new THREE.Vector3(x,0,0)),relativeY);\n return {b,range,limit};\n}\nfunction observe(b,before,hp,dt,expectedHit,expectedExit,mode){\n const damage=hp-P.hp,push=Math.hypot(playerObj.position.x-before.x,playerObj.position.z-before.z),up=P.vel.y;\n const expectedDamage=expectedHit?b.damage:0,expectedPush=expectedHit?(b.isBoss?7:5):0,expectedUp=expectedHit?(b.isBoss?15:10.5):0;\n const expectedCooldown=expectedHit?.85:mode==='not-ready'?.2:-dt*.5;\n return {damage,push,up,state:b.state,cooldown:b.attackCooldown,expectedDamage,expectedPush,expectedUp,expectedCooldown,expectedExit,ok:damage===expectedDamage&&Math.abs(push-expectedPush)<1e-7&&up===expectedUp&&b.state===(expectedExit?BS.CHASE:BS.ATTACK)&&Math.abs(b.attackCooldown-expectedCooldown)<1e-8};\n}\nfunction run(){\n const results=[];\n for(const v of ['boss','normal','runner','armored','rabid'])for(const difficulty of ['easy','normal','hard'])for(const lm of [1,4])for(const dt of [.016,.05,.1])for(const mode of ['outside','jump','inside','hysteresis','not-ready']){\n  const {b,range,limit}=create(v,difficulty,lm,dt,mode),before=playerObj.position.clone(),hp=P.hp;\n  const distance=Math.sqrt(supportDistanceSq(b.mesh.position,before,relativeHeight(b.mesh.position),relativeHeight(before)));\n  const expectedExit=distance>limit,expectedHit=!expectedExit&&mode!=='not-ready';\n  if(expectedExit!==(mode==='outside'||mode==='jump'||mode==='not-ready'))throw Error('bad fixture distance');\n  b.update(dt,playerObj.position);\n  results.push({v,difficulty,lm,dt,mode,range,limit,distance,...observe(b,before,hp,dt,expectedHit,expectedExit,mode)});\n }\n clearActors();return results;\n}\nasync function raf(){\n const results=[];\n for(const v of ['boss','normal']){\n  const dt=.1,{b,range,limit}=create(v,'normal',1,dt,'raf');\n  const before=playerObj.position.clone(),hp=P.hp,frame=_frameN,time=runSeconds,delta=clock.getDelta;\n  // Camera faces -X; backpedal/running moves the player away from the boar.\n  spawnTimer=0;keys={ArrowDown:true,ShiftLeft:true};gamePaused=false;clock.getDelta=()=>dt;\n  const result=await new Promise(resolve=>requestAnimationFrame(()=>{\n   gamePaused=true;clock.getDelta=delta;keys={};\n   const actual=playerObj.position.x-before.x,expected=CFG.runSpeed*dt,damage=hp-P.hp;\n   resolve({v,kind:'actual-raf-dodge',range,limit,frames:_frameN-frame,dt:runSeconds-time,damage,actual,expected,up:P.vel.y,state:b.state,cooldown:b.attackCooldown,ok:_frameN-frame===1&&Math.abs(runSeconds-time-dt)<1e-8&&damage===0&&Math.abs(actual-expected)<1e-7&&P.vel.y===0&&b.state===BS.CHASE&&Math.abs(b.attackCooldown+dt*.5)<1e-8});\n  }));\n  results.push(result);\n }\n return results;\n}\nwindow.__attackExitQA={setup,run,raf};\n}";
+  await route.fulfill({response,body:source.replace(marker,hook)});
+ });
+ await page.goto(process.env.FOREST_URL);await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
+ await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'\u0412\u044b\u0439\u0442\u0438 \u043d\u0430 \u043e\u0445\u043e\u0442\u0443'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
+ const setup=await page.evaluate(()=>window.__attackExitQA.setup());
+ const direct=await page.evaluate(()=>window.__attackExitQA.run());
+ const raf=await page.evaluate(()=>window.__attackExitQA.raf());
+ await page.screenshot({path:join(out,'attack-exit-raf.png')});
+ const failures=[...direct,...raf].filter(c=>!c.ok),testHash=sha(readFileSync(new URL(import.meta.url)));
+ writeFileSync(join(out,'actor-attack-exit.json'),JSON.stringify({seed,hashes,testHash,browser:browser.version(),setup,direct,raf,failures,errors},null,2));
+ console.log(JSON.stringify({seed,hashes,testHash,setup,checks:direct.length+raf.length,failures:failures.length,examples:failures.slice(0,4),raf,errors}));
+ assert.deepEqual(errors,[]);assert.equal(failures.length,0,'ATTACK exit must not emit a stale strike beyond its existing exit threshold');
+}catch(e){await captureBrowserFailure(browser,'actor-attack-exit');throw e;}finally{await browser.close();}

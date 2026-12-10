@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
-import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,nativePointerLock} from './browser-diagnostics.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 const require=createRequire(import.meta.url);
@@ -9,10 +9,12 @@ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||und
 const url=process.env.FOREST_URL||'http://127.0.0.1:8765/';
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const mode=process.argv[2]||'all';
+console.log('Pointer Lock:',nativePointerLock?'native CI':'simulated; no desktop cursor capture');
 console.log('Chromium:',browser.version());
 async function scenario(name,run){
  const context=await browser.newContext({viewport:{width:1000,height:650}}),page=await context.newPage();
  const errors=[];
+ await installSafePointerLock(context);
  observePage(page,errors);
  try{
   // Controlled inputs, real production reward, XP, upgrade and pointer-lock handlers.

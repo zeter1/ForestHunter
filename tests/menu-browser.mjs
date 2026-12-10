@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
-import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,nativePointerLock} from './browser-diagnostics.mjs';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 const require=createRequire(import.meta.url);
@@ -14,7 +14,7 @@ console.log('Chromium:',browser.version());
 const shot=(page,name)=>page.screenshot({path:join(out,name+'.png')});
 try{
  for(const [w,h] of [[360,740],[390,844],[768,1024],[1280,720],[1920,1080],[3840,2160]]){
-  const ctx=await browser.newContext({viewport:{width:w,height:h}}),page=await ctx.newPage();observe(page);await boot(page);await page.waitForTimeout(300);await shot(page,'main-'+w);
+  const ctx=await browser.newContext({viewport:{width:w,height:h}}),page=await ctx.newPage();await installSafePointerLock(ctx);observe(page);await boot(page);await page.waitForTimeout(300);await shot(page,'main-'+w);
   assert.equal(await page.locator('#start-screen').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   await page.locator('#start-screen [data-action="settings"]').click();await page.getByLabel('Качество графики').selectOption('low');await page.getByLabel('Показывать FPS').check();await page.getByLabel('Уменьшить анимации').check();
   assert.equal(await page.locator('#menu-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth),true);await shot(page,'settings-'+w);
@@ -30,7 +30,7 @@ try{
   if(w===1280){
    await page.locator('#hunt-btn').click();await page.getByRole('radio',{name:/Тяжёлая/}).check();await shot(page,'difficulty');await page.getByRole('button',{name:'Выйти на охоту'}).click();
    await page.waitForFunction(()=>document.pointerLockElement||getComputedStyle(document.getElementById('pause-screen')).display==='flex',{},{timeout:10000});
-   if(await page.evaluate(()=>!!document.pointerLockElement)){await page.keyboard.down('KeyZ');await page.waitForTimeout(300);await page.keyboard.up('KeyZ');await page.evaluate(()=>document.exitPointerLock());await page.locator('#pause-screen').waitFor({state:'visible'});console.log('Real browser pointer lock granted; movement input sent');}else console.log('Browser denied pointer lock; fallback shown');
+   if(await page.evaluate(()=>!!document.pointerLockElement)){await page.keyboard.down('KeyZ');await page.waitForTimeout(300);await page.keyboard.up('KeyZ');await page.evaluate(()=>document.exitPointerLock());await page.locator('#pause-screen').waitFor({state:'visible'});console.log(nativePointerLock?'Real browser pointer lock granted; movement input sent':'Simulated pointer lock granted; movement input sent (no desktop capture)');}else console.log('Browser denied pointer lock; fallback shown');
    await shot(page,'pause');await page.locator('#pause-screen [data-action="settings"]').click();assert.equal(await page.getByLabel('Сложность').isDisabled(),true);await page.keyboard.press('Escape');await page.locator('#restart-btn').click();await shot(page,'confirm-restart');await page.getByRole('button',{name:'Отмена',exact:false}).click();assert.equal(await page.locator('#pause-screen').isVisible(),true);console.log('Start/pause/difficulty lock/restart cancellation PASS');
   }
   await ctx.close();console.log(w+'x'+h+': menu/settings/language/contacts/rebind/persistence PASS');
@@ -42,7 +42,7 @@ try{
  }
  // Controlled fixture, injected only into the served response. No production test hooks.
  {
-  const ctx=await browser.newContext({viewport:{width:1280,height:720}}),page=await ctx.newPage();observe(page);
+  const ctx=await browser.newContext({viewport:{width:1280,height:720}}),page=await ctx.newPage();await installSafePointerLock(ctx);observe(page);
   await page.route('**/src/game/runtime.js',async route=>{
    const response=await route.fetch(),source=(await response.text()).replace(/\r\n/g,'\n'),marker='init();\n}';
    assert.ok(source.includes(marker));

@@ -67,6 +67,7 @@
     "qualityChanged":["🖥 Графика: {quality}","🖥 Graphics: {quality}"],
     "quality.low":["низкая","low"],
     "quality.medium":["средняя","medium"],
+    "quality.ultra":["ULTRA","ULTRA"],
     "quality.high":["высокая","high"],
     "contract.title.kills":["Зачистка","Sweep"],
     "contract.desc.kills":["Уничтожьте кабанов","Eliminate boars"],

@@ -1,11 +1,13 @@
 import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
-import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,nativePointerLock} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const errors=[];const page=await browser.newPage({viewport:{width:800,height:450}});
+await installSafePointerLock(page.context());
 observePage(page,errors);
+console.log('Pointer Lock:',nativePointerLock?'native CI':'simulated; no desktop cursor capture');
 console.log('Chromium:',browser.version());
 const snapshot=()=>page.evaluate(()=>window.__combatQA.snapshot());
 const aim=(y=.91)=>page.evaluate(y=>window.__combatQA.aim(y),y);
@@ -18,6 +20,12 @@ try{
   assert.ok(source.includes(marker));
   const hook=String.raw`
 init();
+const rocketBlasts=[];
+const originalExplosion=FX.explosion;
+FX.explosion=function(pos){
+ rocketBlasts.push({position:pos.toArray(),damage:boars[0]?.hp,propHp:_propMeshes[0]?.userData.prop.hp});
+ originalExplosion.call(this,pos);
+};
 window.__combatQA={
  setup:()=>{
   for(const b of boars){b.removed=true;scene.remove(b.mesh);}
@@ -31,9 +39,9 @@ window.__combatQA={
  },
  aim:(y=.91)=>{
   playerObj.rotation.set(0,0,0);camera.rotation.set(Math.atan2(y-CFG.playerHeight,10),0,0);camera.position.set(0,0,0);
-  P.aiming=true;P.weapons[P.curWeapon].lastShot=-10000;
+  setAimState(false);P.weapons[P.curWeapon].lastShot=-10000;
  },
- snapshot:()=>({fov:camera.fov,aiming:P.aiming,weapon:P.weapons[P.curWeapon].type,hp:boars[0]?.hp,ammo:P.weapons[P.curWeapon].curAmmo,reserve:P.weapons[P.curWeapon].totalAmmo,reloading:P.weapons[P.curWeapon].reloading,reloadLeft:P.weapons[P.curWeapon].reloadLeft,paused:gamePaused,locked:!!document.pointerLockElement,over:gameOver,level:P.level,shots:P.shotCount,kills:P.kills,score:P.score,xp:P.xp,headshots:P.headshots,marker:document.getElementById('crosshair').classList.contains('hit'),propHp:_propMeshes[0]?.userData.prop?.hp}),
+ snapshot:()=>({fov:camera.fov,aiming:P.aiming,weapon:P.weapons[P.curWeapon].type,hp:boars[0]?.hp,ammo:P.weapons[P.curWeapon].curAmmo,reserve:P.weapons[P.curWeapon].totalAmmo,reloading:P.weapons[P.curWeapon].reloading,reloadLeft:P.weapons[P.curWeapon].reloadLeft,paused:gamePaused,locked:!!document.pointerLockElement,over:gameOver,level:P.level,shots:P.shotCount,kills:P.kills,score:P.score,xp:P.xp,headshots:P.headshots,propHp:_propMeshes[0]?.userData.prop?.hp}),
  direct:()=>{shootOnce=true;shoot();},
  obstacle:(active)=>{_treeColliders.length=0;if(active)_treeColliders.push({x:0,z:-5,r:.9,h:4});},
  prop:(active)=>{
@@ -42,6 +50,28 @@ window.__combatQA={
  },
  turn:()=>{boars[0].mesh.rotation.y=Math.PI;boars[0].mesh.updateMatrixWorld(true);},
  weapon:type=>{let w=P.weapons.find(x=>x.type===type);if(!w){w=mkWeapon(type);w.model=wmodel(type);w.model.visible=false;camera.add(w.model);P.weapons.push(w);}switchWeapon(P.weapons.indexOf(w));w.spread=0;},
+ rocketState:()=>({
+  frame:_frameN, remaining:rockets[0]?.remaining??null, damage:boars[0]?.hp,
+  propHp:_propMeshes[0]?.userData.prop.hp, blasts:rocketBlasts.slice(), blast:FX.explosionLightPool.some(light=>light.active),
+ }),
+ launchRocketCase:()=>{
+  rocketBlasts.length=0;
+  for(const mesh of _propMeshes){scene.remove(mesh);disposeObject3D(mesh,true);}
+  window.__combatQA.weapon('bazooka');window.__combatQA.setup();
+  const target=boars[0];
+  target.hp=target.maxHp=1800;target.mesh.position.set(2,7,-28);target.mesh.updateMatrixWorld(true);
+  playerObj.position.set(0,8,0);
+  camera.rotation.set(0,0,0);
+  P.weapons[P.curWeapon].lastShot=-10000;P.weapons[P.curWeapon].curAmmo=1;
+  const mesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshBasicMaterial());
+  mesh.position.set(0,8,-28);mesh.updateMatrixWorld(true);scene.add(mesh);
+  mesh.userData.prop={mesh,hp:1000,maxHp:1000,exploded:false,position:mesh.position.clone()};
+  _propMeshes.push(mesh);
+  window.__combatQA.direct();
+ },
+ moveRocketTarget:()=>{
+  const mesh=_propMeshes[0];mesh.position.x=12;mesh.userData.prop.position.copy(mesh.position);mesh.updateMatrixWorld(true);
+ },
  setAmmo:(n)=>{P.weapons[P.curWeapon].curAmmo=n;},
  miss:()=>{camera.rotation.set(0,Math.PI/2,0);P.weapons[P.curWeapon].lastShot=-10000;},
 };
@@ -59,7 +89,7 @@ window.__combatQA={
  console.log('Initial',JSON.stringify(initial),'After',JSON.stringify(after));
  assert.equal(directError,null,'actual runtime hit should not throw');
  assert.ok(Math.abs((initial.hp-after.hp)-42*1.8)<1e-8,'headshot damage');
- assert.equal(after.ammo,initial.ammo-1);assert.equal(after.headshots,1);assert.equal(after.marker,true);
+ assert.equal(after.ammo,initial.ammo-1);assert.equal(after.headshots,1);assert.equal(await page.locator('#crosshair').count(),0);
  // Press and release in the same JS task; no animation frame between events.
  await aim();
  await page.evaluate(()=>{document.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true}));document.dispatchEvent(new MouseEvent('mouseup',{button:0,bubbles:true}));});
@@ -94,24 +124,59 @@ window.__combatQA={
  await page.evaluate(()=>window.__combatQA.weapon('sniper'));
  await page.keyboard.press('Digit2');
  await page.mouse.down({button:'right'});
- assert.equal((await snapshot()).fov,40);
+ assert.equal((await snapshot()).fov,65);assert.equal((await snapshot()).aiming,true);
  await page.keyboard.press('Digit3');
  const sniperAim=await snapshot();console.log('Aim after switching',JSON.stringify(sniperAim));
  assert.equal(sniperAim.weapon,'sniper');assert.equal(sniperAim.aiming,true);assert.equal(sniperAim.fov,14);assert.equal(sniperAim.shots,loaded.shots);
+ assert.equal(await page.locator('#crosshair').count(),0);
+ await page.evaluate(()=>window.__combatQA.miss());
+ await page.mouse.down();await page.mouse.up();
+ const scopedShot=await snapshot();
+ assert.equal(scopedShot.shots,sniperAim.shots+1);assert.equal(scopedShot.ammo,sniperAim.ammo-1);
  await page.mouse.wheel(0,100);
  await page.waitForFunction(()=>window.__combatQA.snapshot().weapon==='pistol');
- assert.equal((await snapshot()).fov,45);
+ assert.equal((await snapshot()).fov,65);assert.equal((await snapshot()).aiming,true);
  await page.mouse.up({button:'right'});
  assert.equal((await snapshot()).fov,75);assert.equal((await snapshot()).aiming,false);
- assert.equal(await page.locator('#crosshair').evaluate(el=>el.classList.contains('aim')),false);
- await page.mouse.down({button:'right'});assert.equal((await snapshot()).fov,45);
- console.log('Aim follows weapon selection and release PASS');
+ await page.mouse.down({button:'right'});assert.equal((await snapshot()).fov,65);
+ await page.keyboard.press('Digit3');assert.equal((await snapshot()).fov,14);
+ console.log('Iron sights, SVD scope, scoped shot, switching and release PASS');
  await page.evaluate(()=>document.exitPointerLock());await page.locator('#pause-screen').waitFor({state:'visible'});
  assert.equal((await snapshot()).fov,75);assert.equal((await snapshot()).aiming,false);
  await page.mouse.up({button:'right'});
  await page.evaluate(()=>document.dispatchEvent(new MouseEvent('mousedown',{button:0,bubbles:true})));
- assert.equal((await snapshot()).shots,loaded.shots);
+ assert.equal((await snapshot()).shots,scopedShot.shots);
  assert.deepEqual(errors,[]);
  console.log('Automatic fire, reload and no shots while paused PASS',JSON.stringify(loaded));
+ // A rocket must update against current geometry, and its effects must stop during pause.
+ await page.locator('#resume-btn').click();
+ await page.waitForFunction(()=>!window.__combatQA.snapshot().paused);
+ const launch=await page.evaluate(()=>{
+  window.__combatQA.launchRocketCase();
+  document.exitPointerLock();
+  return window.__combatQA.rocketState();
+ });
+ assert.ok(launch.remaining>0,'rocket starts in flight');
+ assert.equal(launch.propHp,1000);assert.equal(launch.damage,1800);assert.equal(launch.blast,false);
+ await page.locator('#pause-screen').waitFor({state:'visible'});
+ const paused=await page.evaluate(()=>window.__combatQA.rocketState());
+ await page.waitForFunction(frame=>window.__combatQA.rocketState().frame>frame+2,paused.frame);
+ const stationary=await page.evaluate(()=>window.__combatQA.rocketState());
+ assert.equal(stationary.remaining,paused.remaining);assert.equal(stationary.propHp,1000);assert.equal(stationary.damage,1800);
+ await page.locator('#resume-btn').click();
+ await page.waitForFunction(()=>window.__combatQA.rocketState().remaining===null);
+ const impact=await page.evaluate(()=>window.__combatQA.rocketState());
+ console.log('Rocket impact',JSON.stringify(impact));
+ assert.equal(impact.blasts.length,1);
+ assert.equal(impact.blasts[0].propHp,740);assert.ok(impact.blasts[0].damage<1800,'splash damage on the impact frame');
+ await page.waitForFunction(()=>!window.__combatQA.rocketState().blast);
+ await page.evaluate(()=>{
+  window.__combatQA.launchRocketCase();
+  window.__combatQA.moveRocketTarget();
+ });
+ await page.waitForFunction(()=>window.__combatQA.rocketState().remaining===null);
+ const missRocket=await page.evaluate(()=>window.__combatQA.rocketState());
+ assert.equal(missRocket.propHp,1000);assert.equal(missRocket.damage,1800);assert.equal(missRocket.blasts.length,0);
+ console.log('Rocket flight, paused travel, simultaneous hit/blast damage and moving target PASS');
  console.log('Combat browser regression PASS');
 }catch(error){await captureBrowserFailure(browser,'combat');throw error;}finally{await browser.close();}

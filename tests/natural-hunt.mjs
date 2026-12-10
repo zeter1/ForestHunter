@@ -2,19 +2,23 @@ import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const difficulty=process.env.FOREST_NATURAL_DIFFICULTY||'normal';
+const duration=Number(process.env.FOREST_NATURAL_SECONDS||180);
+assert.ok(['easy','normal','hard'].includes(difficulty),'unknown natural difficulty');
+assert.ok(Number.isInteger(duration)&&duration>=30&&duration<=900,'FOREST_NATURAL_SECONDS must be an integer 30..900');
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const url=process.env.FOREST_URL||'http://127.0.0.1:8765/';
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const context=await browser.newContext({viewport:{width:1000,height:650}});
 const page=await context.newPage(),errors=[];
+await installSafePointerLock(context,true);
 observePage(page,errors);
-const difficulty=process.env.FOREST_NATURAL_DIFFICULTY||'normal';
-assert.ok(['easy','normal','hard'].includes(difficulty),'unknown natural difficulty');
-const result={browser:browser.version(),difficulty,mode:'unmodified-runtime, keyboard/mouse and visible HUD only',observations:[],coverage:{}};
-const snap=()=>page.evaluate(()=>{const t=s=>document.querySelector(s)?.textContent.trim();return {hp:t('#hp-text'),ammo:Number(t('#cur-ammo')),reserve:Number(t('#tot-ammo')),weapon:t('#wname'),kills:Number(t('#kcount span')),score:Number(t('#score span')),level:Number(t('#lvl span')),slots:document.querySelectorAll('.slot:not(.locked)').length,contract:t('#contract'),locked:!!document.pointerLockElement,boss:getComputedStyle(document.querySelector('#boss-wrap')).display!=='none',bossHp:document.querySelector('#boss-hp-fill').style.width};});
+const result={browser:browser.version(),difficulty,duration,mode:'unmodified game runtime; simulated browser Pointer Lock and relative mouse input; visible HUD',observations:[],coverage:{}};
+console.log('Natural diagnostic:',JSON.stringify({difficulty,duration,pointerLock:'simulated; no desktop cursor capture'}));
+const snap=()=>page.evaluate(()=>{const t=s=>document.querySelector(s)?.textContent.trim();return {hp:t('#hp-text'),ammo:Number(t('#cur-ammo')),reserve:Number(t('#tot-ammo')),weapon:t('#wname'),kills:Number(t('#kcount span')),score:Number(t('#score span')),level:Number(t('#lvl span')),slots:document.querySelectorAll('.slot:not(.locked)').length,contract:t('#contract'),locked:!!document.pointerLockElement,boss:getComputedStyle(document.querySelector('#boss-wrap')).display!=='none',bossHp:document.querySelector('#boss-hp-fill').style.width,message:t('#msg'),messageVisible:Number(document.querySelector('#msg').style.opacity)>0,contractTitle:t('#contract strong'),slotNames:[...document.querySelectorAll('.slot:not(.locked)')].map(e=>e.children[1]?.textContent),activeSlot:[...document.querySelectorAll('.slot')].findIndex(e=>e.classList.contains('active'))};});
 const note=async name=>{const state=await snap();result.observations.push({name,state});console.log(name,JSON.stringify(state));return state;};
 const shot=async name=>page.screenshot({path:join(out,name+'.png')});
 const wait=ms=>page.waitForTimeout(ms);
@@ -29,20 +33,27 @@ async function visibleTarget(){
   const canvas=new OffscreenCanvas(w,h),ctx=canvas.getContext('2d',{willReadFrequently:true});
   ctx.drawImage(bitmap,0,0);bitmap.close();
   const rgba=ctx.getImageData(0,0,w,h).data;
-  const green=(x,y)=>{const i=(y*w+x)*4,r=rgba[i],g=rgba[i+1],b=rgba[i+2];return g>145&&g>r*1.65&&g>b*2&&r<145;};
+  const green=(x,y)=>{const i=(y*w+x)*4,r=rgba[i],g=rgba[i+1],b=rgba[i+2];return (g>145&&g>r*1.65&&g>b*2&&r<145)||(r>185&&g>90&&g<r*.8&&b<70)||(r>190&&g<75&&b<75);};
+  const dark=(x,y)=>{const i=(y*w+x)*4,r=rgba[i],g=rgba[i+1],b=rgba[i+2];return r<90&&r>g+8&&g<45&&b<45;};
   let best=null;
   for(let y=145;y<h-120;y++){
    for(let x=10;x<w-10;x++){
     if(!green(x,y))continue;
     const start=x;while(x<w-10&&green(x,y))x++;
-    const len=x-start;if(len<6||len>150)continue;
+    const len=x-start;if(len<3||len>150)continue;
     const cx=Math.round(start+len/2);
     let top=y,bottom=y;
     while(top>145&&green(cx,top-1)&&y-top<32)top--;
     while(bottom<h-121&&green(cx,bottom+1)&&bottom-y<32)bottom++;
-    const thick=bottom-top+1;if(thick>Math.max(3,len*.22))continue;
-    const score=len-Math.abs(cx-w/2)*.025;
-    if(!best||score>best.score)best={x:cx,y:Math.min(h-100,(top+bottom)/2+len*.55),score,width:len};
+    const thick=bottom-top+1;if(thick>Math.max(3,len*.22)&&len>15)continue;
+    // The colored fill shrinks with HP. Recover the visible dark-red tail
+    // before calculating the world sprite center and head offset.
+    let right=x;const limit=Math.min(w-10,start+Math.max(len+2,thick*12));
+    while(right<limit&&dark(right,y))right++;
+    const width=right-start;if(width<6||width>150||thick>Math.max(3,width*.22))continue;
+    const center=(start+right)/2;
+    const score=width-Math.abs(center-w/2)*.025;
+    if(!best||score>best.score)best={x:center,y:Math.min(h-100,(top+bottom)/2+width*.66),score,width,fill:len};
    }
   }
   return best;
@@ -81,14 +92,36 @@ try{
  await page.keyboard.down('ShiftLeft');await page.keyboard.down('KeyW');await wait(600);await page.keyboard.up('KeyW');await page.keyboard.up('ShiftLeft');
  await shot('04-run-input');
  // Let real AI approach, fire through the crosshair, choose any actual offered perk.
- const deadline=Date.now()+120000;let last=await snap(),mouseX=500,mouseY=325,turnAt=0,stuckDeploy=0;
- const turn=async(dx,dy)=>{mouseX+=Math.round(dx);mouseY+=Math.round(dy);await page.mouse.move(mouseX,mouseY);};
- await page.mouse.move(mouseX,mouseY);
+ const deadline=Date.now()+duration*1000;let last=await snap(),turnAt=0,stuckDeploy=0,nextTacticalAt=0,pitchEstimate=0;
+ const turn=async(dx,dy)=>{
+  const x=Math.round(dx),y=Math.round(dy);
+  await page.evaluate(({x,y})=>document.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,movementX:x,movementY:y})),{x,y});
+  pitchEstimate=Math.max(-1.4,Math.min(1.4,pitchEstimate-y*.002));
+ };
+ const retreat=async(ms,sprint=false)=>{
+  if(sprint)await page.keyboard.down('ShiftLeft');await page.keyboard.down('KeyS');
+  try{await wait(ms);}finally{await page.keyboard.up('KeyS');if(sprint)await page.keyboard.up('ShiftLeft');}
+ };
+ const aim=async(target,horizontalOnly=false)=>{
+  const f=325/Math.tan(75*Math.PI/360);
+  await turn(Math.atan((target.x-500)/f)/.002,horizontalOnly?pitchEstimate/.002:Math.atan((target.y-325)/f)/.002);
+ };
+ const tacticalIndex=state=>state.slotNames.findIndex(name=>name==='Мина'||name==='Капкан');
+ result.strategy='visible health-bar center including dark HP tail, targeted trap/mine deployment, retreat and follow-up shots; no runtime hooks';
+ result.combatActions=[];
+ const switchAvailable=async state=>{
+   const n=state.slotNames.length;if(n<2)return false;
+   const best=state.slotNames.findIndex((name,i)=>i!==state.activeSlot&&/^(АКМ|СВД|Дробовик|ПП|Арбалет|Базука)$/.test(name));
+   await page.keyboard.press('Digit'+((best>=0?best:(state.activeSlot+1)%n)+1));return true;
+ };
  while(Date.now()<deadline&&!await page.locator('#death-screen').isVisible()){
    if(await page.locator('#upgrade-screen').isVisible()){
      await page.locator('#uopts button:not(:disabled)').first().waitFor({timeout:10000});
      await shot('natural-upgrade-'+last.level);
-     await page.locator('#uopts button:not(:disabled)').first().click();result.coverage.upgrade=true;
+     const cards=page.locator('#uopts button:not(:disabled)');
+     const names=await cards.allTextContents();
+     const choice=names.findIndex(n=>/Регенерация|Макс\. HP|Вампиризм|Бронежилет|Убойность/i.test(n));
+     await cards.nth(choice>=0?choice:0).click();result.coverage.upgrade=true;
    }else if(await page.locator('#pause-screen').isVisible()){await page.locator('#resume-btn').click();}
    else if(await page.evaluate(()=>!!document.pointerLockElement)){
      // Aim from the game's on-screen damage-direction indicator. This only reads
@@ -100,31 +133,55 @@ try{
          await turn(direction.angle*Math.PI/180/.002,0);turnAt=Date.now();
        }
        if(last.ammo===0&&last.reserve>0)await page.keyboard.press('KeyR');
-       else if(last.ammo===0||stuckDeploy>=3){await page.keyboard.press(last.slots>=3?'Digit3':'Digit1');stuckDeploy=0;}
+       else if(last.ammo===0||stuckDeploy>=3){await switchAvailable(last);stuckDeploy=0;}
        else{
          await page.mouse.down();await page.mouse.up();await wait(100);
          const deployed=await snap();stuckDeploy=deployed.ammo===last.ammo?stuckDeploy+1:0;
          await page.keyboard.down('ShiftLeft');await page.keyboard.down('KeyS');await wait(500);await page.keyboard.up('KeyS');await page.keyboard.up('ShiftLeft');
        }
      }else{
-       if(last.ammo===0){await page.keyboard.press(last.reserve>0?'KeyR':'Digit1');}
+       if(last.ammo===0){if(last.reserve>0)await page.keyboard.press('KeyR');else await switchAvailable(last);}
        else{
          const target=await visibleTarget();
          if(target){
-           const f=325/Math.tan(75*Math.PI/360);
-           await turn(Math.atan((target.x-500)/f)/.002,Math.atan((target.y-325)/f)/.002);
-           await page.mouse.down();await page.mouse.up();
-           // Retreat from an approaching enemy using normal movement.
-           if(target.width>28){await page.keyboard.down('KeyS');await wait(200);await page.keyboard.up('KeyS');}
-         }else if(direction.visible&&Number.isFinite(direction.angle)&&Date.now()-turnAt>700){
-           await turn(direction.angle*Math.PI/180/.002,0);turnAt=Date.now();
-         }else if(Date.now()-turnAt>1000){await turn(390,0);turnAt=Date.now();}
+           const slot=tacticalIndex(last);
+           if(slot>=0&&target.width>=20&&Date.now()>=nextTacticalAt){
+             // Place an actual acquired deployable between player and target,
+             // retreat through normal controls, and return to firearm.
+             await aim(target,true);await page.keyboard.press('Digit'+(slot+1));
+             let equipped=await snap();
+             if(equipped.ammo===0&&equipped.reserve>0){
+               await page.keyboard.press('KeyR');await retreat(650,true);
+               try{await page.waitForFunction(()=>Number(document.querySelector('#cur-ammo').textContent)>0,null,{timeout:2200});}catch{}
+               equipped=await snap();
+             }
+             const acquired=await visibleTarget();
+             if(acquired&&equipped.ammo>0&&!await page.locator('#death-screen').isVisible()){
+               await aim(acquired,true);await page.mouse.down();await page.mouse.up();await wait(100);
+               const deployed=await snap(),success=deployed.ammo<equipped.ammo;
+               if(success)result.coverage.deploy=true;
+               result.combatActions.push({type:'tactical',weapon:equipped.weapon,target:acquired,success,ammoBefore:equipped.ammo,ammoAfter:deployed.ammo});
+             }
+             await page.keyboard.press('Digit1');await retreat(650,true);nextTacticalAt=Date.now()+2600;
+           }else{
+             await aim(target);await wait(35);
+             await page.mouse.down();await page.mouse.up();
+             result.combatActions.push({type:'shot',target,weapon:last.weapon,ammo:last.ammo});
+             if(target.width>28)await retreat(220,target.width>48);
+           }
+         }else if(direction.visible&&Number.isFinite(direction.angle)&&Date.now()-turnAt>500){
+           await turn(direction.angle*Math.PI/180/.002,pitchEstimate/.002);turnAt=Date.now();
+         }else if(Date.now()-turnAt>700){await turn(390,pitchEstimate/.002);turnAt=Date.now();}
        }
      }
    }
-   await wait(600);const next=await snap();
+   await wait(150);const next=await snap();
    if(next.hp!==last.hp||next.kills!==last.kills||next.level!==last.level||next.boss!==last.boss){await note('combat-change');if(!result.coverage.damage)await shot('first-combat-change');}
-   if(last.boss&&!next.boss&&next.kills>last.kills)result.coverage.bossDefeated=true;
+   if(next.messageVisible&&/АЛЬФА-ВЕПРЬ ПОВЕРЖЕН|ALPHA BOAR DEFEATED/i.test(next.message)&&result.coverage.bossSeen&&!next.boss){
+     if(!result.coverage.bossDefeated){await note('boss-defeated-message');await shot('boss-defeated');}
+     result.coverage.bossDefeated=true;
+   }
+   if(/КОНТРАКТ ВЫПОЛНЕН|CONTRACT COMPLETE/i.test(next.contractTitle))result.coverage.contractCompleted=true;
    if(next.boss)result.coverage.bossSeen=true;
    if(next.kills>0)result.coverage.kill=true;
    if(next.level>1)result.coverage.level=true;

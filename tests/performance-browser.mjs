@@ -23,14 +23,17 @@ await context.addInitScript(()=>{
 const marker='init();\n}';
 const hook=String.raw`
 init();
-const perfProbe={renders:0,frames:[],submit:[],drawCalls:[],triangles:[],memory:null,collect:false,startAt:0};
+const perfProbe={renders:0,frames:[],submit:[],drawCalls:[],triangles:[],passes:[],memory:null,collect:false,startAt:0};
 // Pin quality during A/B measurement; production adaptation is tested separately.
 const originalAdapt=updateAdaptivePerformance;updateAdaptivePerformance=()=>{};
-const originalRender=renderer.render.bind(renderer);
-renderer.render=(...args)=>{
+const frameOwner=typeof environment==='object'&&typeof environment?.renderFrame==='function'?environment:null;
+const renderOwner=frameOwner||renderer;
+const renderMethod=frameOwner?'renderFrame':'render';
+const originalRender=renderOwner[renderMethod].bind(renderOwner);
+renderOwner[renderMethod]=(...args)=>{
   const t=performance.now();originalRender(...args);
   perfProbe.renders++;
-  if(perfProbe.collect){perfProbe.submit.push(performance.now()-t);perfProbe.drawCalls.push(renderer.info.render.calls);perfProbe.triangles.push(renderer.info.render.triangles);perfProbe.memory={...renderer.info.memory};}
+  if(perfProbe.collect){perfProbe.submit.push(performance.now()-t);const stats=frameOwner?.volumetric?.().snapshot()||renderer.info.render;perfProbe.drawCalls.push(stats.calls);perfProbe.triangles.push(stats.triangles);perfProbe.passes.push(stats.passes??1);perfProbe.memory={...renderer.info.memory};perfProbe.programs=renderer.info.programs.length;}
 };
 let lastProbe=performance.now();
 function probe(t){if(perfProbe.collect)perfProbe.frames.push(t-lastProbe);lastProbe=t;requestAnimationFrame(probe);}
@@ -40,14 +43,23 @@ window.__perfQA={
    // A controlled stationary scene: identical seeded world, no combat input.
    for(const b of boars){b.removed=true;scene.remove(b.mesh);disposeObject3D(b.mesh,true);}
    boars=[];_boarMeshes=[];spawnTimer=-1e9;
-   playerObj.position.set(44,CFG.playerHeight,18);playerObj.rotation.y=Math.PI;camera.rotation.set(0,0,0);
+   playerObj.position.set(0,CFG.playerHeight,0);playerObj.rotation.y=Math.PI;camera.rotation.set(0,0,0);
    P.damageGrace=1e6;
    // Fixed scene with actual enemy meshes, placed outside AI simulation range.
    for(let i=0;i<3;i++){const b=new Boar(new THREE.Vector3(-150+i*5,0,-150),1,false,'normal');boars.push(b);}
    updateHUD();
  },
+ inspectGround:()=>{
+   scene.updateMatrixWorld(true);
+   const rc=new THREE.Raycaster();
+   return [-.8,-.4,-.1].map(y=>{
+     rc.setFromCamera(new THREE.Vector2(0,y),camera);
+     const objects=[];scene.traverseVisible(o=>{if(o.isMesh&&!o.userData.boar)objects.push(o);});
+     return {y,hits:rc.intersectObjects(objects,false).slice(0,4).map(h=>({distance:h.distance,point:h.point.toArray(),geometry:h.object.geometry.type,material:h.object.material.type,map:!!h.object.material.map,position:h.object.position.toArray(),instanceId:h.instanceId,color:h.object.material.color?.getHexString()}))};
+   });
+ },
  quality:value=>setQuality(value,true),
- begin:()=>{perfProbe.frames=[];perfProbe.submit=[];perfProbe.drawCalls=[];perfProbe.triangles=[];perfProbe.memory=null;perfProbe.renders=0;perfProbe.startAt=performance.now();lastProbe=perfProbe.startAt;perfProbe.collect=true;},
+ begin:()=>{perfProbe.frames=[];perfProbe.submit=[];perfProbe.drawCalls=[];perfProbe.triangles=[];perfProbe.passes=[];perfProbe.memory=null;perfProbe.programs=null;perfProbe.renders=0;perfProbe.startAt=performance.now();lastProbe=perfProbe.startAt;perfProbe.collect=true;},
  finish:()=>{perfProbe.collect=false;return {...perfProbe,elapsedMs:performance.now()-perfProbe.startAt,adaptiveLevel:PERF.adaptiveLevel,reportedFps:PERF.lastFps,ratio:renderer.getPixelRatio(),heap:performance.memory?.usedJSHeapSize??null};},
  pause:()=>setPaused(true),
  resume:()=>setPaused(false,true),
@@ -61,7 +73,7 @@ window.__perfQA={
 };
 }`;
 const percentile=(v,p)=>{const a=[...v].sort((a,b)=>a-b);return a.length?Number(a[Math.min(a.length-1,Math.floor((a.length-1)*p))].toFixed(2)):null;};
-const summarize=(raw,elapsed)=>({elapsedMs:Math.round(elapsed),frames:raw.frames.length,renders:raw.renders,fps:Number((raw.frames.length*1000/elapsed).toFixed(2)),frameP50:percentile(raw.frames,.5),frameP95:percentile(raw.frames,.95),submitP50:percentile(raw.submit,.5),submitP95:percentile(raw.submit,.95),drawCallsP50:percentile(raw.drawCalls,.5),trianglesP50:percentile(raw.triangles,.5),memory:raw.memory,heap:raw.heap,ratio:raw.ratio,adaptiveLevel:raw.adaptiveLevel,reportedFps:raw.reportedFps});
+const summarize=(raw,elapsed)=>({elapsedMs:Math.round(elapsed),frames:raw.frames.length,renders:raw.renders,fps:Number((raw.frames.length*1000/elapsed).toFixed(2)),frameP50:percentile(raw.frames,.5),frameP95:percentile(raw.frames,.95),submitP50:percentile(raw.submit,.5),submitP95:percentile(raw.submit,.95),drawCallsP50:percentile(raw.drawCalls,.5),trianglesP50:percentile(raw.triangles,.5),renderPassesP50:percentile(raw.passes,.5),memory:raw.memory,programs:raw.programs,heap:raw.heap,ratio:raw.ratio,adaptiveLevel:raw.adaptiveLevel,reportedFps:raw.reportedFps});
 async function sample(ms=1800){
   await page.evaluate(()=>window.__perfQA.begin());
   await page.waitForTimeout(ms);
@@ -80,6 +92,8 @@ try{
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();
  await page.waitForFunction(()=>!!document.pointerLockElement);
  await page.evaluate(()=>window.__perfQA.setup());
+ await page.waitForTimeout(300);
+ result.groundRay=await page.evaluate(()=>window.__perfQA.inspectGround());console.log('Ground rays',JSON.stringify(result.groundRay));
  for(const quality of ['low','medium','high']){
    await page.evaluate(q=>window.__perfQA.quality(q),quality);
    await page.waitForTimeout(500);

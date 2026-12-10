@@ -1,6 +1,22 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+// Local QA must not capture the desktop cursor. GitHub CI retains native
+// Pointer Lock coverage; synthetic lock covers only game state transitions.
+export const nativePointerLock = process.env.GITHUB_ACTIONS === 'true' &&
+  process.env.FOREST_SAFE_POINTER_LOCK !== '1';
+
+export async function installSafePointerLock(context, force=false) {
+  if(nativePointerLock&&!force)return;
+  await context.addInitScript(()=>{
+    let locked=null;
+    Object.defineProperty(document,'pointerLockElement',{configurable:true,get:()=>locked});
+    const change=()=>queueMicrotask(()=>document.dispatchEvent(new Event('pointerlockchange')));
+    Element.prototype.requestPointerLock=function(){locked=this;change();return Promise.resolve();};
+    document.exitPointerLock=()=>{locked=null;change();};
+  });
+}
+
 export function observePage(page, errors) {
   page.on('pageerror', error => {
     errors.push(error.message);

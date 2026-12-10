@@ -1,0 +1,2 @@
+// QA-only policy shared by the cold profile and fixed visual fixture.
+export function syncPeakLightSlots(){let n=0;for(const pool of [this.flashPool,this.explosionLightPool])for(const f of pool)if(f.active)n++;this._lightPeak=n===0?1:Math.max(this._lightPeak||1,n);let spare=this._lightPeak-n;for(const pool of [this.flashPool,this.explosionLightPool])for(const f of pool){if(f.active){f.light.visible=true;continue;}if(f.light.intensity!==0)throw Error("Nonzero inactive FX slot");f.light.visible=spare>0;if(spare>0)spare--;}}

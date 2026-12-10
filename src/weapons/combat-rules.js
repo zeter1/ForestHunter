@@ -11,11 +11,11 @@
   function createWeapon(def){
     return {...def,curAmmo:def.mag,baseMag:def.mag,magazine:def.mag,totalAmmo:def.ammo,lastShot:0,reloading:false,reloadLeft:0,reloadDuration:0,model:null};
   }
-  function weaponFireGate(weapon,{shootOnce=false,now=0}={}){
+  function weaponFireGate(weapon,{shootOnce=false,now=0,unlimitedAmmo=false}={}){
     if(!weapon||weapon.reloading)return 'blocked';
     if(!weapon.auto&&!shootOnce)return 'blocked';
     if(Number(now)-Number(weapon.lastShot||0)<1000/Math.max(.01,Number(weapon.rof)||1))return 'blocked';
-    if(Number(weapon.curAmmo||0)<=0)return 'empty';
+    if(!unlimitedAmmo&&Number(weapon.curAmmo||0)<=0)return 'empty';
     return 'ready';
   }
   function computeShotDamage({baseDamage,dmgMult=1,berserker=false,hp=0,maxHp=1,deadlyShot=false,shotCount=0,critChance=0,critRoll=1}){

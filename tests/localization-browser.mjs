@@ -42,7 +42,7 @@ window.__localeQA={
  message:()=>{showMsg(gameMessage('bossApproaches'),60000);addFeed(gameMessage('headshotFeed'),60000);},
  xp:()=>grantXP(100,false),
  boss:()=>spawnBoss(),
- death:()=>{P.damageGrace=0;playerTakeDmg(P.hp+1,playerObj.position.clone());},
+ death:()=>{const lethal=()=>{P.damageGrace=0;playerTakeDmg(Math.ceil((P.hp+1)/Math.max(.01,1-P.armor))+1,playerObj.position.clone());};lethal();if(!gameOver&&P.lastStandUsed)lethal();return {over:gameOver,cinematic:!!deathCinematic,hp:P.hp};},
  snapshot:()=>({score:P.score,kills:P.kills,level:P.level,hp:P.hp,ammo:P.weapons[P.curWeapon].curAmmo,contract:contract.id,progress:contract.progress,weapon:P.weapons[P.curWeapon].type,contracts:runContracts,paused:gamePaused})
 };
 }`;
@@ -114,7 +114,7 @@ try{
   await page.locator('#uopts button:not(:disabled)').first().click();
   await page.waitForFunction(()=>!!document.pointerLockElement);
   assert.doesNotMatch(await text('#msg'),/[А-Яа-яЁё]/u);
-  await page.evaluate(()=>window.__localeQA.death());
+  const death=await page.evaluate(()=>window.__localeQA.death());assert.ok(death.over&&death.cinematic&&death.hp===0,'lethal localization fixture: '+JSON.stringify(death));
   await page.locator('#death-screen').waitFor({state:'visible',timeout:20000});
   await expectText('#final-record',/Best:/);
   await noCyrillic('#death-screen');

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.07.27-improved">
+<meta name="game-version" content="2026.12.10-improved" data-revision="8">
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
 <link rel="preload" as="script" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
@@ -39,7 +39,7 @@ canvas{display:block;}
 @keyframes countPulse{0%{opacity:0;transform:scale(1.55)}35%{opacity:1}100%{opacity:1;transform:scale(1)}}
 @keyframes optionsReady{from{opacity:0;transform:translateY(14px) scale(.98)}to{opacity:1;transform:none}}
 #cinematic-vignette,#sun-glare,#lowhp-pulse{position:absolute;inset:0;pointer-events:none;z-index:9;}
-#cinematic-vignette{box-shadow:inset 0 0 115px rgba(0,0,0,.34),inset 0 -75px 95px rgba(0,0,0,.18);mix-blend-mode:multiply;}
+#cinematic-vignette{box-shadow:inset 0 0 115px rgba(0,0,0,.22),inset 0 -75px 95px rgba(0,0,0,.10);mix-blend-mode:multiply;}
 #sun-glare{background:radial-gradient(circle at 78% 15%,rgba(255,238,185,.11),transparent 18%);opacity:.8;}
 #lowhp-pulse{opacity:0;box-shadow:inset 0 0 120px rgba(120,0,0,.72);transition:opacity .25s;}
 #lowhp-pulse.on{animation:lowHpPulse 1.2s ease-in-out infinite;}
@@ -105,15 +105,6 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 
 /* HUD */
 #hud{display:none;}
-#crosshair{
-  position:absolute;top:50%;left:50%;width:4px;height:4px;
-  background:rgba(255,255,255,.95);border-radius:50%;
-  transform:translate(-50%,-50%);pointer-events:none;z-index:10;
-  box-shadow:0 0 5px rgba(0,0,0,.9);transition:all .15s;
-}
-#crosshair.aim{width:20px;height:20px;background:transparent;border:2.5px solid rgba(255,60,60,.95);border-radius:50%;}
-#crosshair.hit{background:#ffdd00;border-color:#ffdd00;box-shadow:0 0 12px #ff6600;transform:translate(-50%,-50%) scale(1.8);}
-
 #hp-bar{position:absolute;bottom:44px;left:44px;width:220px;height:22px;background:rgba(0,0,0,.6);border:2px solid rgba(255,255,255,.18);border-radius:5px;overflow:hidden;}
 #hp-fill{width:100%;height:100%;background:linear-gradient(90deg,#aa0000,#ff3333);transition:width .25s;}
 #hp-text{position:absolute;bottom:68px;left:44px;color:#fff;font-size:13px;text-shadow:1px 1px 3px rgba(0,0,0,.9);letter-spacing:1px;}
@@ -307,7 +298,7 @@ if(!window.THREE){
         <button type="button" class="menu-btn danger" data-action="restart" data-icon="restart" id="restart-btn"><span>Начать заново</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn danger" data-action="home" data-icon="home"><span>Главное меню</span><span class="arrow" aria-hidden="true">›</span></button>
       </nav>
-      <div class="menu-footer"><span>Esc — продолжить охоту</span></div>
+      <div class="menu-footer"><span>Esc / Enter — продолжить охоту</span></div>
       <p id="menu-status" role="status"></p>
     </section>
     <aside class="menu-aside">
@@ -321,7 +312,7 @@ if(!window.THREE){
   <div class="menu-settings" id="start-settings">
     <label class="setting">Сложность<select class="difficulty-select"><option value="easy">Лёгкая</option><option value="normal" selected>Нормальная</option><option value="hard">Тяжёлая</option></select></label>
     <p id="difficulty-note" hidden>Сложность фиксируется на время текущей охоты.</p>
-    <label class="setting">Качество графики<select class="quality-select"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option></select></label>
+    <label class="setting">Качество графики<select class="quality-select"><option value="low">Низкое</option><option value="medium" selected>Среднее</option><option value="high">Высокое</option><option value="ultra">ULTRA</option></select></label>
     <label class="setting">Чувствительность мыши <span class="setting-value sensitivity-value">100%</span><input class="sensitivity-range" type="range" min="60" max="180" value="100" step="5"></label>
     <label class="setting">Общая громкость <span class="setting-value volume-value">70%</span><input class="volume-range" type="range" min="0" max="100" value="70" step="5"></label>
   </div>
@@ -347,7 +338,6 @@ if(!window.THREE){
 
 <!-- HUD -->
 <div id="hud"><div id="fps-indicator" hidden>FPS —</div>
-  <div id="crosshair"></div>
   <div id="hp-text">ЗДОРОВЬЕ</div>
   <div id="hp-bar"><div id="hp-fill"></div></div>
   <div id="armor-text">🛡 БРОНЯ</div>
@@ -402,6 +392,16 @@ if(!window.THREE){
 <script src="src/game/config.js"></script>
 <script src="src/game/progression.js"></script>
 <script src="src/game/performance.js"></script>
+  <script src="src/assets/forest-boulder.js"></script>
+  <script src="src/assets/forest-boar.js"></script>
+  <script src="src/assets/surface-materials.js"></script>
+  <script src="src/assets/boar-visual.js"></script>
+  <script src="src/assets/view-sleeve.js"></script>
+  <script src="src/assets/weapon-visual.js"></script>
+  <script src="src/assets/terrain-detail.js"></script>
+  <script src="src/game/weather.js"></script>
+  <script src="src/game/post-processing.js"></script>
+  <script src="src/game/volumetric.js"></script>
   <script src="src/game/environment.js"></script>
 <script src="src/ai/config.js"></script>
 <script src="src/ai/boar-brain.js"></script>

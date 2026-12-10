@@ -2,15 +2,16 @@ import {createRequire} from 'node:module';
 import assert from 'node:assert/strict';
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
-import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,nativePointerLock} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const url=process.env.FOREST_URL||'http://127.0.0.1:8765/';
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
+console.log('Pointer Lock:',nativePointerLock?'native CI':'simulated; no desktop cursor capture');
 console.log('Chromium:',browser.version(),'controlled lifecycle fixture, not natural hunt');
-const mode=process.argv[2]||'all';
-assert.ok(['all','contracts','boss','death'].includes(mode),'unknown lifecycle mode');
+const mode=process.argv[2]||process.env.FOREST_LIFECYCLE_MODE||'all';
+assert.ok(['all','contracts','boss','death','contract-boss'].includes(mode),'unknown lifecycle mode');
 const marker='init();\n}';
 const hook=String.raw`
 init();
@@ -56,6 +57,7 @@ window.__lifeQA={
 }`;
 async function scenario(name,run){
  const context=await browser.newContext({viewport:{width:1000,height:650}}),page=await context.newPage(),errors=[];
+ await installSafePointerLock(context);
  observePage(page,errors);
  try{
   await page.route('**/src/game/runtime.js',async route=>{
@@ -138,6 +140,30 @@ try{
    assert.equal(third.score,100+Math.round(135*1.12)+Math.round(195*1.24)+third.rewardScore);
    assert.equal(third.contracts,1);
    console.log('Real Boar.takeDmg -> die -> registerKill -> elite reward',JSON.stringify(third));
+ });
+ if(mode==='all'||mode==='boss'||mode==='contract-boss')await scenario('contract-level-boss',async(page,snap)=>{
+   await page.evaluate(()=>window.__lifeQA.contract('headshots'));
+   await page.evaluate(()=>window.__lifeQA.xp(640));
+   await chooseAll(page);
+   const before=await snap();assert.equal(before.level,3);assert.equal(before.levelStreak,2);assert.equal(before.xp,320);
+   const completed=await page.evaluate(()=>{
+     const q=window.__lifeQA,n=q.snapshot().target;
+     for(let i=0;i<n+2;i++)q.event('headshot');
+     return q.snapshot();
+   });
+   assert.equal(completed.level,4);assert.equal(completed.contracts,1);
+   assert.equal(completed.score-before.score,before.rewardScore);
+   assert.equal(completed.bossSpawnPending,true,'contract XP must trigger the third-level boss threshold');
+   assert.equal(completed.levelStreak,0);assert.equal(completed.bossCount,0);
+   await page.locator('#upgrade-screen').waitFor({state:'visible'});
+   await page.waitForTimeout(2800);assert.equal((await snap()).bossCount,0);
+   await chooseAll(page);
+   await page.waitForFunction(()=>window.__lifeQA.snapshot().bossCount===1,null,{timeout:15000});
+   const appeared=await snap();assert.equal(appeared.bossActive,true);assert.equal(appeared.bossSpawnPending,false);
+   assert.ok(appeared.time-completed.time>=2.4);
+   await page.evaluate(()=>window.__lifeQA.spawn());
+   assert.equal((await snap()).bossCount,1);assert.equal((await snap()).bossSpawnPending,false);
+   console.log('Contract XP boss threshold',JSON.stringify({before,completed,appeared}));
  });
  if(mode==='all'||mode==='boss')await scenario('boss-lifecycle',async(page,snap)=>{
    await page.evaluate(()=>window.__lifeQA.contract('headshots'));

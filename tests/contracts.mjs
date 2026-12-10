@@ -35,6 +35,9 @@ assert.deepEqual(combat.selectHitCandidate({propDistance:5,boarDistance:10}),{ty
 assert.deepEqual(combat.selectHitCandidate({boarDistance:150,range:130}),{type:'none',distance:130});
 
 weapon.curAmmo=0;assert.equal(combat.weaponFireGate(weapon,{shootOnce:true,now:2000}),'empty');
+assert.equal(combat.weaponFireGate(weapon,{shootOnce:true,now:2000,unlimitedAmmo:true}),'ready');
+assert.equal(combat.weaponFireGate(weapon,{shootOnce:false,now:2000,unlimitedAmmo:true}),'blocked');
+assert.equal(combat.weaponFireGate({...weapon,lastShot:1999},{shootOnce:true,now:2000,unlimitedAmmo:true}),'blocked');
 weapon.curAmmo=10;
 const shot=combat.computeShotDamage({baseDamage:20,dmgMult:1.5,berserker:true,hp:40,maxHp:100,deadlyShot:true,shotCount:5,critChance:.5,critRoll:.2});
 assert.equal(shot.damage,252);assert.equal(shot.deadly,true);assert.equal(shot.critical,true);
@@ -52,6 +55,15 @@ assert.equal(geometry.rayCircleDistanceXZ({origin:{x:0,y:4,z:0},direction:{x:1,y
 
 const xp=progression.advanceXpState({level:1,xp:0,xpToNext:100,levelStreak:0},700,{canTriggerBoss:true,bossActive:false,bossSpawnPending:false});
 assert.equal(xp.gained,3);assert.equal(xp.shouldScheduleBoss,true);assert.equal(xp.upgradeQueueDelta,3);
+const threshold={level:3,xp:320,xpToNext:330,levelStreak:2};
+const eligible=progression.advanceXpState(threshold,110,{canTriggerBoss:true});
+assert.equal(eligible.level,4);assert.equal(eligible.levelStreak,0);assert.equal(eligible.shouldScheduleBoss,true);
+for(const guard of ['bossActive','bossSpawnPending']){
+  const blocked=progression.advanceXpState(threshold,110,{canTriggerBoss:true,[guard]:true});
+  assert.equal(blocked.level,4);assert.equal(blocked.levelStreak,3);assert.equal(blocked.shouldScheduleBoss,false);
+}
+assert.equal(progression.advanceXpState(threshold,5,{canTriggerBoss:true}).shouldScheduleBoss,false);
+assert.equal(progression.advanceXpState(threshold,110,{canTriggerBoss:false}).shouldScheduleBoss,false);
 assert.equal(progression.upgradeCardCount(3),3);assert.equal(progression.upgradeCardCount(4),4);assert.equal(progression.upgradeCardCount(7),5);
 assert.equal(progression.canOfferUpgrade({id:'radar'},{radar:true}),false);
 assert.equal(progression.canOfferUpgrade({id:'radar'},{radar:false}),true);
@@ -83,6 +95,17 @@ for(const type of ['pistol','smg','shotgun','rifle','sniper','crossbow','bazooka
   assert.doesNotMatch(locale.format('weapon.'+type,{},'en'),/[А-Яа-яЁё]/u);
 }
 const perf=require('../src/game/performance.js');
+assert.deepEqual(Object.keys(perf.GRAPHICS_PROFILES),['low','medium','high','ultra']);
+assert.equal(perf.normalizeGraphicsQuality('__proto__'),'medium');
+assert.equal(perf.normalizeGraphicsQuality('ultra'),'ultra');
+assert.equal(perf.graphicsProfile('ultra',1),perf.GRAPHICS_PROFILES.high);
+assert.equal(perf.graphicsProfile('ultra',2),perf.GRAPHICS_PROFILES.high);
+assert.equal(perf.graphicsProfile('ultra',0).foldedGroundCover,true);
+assert.equal(perf.graphicsPixelRatio('ultra',0,1,1280,720,4096),1.15);
+assert.equal(perf.graphicsPixelRatio('ultra',0,2,1920,1080,4096),1.5);
+assert.equal(perf.graphicsPixelRatio('ultra',0,2,1920,1080,1024),1024/1920);
+assert.equal(perf.graphicsPixelRatio('high',0,2,1280,720,4096),1.35);
+assert.ok(Object.isFrozen(perf.GRAPHICS_PROFILES.ultra.terrain));
 const meter=perf.createFrameMeter(4);
 let sample=null;for(let i=0;i<20;i++)sample=meter.observe(.2);
 assert.ok(sample&&Math.abs(sample.fps-5)<1e-9,'wall-time FPS must include long frames');

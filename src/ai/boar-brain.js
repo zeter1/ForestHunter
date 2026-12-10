@@ -117,11 +117,13 @@
         if(!canAttack)next.state=BS.CHASE;
         else{
           next.attackCooldown-=step;
-          if(next.attackCooldown<=0){
+          // Leaving the existing attack hysteresis must win over a strike
+          // becoming due on the same step. A successful dodge emits no hit.
+          if(distance>next.attackRange+1)next.state=BS.CHASE;
+          else if(next.attackCooldown<=0){
             attack=true;
             next.attackCooldown=0.85;
           }
-          if(distance>next.attackRange+1)next.state=BS.CHASE;
         }
         break;
     }

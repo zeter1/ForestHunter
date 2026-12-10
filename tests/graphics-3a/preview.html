@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forest Hunter - Graphics 3A preview</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111a14;color:#e3e7d8;font:15px system-ui,sans-serif}canvas{display:block;width:100%;height:100%}#view{position:fixed;inset:0}aside{position:fixed;top:20px;left:20px;padding:20px;background:#111a14e8;border:1px solid #53634a;border-radius:12px;width:min(350px,calc(100% - 40px));box-shadow:0 10px 40px #0005}h1{font-size:21px;margin:0 0 8px}p{line-height:1.5;color:#c0c9b8}label{display:flex;justify-content:space-between;align-items:center;margin:10px 0}select,button{background:#354438;color:#f5f2e7;border:1px solid #69805a;padding:8px;border-radius:6px}button{cursor:pointer;width:100%;margin-top:8px}pre{white-space:pre-wrap;color:#c9ad73;font:13px monospace}small{color:#a6b0a2}
+</style></head><body><main id="view"></main><aside><h1>Forest Hunter / 3A</h1><p>Isolated forest-floor preview. Mushrooms, cut stumps, short deadwood. Not the production game.</p>
+<label>Quality <select id="quality"><option>low</option><option>medium</option><option>high</option><option selected>ultra</option></select></label>
+<label>Adaptive <select id="adaptive"><option>0</option><option>1</option><option>2</option></select></label>
+<label>Seed <select id="seed"><option>123456789</option><option>42</option></select></label>
+<label>New details <input id="enabled" type="checkbox" checked></label>
+<button id="next">Next forest patch</button><pre id="stats">Loading...</pre><small>Static view; drag to orbit. Synthetic terrain, not a gameplay QA result.</small></aside>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script type="module">
+import {createForestFloorPrototype} from './forest-floor-prototype.mjs';
+const $=id=>document.getElementById(id);
+try{
+ const T=window.THREE;if(!T||T.REVISION!=='128')throw Error('Three r128 unavailable');
+ const scene=new T.Scene();scene.background=new T.Color(0x76877c);scene.fog=new T.FogExp2(0x76877c,.042);
+ const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));renderer.outputEncoding=T.sRGBEncoding;renderer.toneMapping=T.ACESFilmicToneMapping;
+ $('view').append(renderer.domElement);
+ const camera=new T.PerspectiveCamera(54,1,.1,100);
+ scene.add(new T.HemisphereLight(0xc8d4e4,0x645340,1.15));
+ const sun=new T.DirectionalLight(0xffe6bb,1.8);sun.position.set(12,18,6);scene.add(sun);
+ const h=(x,z)=>Math.sin(x*.055)*Math.cos(z*.055)*.7+Math.sin(x*.12-z*.08)*.25+Math.sin((x+z)*.025)*.16;
+ const terrain=new T.PlaneGeometry(400,400,200,200);terrain.rotateX(-Math.PI/2);
+ const p=terrain.attributes.position,cols=[],color=new T.Color();
+ for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i);p.setY(i,h(x,z));color.setHex(0x454a32).lerp(new T.Color(0x76604a),(Math.sin(x*.23)*Math.cos(z*.31)+1)*.25);cols.push(color.r,color.g,color.b);}
+ terrain.setAttribute('color',new T.Float32BufferAttribute(cols,3));terrain.computeVertexNormals();scene.add(new T.Mesh(terrain,new T.MeshLambertMaterial({vertexColors:true})));
+ const trees=new T.Group();scene.add(trees);
+ const trunkGeo=new T.CylinderGeometry(.13,.25,5,7),crownGeo=new T.ConeGeometry(1.7,5,8),trunkMat=new T.MeshLambertMaterial({color:0x544238}),crownMat=new T.MeshLambertMaterial({color:0x3e593c});
+ let prototype,patch=0,angle=.7,center=[35,40],treeSites=[];
+ function build(){
+  prototype?.dispose();while(trees.children.length)trees.remove(trees.children[0]);treeSites=[];
+  center=[[35,40],[-80,40],[80,-40]][patch%3];
+  for(let i=0;i<32;i++){const a=i*2.39996323,r=5+((i*17)%23),x=center[0]+Math.cos(a)*r,z=center[1]+Math.sin(a)*r,y=h(x,z);treeSites.push({x,z});
+   const trunk=new T.Mesh(trunkGeo,trunkMat),crown=new T.Mesh(crownGeo,crownMat);trunk.position.set(x,y+2.5,z);crown.position.set(x,y+5.1,z);trees.add(trunk,crown);}
+  prototype=createForestFloorPrototype(T,scene,{size:400,heightAt:h,seed:Number($('seed').value),isClear:(x,z,r)=>treeSites.every(t=>Math.hypot(x-t.x,z-t.z)>r+.4)});
+  render();
+ }
+ function render(){
+  const [x,z]=center;
+  prototype.update(x,z,$('enabled').checked?$('quality').value:'low',Number($('adaptive').value));
+  camera.position.set(x+Math.cos(angle)*9,h(x,z)+3.6,z+Math.sin(angle)*9);camera.lookAt(x,h(x,z)+.35,z);
+  renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.render(scene,camera);
+  $('stats').textContent=prototype.stats().map(s=>s.type+': '+s.count+' / '+s.capacity).join('\n')+'\nDetail triangles: '+prototype.stats().reduce((n,s)=>n+s.triangles,0);
+ }
+ for(const id of ['quality','adaptive','enabled'])$(id).addEventListener('change',render);
+ $('seed').addEventListener('change',build);$('next').addEventListener('click',()=>{patch++;build();});
+ window.addEventListener('resize',render);
+ let drag=false,last=0;
+ renderer.domElement.addEventListener('pointerdown',e=>{drag=true;last=e.clientX;renderer.domElement.setPointerCapture(e.pointerId);});
+ renderer.domElement.addEventListener('pointermove',e=>{if(drag){angle+=(e.clientX-last)*.008;last=e.clientX;render();}});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])renderer.domElement.addEventListener(event,()=>drag=false);
+ build();
+}catch(e){$('stats').textContent='Preview error: '+e.message;console.error(e);}
+</script></body></html>

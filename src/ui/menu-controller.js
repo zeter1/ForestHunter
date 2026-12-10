@@ -4,11 +4,11 @@ const ui=globalThis.ForestHunter.ui;
 const {readJson,writeJson}=globalThis.ForestHunter.core;
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString(prefs.language==='en'?'en-US':'ru-RU');
-const defaults={fps:false,reduced:false,uiSound:true,effects:true,liveBackground:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
+const defaults={fps:false,reduced:false,uiSound:true,effects:true,liveBackground:false,invulnerable:false,unlimitedArsenal:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
 const raw=readJson('forestHunterUi2',{})||{};
 const prefs={...defaults,keys:{...defaults.keys}};
 const validKey=code=>typeof code==='string'&&/^(Key[A-Z]|ShiftLeft|ShiftRight|Space|ControlLeft|ControlRight|AltLeft|AltRight)$/.test(code);
-for(const k of ['fps','reduced','uiSound','effects','liveBackground'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
+for(const k of ['fps','reduced','uiSound','effects','liveBackground','invulnerable','unlimitedArsenal'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
 for(const k of ['effectVolume','interfaceVolume','musicVolume'])if(Number.isFinite(raw[k]))prefs[k]=Math.max(0,Math.min(100,raw[k]));
 if(raw.language==='en')prefs.language='en';
 const assigned=new Set();
@@ -22,6 +22,7 @@ const difficulty={easy:'Лёгкая',normal:'Нормальная',hard:'Тяж
 const keyNames={up:'Вперёд',down:'Назад',left:'Влево',right:'Вправо',run:'Бег',jump:'Прыжок',reload:'Перезарядка'};
 const keyText=code=>code.replace(/^Key/,'').replace(/^Digit/,'').replace('ShiftLeft','Shift').replace('ShiftRight','Shift').replace('ControlLeft','Ctrl L').replace('ControlRight','Ctrl R').replace('AltLeft','Alt L').replace('AltRight','Alt R').replace('Space','Пробел');
 const btn=(label,action,icon='',kind='')=>'<button type="button" class="menu-btn '+kind+'" data-action="'+action+'">'+(icon?ui.icon(icon):'')+'<span>'+label+'</span><span class="arrow">›</span></button>';
+const checkbox=(key,label)=>'<label class="setting check"><input type="checkbox" data-pref="'+key+'" '+(prefs[key]?'checked':'')+'>'+label+'</label>';
 const stat=(label,id)=>'<div class="menu-stat"><span>'+label+'</span><strong id="'+id+'">—</strong></div>';
 const text=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
 const contacts=[['Сайт','https://dkoles.com/'],['GitHub','https://github.com/zeter1/ForestHunter'],['Email','mailto:zeter11@gmail.com'],['Telegram','https://t.me/zeter1'],['Telegram-группа','https://t.me/zeterchat'],['LinkedIn','https://www.linkedin.com/in/zeter/'],['VK','https://vk.ru/zeter1'],['Facebook','https://www.facebook.com/zeter1'],['Instagram','https://www.instagram.com/zeter1992/'],['TenChat','https://tenchat.ru/zeter'],['X','https://x.com/zeter1'],['Threads','https://www.threads.net/@zeter1992'],['Одноклассники','https://ok.ru/zeter1']];
@@ -88,16 +89,19 @@ const first=body.querySelector('input:checked,button,input,select,a');(name==='r
 function renderSettings(){
 if(settings.parentElement===body)$('settings-storage').append(settings);
 body.innerHTML='<p>Изменения применяются сразу и сохраняются в браузере.</p>';
+body.insertAdjacentHTML('beforeend','<fieldset class="hunt-assistance"><legend>Помощь в охоте</legend>'+
+ checkbox('invulnerable','Бессмертие')+
+ checkbox('unlimitedArsenal','Всё оружие с бесконечными патронами')+'</fieldset>');
 body.append(settings);
 body.insertAdjacentHTML('beforeend','<label class="setting">Язык игры<select data-language><option value="ru" '+(prefs.language==='ru'?'selected':'')+'>Русский</option><option value="en" '+(prefs.language==='en'?'selected':'')+'>English</option></select></label>'+Object.entries({effectVolume:'Громкость эффектов',interfaceVolume:'Громкость интерфейса',musicVolume:'Фоновая музыка'}).map(([k,label])=>'<label class="setting">'+label+' <output class="setting-value">'+prefs[k]+'%</output><input type="range" min="0" max="100" step="5" value="'+prefs[k]+'" data-volume="'+k+'"></label>').join(''));
 settings.querySelector('.difficulty-select').disabled=api.isStarted();
 const note=$('difficulty-note');note.hidden=!api.isStarted();
-body.insertAdjacentHTML('beforeend',Object.entries({fps:'Показывать FPS',reduced:'Уменьшить анимации',uiSound:'Звуки интерфейса',effects:'Дополнительные визуальные эффекты',liveBackground:'Анимированный фон леса'}).map(([k,label])=>'<label class="setting check"><input type="checkbox" data-pref="'+k+'" '+(prefs[k]?'checked':'')+'>'+label+'</label>').join('')+'<div class="dialog-actions"><button type="button" class="menu-btn fullscreen-btn">Полный экран</button>'+btn('По умолчанию','reset')+btn('Готово','close','','primary')+'</div>');
+body.insertAdjacentHTML('beforeend',Object.entries({fps:'Показывать FPS',reduced:'Уменьшить анимации',uiSound:'Звуки интерфейса',effects:'Дополнительные визуальные эффекты',liveBackground:'Анимированный фон леса'}).map(([k,label])=>checkbox(k,label)).join('')+'<div class="dialog-actions"><button type="button" class="menu-btn fullscreen-btn">Полный экран</button>'+btn('По умолчанию','reset')+btn('Готово','close','','primary')+'</div>');
 body.querySelector('.fullscreen-btn').addEventListener('click',api.fullscreen);
 api.updateFullscreen();
 }
 function renderControls(){
-body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','ПКМ'],['Смена оружия','1–9 / колесо'],['Пауза','Esc'],['Выбор улучшения','1–5 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
+body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9 / колесо'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–5 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
 }
 function history(){const h=readJson('forestHunterHistoryV2',[]);return Array.isArray(h)?h.filter(x=>x&&Number.isFinite(x.score)).slice(0,10):[];}
 function records(){const r=readJson('forestHunterDifficultyRecordsV2',{});return r&&typeof r==='object'?r:{};}

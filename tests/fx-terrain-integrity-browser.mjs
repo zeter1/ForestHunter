@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
+import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
+const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
+const seed=Number(process.env.FOREST_WORLD_SEED||123456789)>>>0;
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const page=await browser.newPage({viewport:{width:1000,height:650},deviceScaleFactor:1});
+const errors=[];observePage(page,errors);await installSafePointerLock(page.context(),true);
+await page.addInitScript(s=>{Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};},seed);
+let sourceHash;
+try {
+ await page.route('**/src/game/runtime.js',async route=>{
+  const response=await route.fetch(),raw=process.env.FOREST_FX_BASELINE_RUNTIME?readFileSync(process.env.FOREST_FX_BASELINE_RUNTIME):await response.body();
+  sourceHash=createHash('sha256').update(raw).digest('hex');
+  const source=raw.toString('utf8').replace(/\r\n/g,'\n'),marker='init();\n}';assert.ok(source.includes(marker));
+  const hook="init();\nconst ground=scene.getObjectByName('forest-ground'),rc=new THREE.Raycaster();\nfunction terrainY(x,z){rc.set(new THREE.Vector3(x,10,z),new THREE.Vector3(0,-1,0));const h=rc.intersectObject(ground,false)[0];if(!h)throw Error('missing terrain');return h.point.y;}\nfunction reset(){for(const p of [...FX.pool,...FX.shellPool]){p.active=false;p.mesh.visible=false;}FX.update(2);}\nfunction setup(){\n gamePaused=true;setQuality('medium',true);scene.updateMatrixWorld(true);\n let high=null,low=null,flat=null,slope=null;\n for(let x=-90;x<=90;x+=3)for(let z=-90;z<=90;z+=3){\n  if(isBlocked(new THREE.Vector3(x,0,z),3))continue;\n  const y=terrainY(x,z),grade=Math.abs(terrainY(x+.5,z)-terrainY(x-.5,z));\n  const q={x,z,y,grade};\n  if(!high||y>high.y)high=q;if(!low||y<low.y)low=q;\n  if(!flat||Math.abs(y)<Math.abs(flat.y))flat=q;if(!slope||grade>slope.grade)slope=q;\n }\n const gl=renderer.getContext(),e=gl.getExtension('WEBGL_debug_renderer_info');\n return {sites:{high,low,flat,slope},renderer:gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER),webgl:gl.getParameter(gl.VERSION),extensions:gl.getSupportedExtensions(),quality:SETTINGS.quality};\n}\nfunction sample(site,kind,dt,mode){\n reset();const {x,z,y}=site,offset=kind==='shell'?.02:0,gravity=kind==='shell'?9.8:14;\n const vx=mode==='slope'?4:0,vz=mode==='slope'?-2:0,dy=mode==='cross'?-2:mode==='rise'?2:mode==='slope'?-1:0;\n const nextGround=terrainY(x+vx*dt,z+vz*dt);\n let start=y+offset+.15;\n if(mode==='cross'||mode==='slope')start=nextGround+offset-.01-(dy-gravity*dt)*dt;\n if(mode==='below')start=y+offset-.05;\n if(mode==='rise')start=y+offset+.08;\n if(mode==='air'||mode==='expire')start=y+offset+.35;\n const origin=new THREE.Vector3(x,start,z);\n if(kind==='shell')FX.shell(origin,'pistol',true);\n else if(kind==='blood')FX.impact(origin,true);\n else if(kind==='impact')FX.impact(origin,false);\n else FX.explosion(origin);\n const pool=kind==='shell'?FX.shellPool:FX.pool,p=pool.find(p=>p.active);\n if(!p)throw Error('real spawn failed');\n for(const q of pool)if(q!==p){q.active=false;q.mesh.visible=false;}\n p.vel.set(vx,dy,vz);p.life=mode==='expire'?dt*.5:1;\n if(kind==='shell')p.spin.set(1,2,3);\n const from=p.mesh.position.toArray(),beforeLife=p.life,expectedPos=[x+vx*dt,start+(dy-gravity*dt)*dt,z+vz*dt];\n const endGround=terrainY(expectedPos[0],expectedPos[2]);\n const expectedActive=mode!=='expire'&&!(kind==='shell'&&start<y+offset)&&expectedPos[1]>=endGround+offset;\n FX.update(dt);\n const actual=p.mesh.position.toArray(),active=p.active,visible=p.mesh.visible;\n const displacementError=Math.max(...actual.map((v,i)=>Math.abs(v-expectedPos[i])));\n const actualGround=terrainY(actual[0],actual[2]);\n const ok=active===expectedActive&&visible===expectedActive&&(!expectedActive||(displacementError<1e-8&&Math.abs(p.life-(beforeLife-dt))<1e-8&&Math.abs(p.vel.y-(dy-gravity*dt))<1e-8&&actual[1]>=actualGround+offset-1e-7));\n return {kind,dt,mode,site,from,expectedPos,actual,endGround,actualGround,expectedActive,active,visible,displacementError,ok};\n}\nfunction run(sites){const cases=[];for(const [name,site] of Object.entries(sites))for(const kind of ['shell','blood','impact','explosion'])for(const dt of [.016,.05,.1])for(const mode of ['cross','air','below','rise','slope','expire'])cases.push({name,...sample(site,kind,dt,mode)});return cases;}\nfunction visual(site){\n reset();const {x,z,y}=site;\n playerObj.position.set(x,y+CFG.playerHeight,z+3.4);playerObj.rotation.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(-.35,0,0);\n for(let i=0;i<5;i++)FX.impact(new THREE.Vector3(x+(i-2)*.24,y+.28,z),true);\n for(const p of FX.pool)if(p.active){p.vel.set(0,0,0);p.life=.6;}\n for(let i=0;i<6;i++)FX.shell(new THREE.Vector3(x+(i-2.5)*.24,y+.25,z+.4),'pistol',true);\n for(const p of FX.shellPool)if(p.active){p.vel.set(0,0,0);p.life=1.25;}\n FX.update(.1);scene.updateMatrixWorld(true);environment.renderFrame(camera);\n return {particles:FX.pool.filter(p=>p.active).length,shells:FX.shellPool.filter(p=>p.active).length};\n}\nwindow.__fxTerrainQA={setup,run,visual,reset};\n}";
+  await route.fulfill({response,body:source.replace(marker,hook)});
+ });
+ await page.goto(process.env.FOREST_URL);await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
+ await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'\u0412\u044b\u0439\u0442\u0438 \u043d\u0430 \u043e\u0445\u043e\u0442\u0443'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
+ const setup=await page.evaluate(()=>window.__fxTerrainQA.setup());
+ assert.ok(setup.sites.high.y>.7&&setup.sites.low.y<-.7);
+ const cases=await page.evaluate(s=>window.__fxTerrainQA.run(s),setup.sites);
+ const visuals={};
+ for(const name of ['low','high']){visuals[name]=await page.evaluate(s=>window.__fxTerrainQA.visual(s),setup.sites[name]);await page.screenshot({path:join(out,name+'.png')});}
+ await page.evaluate(()=>window.__fxTerrainQA.reset());
+ const failures=cases.filter(c=>!c.ok),testHash=createHash('sha256').update(readFileSync(new URL(import.meta.url))).digest('hex');
+ writeFileSync(join(out,'fx-terrain-integrity.json'),JSON.stringify({seed,sourceHash,testHash,browser:browser.version(),setup,cases,failures,visuals,errors},null,2));
+ console.log(JSON.stringify({seed,sourceHash,testHash,setup,checks:cases.length,failures:failures.length,examples:failures.slice(0,4),visuals,errors}));
+ assert.deepEqual(errors,[]);assert.equal(failures.length,0,'FX contact must use the actual terrain, not world zero');
+}catch(e){await captureBrowserFailure(browser,'fx-terrain-integrity');throw e;}finally{await browser.close();}

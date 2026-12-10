@@ -10,7 +10,37 @@ const out = mkdtempSync(join(base, 'run-'));
 const serverLog = join(out, 'http.log');
 // Random natural hunts are diagnostic only. The default CI gate uses bounded,
 // reproducible integration fixtures and preserves all previous suites.
-const suites = process.argv.includes('--natural') ? ['natural-hunt'] :
+const coreOnly = process.argv.includes('--actor-core-contact');
+const verticalOnly = process.argv.includes('--actor-vertical-contact');
+const suites = (coreOnly || verticalOnly || process.argv.includes('--actor-camera-integrity')) ? ['actor-camera-integrity-browser'] :
+  process.argv.includes('--actor-attack-exit') ? ['actor-attack-exit-browser'] :
+  process.argv.includes('--boar-relaxed-death') ? ['boar-relaxed-death-browser'] :
+  process.argv.includes('--boar-death-trap') ? ['boar-death-trap-browser'] :
+  process.argv.includes('--death-blood') ? ['death-blood-browser'] :
+  process.argv.includes('--fx-terrain-integrity') ? ['fx-terrain-integrity-browser'] :
+  process.argv.includes('--actor-charge-integrity') ? ['actor-charge-integrity-browser'] :
+  process.argv.includes('--boar-movement-integrity') ? ['boar-movement-integrity-browser'] :
+  process.argv.includes('--knockback-integrity') ? ['knockback-integrity-browser'] :
+  process.argv.includes('--spawn-integrity') ? ['spawn-integrity-browser'] :
+  process.argv.includes('--boar-support') ? ['boar-support-browser'] :
+  process.argv.includes('--world-integrity') ? ['world-integrity-browser'] :
+  process.argv.includes('--light-variants') ? ['light-variants-browser'] :
+  process.argv.includes('--cold-start') ? ['cold-start-browser'] :
+  process.argv.includes('--gpu-performance') ? ['gpu-performance-browser'] :
+  process.argv.includes('--ultra-graphics') ? ['ultra-graphics-browser'] :
+  process.argv.includes('--model-animation-visual') ? ['model-animation-visual-browser'] :
+  process.argv.includes('--post-processing-visual') ? ['post-processing-visual-browser'] :
+  process.argv.includes('--materials-visual') ? ['materials-visual-browser'] :
+  process.argv.includes('--vegetation-visual') ? ['vegetation-visual-browser'] :
+  process.argv.includes('--volumetric-visual') ? ['volumetric-visual-browser'] :
+  process.argv.includes('--weather-visual') ? ['weather-visual-browser'] :
+  process.argv.includes('--lighting-visual') ? ['lighting-visual-browser'] :
+  process.argv.includes('--terrain-visual') ? ['terrain-visual-browser'] :
+  process.argv.includes('--weapon-visual') ? ['weapon-visual-browser'] :
+  process.argv.includes('--boar-visual') ? ['boar-visual-browser'] :
+  process.argv.includes('--natural') ? ['natural-hunt'] :
+  process.argv.includes('--audio') ? ['audio-browser'] :
+  process.argv.includes('--pointer-lock') ? ['pointer-lock-browser'] :
   process.argv.includes('--lifecycle') ? ['lifecycle-browser'] :
   process.argv.includes('--localization') ? ['localization-browser'] :
   process.argv.includes('--performance') ? ['performance-browser'] :
@@ -75,6 +105,8 @@ function runSuite(name, url) {
     ...process.env,
     FOREST_URL: url,
     QA_OUTPUT: dir,
+    ...(coreOnly && name === 'actor-camera-integrity-browser' ? { FOREST_CAMERA_CORE_ONLY: '1' } : {}),
+    ...(verticalOnly && name === 'actor-camera-integrity-browser' ? { FOREST_CAMERA_VERTICAL_ONLY: '1' } : {}),
   };
   return new Promise(resolveResult => {
     const child = spawn(process.execPath, [join('tests', name + '.mjs')], {
