@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,actorQAArgs,actorRendererHook,reportActorRenderer} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:actorQAArgs(['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'])});
 const page=await browser.newPage({viewport:{width:1000,height:650},deviceScaleFactor:1});
 const errors=[];observePage(page,errors);
 await installSafePointerLock(page.context(),true);
@@ -26,7 +26,7 @@ window.__boarSupportQA={
  contract(){
   const errors=[];const size=CFG.worldSize,step=size/28;
   for(let j=0;j<=28;j++)for(let i=0;i<=28;i++)for(const [a,b] of [[0,0],[.2,.3],[.8,.7],[.4,.6]]){if(i+a>28||j+b>28)continue;const x=Math.max(-size/2+.00001,Math.min(size/2-.00001,-size/2+(i+a)*step)),z=Math.max(-size/2+.00001,Math.min(size/2-.00001,-size/2+(j+b)*step));const y=terrainY(x,z);errors.push(Math.abs(y-environment.groundHeight(x,z)));}
-  const cases=[];for(const [x,z] of sites){const y=terrainY(x,z);playerObj.position.set(x,CFG.playerHeight,z);P.vel.y=0;P.onGround=true;keys={};playerStep(.1);const playerError=playerObj.position.y-y-CFG.playerHeight;const ray=new THREE.Ray(new THREE.Vector3(x,10,z),new THREE.Vector3(0,-1,0));const hit=firstObstacleHit(ray,20);playerObj.rotation.set(0,0,0);camera.rotation.set(0,0,0);playerObj.updateMatrixWorld(true);const placed=placeDeployable('trap');const d=deployables.at(-1);const deployError=placed?d.mesh.position.y-terrainY(d.mesh.position.x,d.mesh.position.z)-.02:null;if(placed)removeDeployable(d);cases.push({x,z,y,playerError,groundError:hit?.kind==='ground'?hit.point.y-y:null,deployError});}
+  const cases=[];for(const [x,z] of sites){const y=terrainY(x,z);playerObj.position.set(x,CFG.playerHeight,z);P.vel.y=0;P.onGround=true;keys={};playerStep(.1);const playerError=playerObj.position.y-y-CFG.playerHeight;const ray=new THREE.Ray(new THREE.Vector3(x,10,z),new THREE.Vector3(0,-1,0));const hit=firstObstacleHit(ray,20);playerObj.rotation.set(0,0,0);camera.rotation.set(0,0,0);playerObj.updateMatrixWorld(true);const placed=placeDeployable('trap');const d=deployables.at(-1);const deployError=placed?d.mesh.position.y-terrainY(d.mesh.position.x,d.mesh.position.z)-.012:null;if(placed)removeDeployable(d);cases.push({x,z,y,playerError,groundError:hit?.kind==='ground'?hit.point.y-y:null,deployError});}
   return {oracleSamples:errors.length,oracleMax:Math.max(...errors),cases};
  },
  setup(){
@@ -132,7 +132,13 @@ window.__boarSupportQA={
   enemy=new Boar(new THREE.Vector3(x,0,z),1,false,'normal');boars.push(enemy);
   enemy.mesh.updateMatrixWorld(true);const fire=(localOrigin,localTarget)=>{
    const origin=enemy.mesh.localToWorld(new THREE.Vector3(...localOrigin)),target=enemy.mesh.localToWorld(new THREE.Vector3(...localTarget));
-   const ray=new THREE.Raycaster(origin,target.clone().sub(origin).normalize());const before=enemy.hp;doHit(ray,10,origin,false,{range:20,visualTracer:false,weaponType:'pistol'});return before-enemy.hp;
+   const ray=new THREE.Raycaster(origin,target.clone().sub(origin).normalize());const before=enemy.hp;
+   doHit(ray,10,origin,false,{range:20,visualTracer:false,weaponType:'pistol'});
+   const paused=gamePaused;
+   if(pellets.length!==1||enemy.hp!==before)throw Error('Expected one travelling pistol shot');
+   try{gamePaused=false;advancePellets(.1);}finally{gamePaused=paused;}
+   if(pellets.length)throw Error('Pistol shot did not resolve within the fixture range');
+   return before-enemy.hp;
   };
   const head=fire([0,.91,2.7],[0,.91,.95]),body=fire([0,.74,-2.7],[0,.74,-.08]);
   cleanup();
@@ -141,7 +147,14 @@ window.__boarSupportQA={
    playerObj.position.set(x,y+CFG.playerHeight,z);playerObj.updateMatrixWorld(true);
    const ok=placeDeployable(type);if(!ok){placed.push({type,ok});continue;}
    const d=deployables.at(-1),q=d.mesh.position.clone();enemy=new Boar(q,1,true);boars.push(enemy);
-   const supportError=q.y-terrainY(q.x,q.z)-.02,hp=enemy.hp;
+   const supportError=q.y-terrainY(q.x,q.z)-(type==='trap'?.012:.02),hp=enemy.hp;
+   // A large boss straddles the item when its body centre is above it.
+   // First prove a miss. Then put the authored front hoof over the same point.
+   for(let i=0;i<12;i++)updateDeployables(.1);
+   if(d.triggered||enemy.hp!==hp)throw Error('Centre-only false contact: '+type);
+   enemy.mesh.rotation.y=0;
+   enemy.mesh.position.set(q.x-.28*2.1,0,q.z-.509*2.1);
+   enemy.syncGroundSupport();enemy.mesh.updateMatrixWorld(true);
    for(let i=0;i<12&&!d.triggered;i++)updateDeployables(.1);
    placed.push({type,ok,triggered:d.triggered,damage:hp-enemy.hp,caught:enemy.trappedBy===d,supportError});if(!d.removed)removeDeployable(d);cleanup();
   }
@@ -152,14 +165,53 @@ window.__boarSupportQA={
   cleanup();for(let i=pickups.length-1;i>=0;i--)removePickupAt(i);
   return {index,pickup,head,body,placed,death};
  },
+ placement(){
+  function aim(x,z,yaw=0){
+   const px=x+2.35*Math.sin(yaw),pz=z+2.35*Math.cos(yaw);
+   playerObj.position.set(px,terrainY(px,pz)+CFG.playerHeight,pz);
+   playerObj.rotation.y=yaw;camera.rotation.set(-.5,0,0);playerObj.updateMatrixWorld(true);
+  }
+  // An actual small mossy instance outside the list of movement blockers.
+  const rock=scene.getObjectByName('forest-boulders'),matrix=new THREE.Matrix4();
+  let unblocked=false;
+  for(let i=0;i<rock.count;i++){
+   rock.getMatrixAt(i,matrix);if(matrix.getMaxScaleOnAxis()>1.1)continue;
+   const x=matrix.elements[12],z=matrix.elements[14]+.47;
+   aim(x,z);
+   if(sledPlacement('trap')||isBlocked(sledPoint,.72))continue;
+   const n=deployables.length;
+   if(sledPlacement('mine')!=='sledBlocked'||placeDeployable('mine')||deployables.length!==n)throw Error('Overlapping placement');
+   environment.removeInstance(rock,i);
+   if(!sledPlacement('mine')){unblocked=true;break;}
+  }
+  if(!unblocked)throw Error('No cleared rock site');
+  // Exercise an actual terrain junction. Probe the underside independently of the fitting code.
+  const x=-CFG.worldSize/28,z=0;
+  aim(x,z,.7);
+  if(!placeDeployable('mine'))throw Error('Crease site unavailable');
+  const d=deployables.at(-1),body=d.mesh.children[0];
+  updateDeployables(1.2);d.mesh.updateMatrixWorld(true);
+  if(!d.landed||!body.visible||Math.hypot(d.mesh.position.x-x,d.mesh.position.z-z)>1e-5)throw Error('Wrong landing');
+  const up=new THREE.Vector3(0,1,0),origin=new THREE.Vector3();
+  let samples=0,minGap=Infinity;
+  for(let i=-16;i<=16;i++)for(let j=-16;j<=16;j++){
+   const px=x+i*.04,pz=z+j*.04;
+   rc.set(origin.set(px,-5,pz),up);
+   const hit=rc.intersectObject(body,true)[0];if(!hit)continue;
+   minGap=Math.min(minGap,hit.point.y-terrainY(px,pz));samples++;
+  }
+  removeDeployable(d);
+  return {unblocked,samples,minGap};
+ },
  cleanup
 };
 }`;
-  await route.fulfill({response,body:source.replace(marker,hook)});
+  await route.fulfill({response,body:source.replace(marker,hook.replace('init();','init();\n'+actorRendererHook))});
  });
  await page.goto(process.env.FOREST_URL||'http://127.0.0.1:8765/');
  await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
+ await reportActorRenderer(page,browser);
  const setup=await page.evaluate(()=>window.__boarSupportQA.setup()),results=[];
  const contract=await page.evaluate(()=>window.__boarSupportQA.contract()); console.log(JSON.stringify({contract}));
  const tolerance=.10;
@@ -177,7 +229,9 @@ window.__boarSupportQA={
  console.log(JSON.stringify({movement,combat}));
  const samples=results.flatMap(r=>['spawn','stun','far'].flatMap(phase=>r[phase].feet.map((f,i)=>({index:r.index,key:r.key,phase,hoof:i,...f}))));
  const violations=samples.filter(f=>!Number.isFinite(f.clearance)||Math.abs(f.clearance)>tolerance);
- const report={seed:123456789,browser:browser.version(),setup,contract,movement,combat,boundaries,tolerance,results,samples:samples.length,violations,errors};
+ const placement=await page.evaluate(()=>window.__boarSupportQA.placement());
+ assert.ok(placement.unblocked&&placement.samples>300&&placement.minGap>0&&placement.minGap<.03,JSON.stringify(placement));
+ const report={seed:123456789,browser:browser.version(),setup,contract,movement,combat,placement,boundaries,tolerance,results,samples:samples.length,violations,errors};
  writeFileSync(join(out,'boar-support.json'),JSON.stringify(report,null,2));
  console.log(JSON.stringify({setup,samples:samples.length,violations:violations.length,range:[Math.min(...samples.map(f=>f.clearance)),Math.max(...samples.map(f=>f.clearance))],errors}));
  assert.deepEqual(errors,[]);

@@ -53,6 +53,7 @@
     varying vec2 vUv;
     uniform sampler2D sceneColor,scatter;
     uniform vec3 lightColor;
+    uniform vec4 blastHeat;
     uniform float strength;
     ${depthCode}
     ${globalThis.ForestHunter.game.postFragment}
@@ -62,6 +63,12 @@
       // objects receive only a bounded atmospheric veil, never a white overlay.
       float d=distanceAt(vUv);
       float foreground=smoothstep(2.2,10.0,d);
+      if(blastHeat.w>0.0 && foreground>0.0){
+        vec2 delta=(vUv-blastHeat.xy)/blastHeat.w;
+        float falloff=(1.0-smoothstep(.15,1.0,length(delta)))*(1.0-blastHeat.z*1.25);
+        vec2 bend=vec2(sin(delta.y*27.0-blastHeat.z*18.0),cos(delta.x*19.0+blastHeat.z*12.0));
+        base.rgb=postSample(vUv+bend*.002*falloff*foreground);
+      }
       // Less added energy on the already illuminated sky; retain contrast
       // in front of the forest and its fog instead of bleaching the horizon.
       float skyAttenuation=mix(1.0,.32,smoothstep(70.0,180.0,d));
@@ -74,6 +81,7 @@
   function createVolumetricLighting({THREE,renderer}){
     const supported=renderer.capabilities.isWebGL2||renderer.extensions.has('WEBGL_depth_texture');
     const uv=new THREE.Vector2(),size=new THREE.Vector2(),origin=new THREE.Vector3(),forward=new THREE.Vector3(),point=new THREE.Vector3();
+    const heat=new THREE.Vector4(0,0,0,0);
     const clipRange={value:new THREE.Vector2(.1,800)};
     const post=globalThis.ForestHunter.game.createPostProcessing(THREE);
     let enabled=true,quality='medium',level=0,passes=1,strength=0,samples=0,scale=0,calls=0,triangles=0,sceneCalls=0,sceneTriangles=0;
@@ -98,7 +106,7 @@
         const common={depthTest:false,depthWrite:false,toneMapped:false,vertexShader:quadVertex};
         const derivatives=renderer.capabilities.isWebGL2||renderer.extensions.has('OES_standard_derivatives');
         scatterMaterial=new THREE.ShaderMaterial({...common,fragmentShader:scatterFragment,uniforms:{sceneDepth:{value:colorTarget.depthTexture},clipRange,sunUV:{value:uv},aspect:{value:new THREE.Vector2(1,1)},samples:{value:8},skyDepth:{value:new THREE.Vector2()},sceneColor:{value:colorTarget.texture},...post.uniforms}});
-        compositeMaterial=new THREE.ShaderMaterial({...common,defines:derivatives?{FOREST_POST_DERIVATIVES:1}:{},extensions:{derivatives},fragmentShader:compositeFragment,uniforms:{sceneColor:{value:colorTarget.texture},sceneDepth:{value:colorTarget.depthTexture},scatter:{value:scatterTarget.texture},clipRange,lightColor:{value:new THREE.Color()},strength:{value:0},...post.uniforms}});
+        compositeMaterial=new THREE.ShaderMaterial({...common,defines:derivatives?{FOREST_POST_DERIVATIVES:1}:{},extensions:{derivatives},fragmentShader:compositeFragment,uniforms:{sceneColor:{value:colorTarget.texture},sceneDepth:{value:colorTarget.depthTexture},scatter:{value:scatterTarget.texture},clipRange,blastHeat:{value:heat},lightColor:{value:new THREE.Color()},strength:{value:0},...post.uniforms}});
         scatterScene=new THREE.Scene();compositeScene=new THREE.Scene();
         for(const [scene,material] of [[scatterScene,scatterMaterial],[compositeScene,compositeMaterial]]){
           const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;scene.add(mesh);
@@ -161,7 +169,7 @@
       colorTarget?.dispose();colorTarget?.depthTexture.dispose();scatterTarget?.dispose();
       geometry?.dispose();scatterMaterial?.dispose();compositeMaterial?.dispose();enabled=false;post.setEnabled(false);
     }
-    return {budget,render,dispose,postProcessing:()=>post,setEnabled:value=>{enabled=Boolean(value);},snapshot:()=>({supported,enabled,quality,level,passes,strength,samples,scale,calls,triangles,sceneCalls,sceneTriangles,sunUV:uv.toArray(),post:post.snapshot(),colorSize:passes>1?[colorTarget.width,colorTarget.height]:null,sceneMSAA:passes>1?(colorTarget.samples||0):0,target:passes===3?[scatterTarget.width,scatterTarget.height]:null})};
+    return {heat,budget,render,dispose,postProcessing:()=>post,setEnabled:value=>{enabled=Boolean(value);},snapshot:()=>({supported,enabled,quality,level,passes,strength,samples,scale,calls,triangles,sceneCalls,sceneTriangles,sunUV:uv.toArray(),post:post.snapshot(),colorSize:passes>1?[colorTarget.width,colorTarget.height]:null,sceneMSAA:passes>1?(colorTarget.samples||0):0,target:passes===3?[scatterTarget.width,scatterTarget.height]:null})};
   }
   return {createVolumetricLighting};
 });

@@ -45,13 +45,13 @@
   function createBulletBlood(T, scene, groundHeight) {
     const random = ForestHunter.core.createSeededRng(0xa641f3b2);
     const lastShotByBoar = new WeakMap();
-    const colors = [0x280307,0x420608,0x58080d,0x340b0d].map(hex => new T.Color(hex));
+    const colors = [0x260408,0x380608,0x500a0c,0x31090b].map(hex => new T.Color(hex));
     const dropGeometry = new T.LatheGeometry([
       [0,-.70],[.11,-.44],[.28,-.19],[.48,.06],[.50,.26],[.33,.46],[0,.54]
     ].map(([x,y]) => new T.Vector2(x,y)), 8);
     const drops = Array.from({length:80}, () => ({position:new T.Vector3(), velocity:new T.Vector3(), life:0}));
     const mesh = new T.InstancedMesh(dropGeometry, new T.MeshPhongMaterial({
-      color:0xffffff, specular:0x160406, shininess:44
+      color:0xffffff, specular:0x0e0304, shininess:35
     }), drops.length);
     mesh.name = 'boar-bullet-blood-drops';
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
@@ -161,7 +161,26 @@
       restNormal.subVectors(b,a).cross(c.sub(a)).normalize();
     }
 
-    function findSurface(boar,hit,ray) {
+    // Choose the joint with the strongest influence at this particular skin contact.
+    // Bone references survive changes of mesh detail and the transition into the death pose.
+    function contactBone(skin,triangle) {
+      const {index,attributes:{skinIndex,skinWeight}}=skin.geometry;
+      const influence=new Float32Array(skin.skeleton.bones.length);
+      for(let i=0;i<3;i++){
+        const vertex=index.array[triangle+i];
+        skinIndices.fromBufferAttribute(skinIndex,vertex);
+        skinWeights.fromBufferAttribute(skinWeight,vertex);
+        for(let j=0;j<4;j++)influence[skinIndices.getComponent(j)]+=weights.getComponent(i)*skinWeights.getComponent(j);
+      }
+      return skin.skeleton.bones[influence.indexOf(Math.max(...influence))];
+    }
+    function arrowContact(boar,hit,ray) {
+      const contact={anchor:boar.mesh};
+      findSurface(boar,hit,ray,contact);
+      contact.point=origin.clone();
+      return contact;
+    }
+    function findSurface(boar,hit,ray,attachment=null) {
       origin.copy(hit.point);
       if (hit.face) normal.copy(hit.face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(hit.object.matrixWorld));
       else normal.copy(ray.direction).negate();
@@ -179,10 +198,11 @@
       if (triangle<0) triangle=findTriangle(indices,Infinity,proxyPoint);
       if (triangle<0) return false;
       readSurface(skin,triangle);
+      if(attachment)attachment.anchor=contactBone(skin,triangle);
       return true;
     }
 
-    function hitCorpse(boars,ray,maxDistance) {
+    function hitCorpse(boars,ray,maxDistance,attach=false) {
       let contact=null;
       let limit=maxDistance;
       for (const boar of boars) {
@@ -202,14 +222,16 @@
         limit=distance;
         contact={boar,point:origin.clone(),normal:normal.clone(),restPoint:restPoint.clone(),
           restNormal:restNormal.clone(),restDown:restDown.clone(),distance};
+        if(attach)contact.anchor=contactBone(skin,triangle);
       }
       return contact;
     }
 
     function emit(boar, hit, ray, weaponType, shot, light, prepared=false) {
       const profile = profiles[weaponType];
-      if (lastShotByBoar.get(boar)===shot) return;
-      lastShotByBoar.set(boar,shot);
+      const pellet = weaponType==='shotgun';
+      const repeated = lastShotByBoar.get(boar)===shot;
+      if (repeated && !pellet) return;
 
       const onSkin = prepared||findSurface(boar,hit,ray);
       if (prepared) {
@@ -219,6 +241,13 @@
         restNormal.copy(hit.restNormal);
         restDown.copy(hit.restDown);
       }
+      // Separate skin contacts, but only one spray per boar and volley.
+      if (onSkin) {
+        const holeRadius = profile.holeDiameter/(2*boar.mesh.scale.x);
+        boar.visual.markBulletHit(restPoint,holeRadius,restNormal,restDown,pellet);
+      }
+      if (repeated) return;
+      lastShotByBoar.set(boar,shot);
       origin.addScaledVector(normal,.025);
       const drift = ray.direction.dot(normal);
       direction.copy(ray.direction).addScaledVector(normal,.92-drift).addScaledVector(up,.17).normalize();
@@ -228,11 +257,6 @@
       const reduced = light || distant || !onSkin;
       const count = reduced ? Math.ceil(profile.count*.55) : profile.count;
       const size = profile.strength*(boar.isBoss?1.22:1)*(onSkin?1:.64);
-      if (onSkin) {
-        // The size refers to the game projectile in world units, including on the larger boss.
-        const holeRadius = profile.holeDiameter/(2*boar.mesh.scale.x);
-        boar.visual.markBulletHit(restPoint,holeRadius,restNormal,restDown);
-      }
       for (let i=0; i<count; i++) {
         const drop = drops[nextDrop];
         nextDrop = (nextDrop+1)%drops.length;
@@ -244,8 +268,8 @@
           .addScaledVector(along,(random()-.46)*speed*.83*profile.spread);
         const outward = drop.velocity.dot(normal);
         if (outward<.4) drop.velocity.addScaledVector(normal,.4-outward);
-        drop.size = (.025+random()*.028)*size*(streak?1.24:1);
-        drop.length = drop.size*(streak?3.7+random()*2.6:1+random()*.95);
+        drop.size = (.007+random()*.015)*size*(streak?1.08:1);
+        drop.length = drop.size*(streak?2.45+random()*2.2:1+random()*.72);
         drop.life = drop.duration = (streak?.23:.33)+random()*.17;
         drop.color = colors[Math.floor(random()*colors.length)];
       }
@@ -310,7 +334,7 @@
 
     return {
       supports: weaponType => Object.hasOwn(profiles,weaponType),
-      emit, hitCorpse, update
+      emit, hitCorpse, arrowContact, update
     };
   }
 

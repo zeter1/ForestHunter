@@ -1,10 +1,24 @@
 # R02-C/D — Разрешение контактов камеры и анимированных кабанов
 
-Статус: IN PROGRESS (QA-only; R02 FAIL)
+Статус: BLOCKED / DEFERRED (R02 FAIL; обязательный гейт RF10)
 Приоритет: P0 / CP1
 Обновлено: 2026-12-09T15:18:25.110+03:00
 Основание: [ROADMAP.md](../../docs/ROADMAP.md), [NEXT_SESSION.md](../../docs/NEXT_SESSION.md).
 Дорожная карта остаётся единственным источником обязательного объёма и официального прогресса.
+
+## 2026-12-14T11:36:11+03:00 — owner-approved deferral
+
+Owner-approved order: RF07 → RF08 → RF09 → RF06/R02 → RF10. RF06 remains BLOCKED (deferred R02, B4 only on return; A not approved), no weakened gate. Independent scope only; compare affected baseline; RF10 requires RF06 full two-seed camera and adjacent gates. Progress 5/10 (50%).
+
+Historical B1–B3 rejected; no production candidate. B4 bounded head-height feasibility only on return. No gameplay or test change.
+
+## Контрольная точка R88 / 2026-12-14T11:17:59+03:00
+
+RF06 BLOCKED. B1: камера PASS оба seed, visual FAIL, отклонён. B2: pitch +/- .20/.40 rad, seed 123456789, 4/4 FAIL; лучший +.40: 51/240 eye, 52 conflicts. Исходная копия восстановлена, 123/123 manifest обеих папок, игровой код и исходные тесты не изменены. Исторический следующий шаг: B3 измерить реальные углы и envelope, различить lag vs геометрию, не менять баланс или тесты. Доказательства: [B2 summary](../../qa-output/rf06-r88-pose-b/pitch-b2-20261214-111604/summary.json).
+
+## Контрольная точка R88 / 2026-12-14T11:23:40+03:00 — B3
+
+B3 envelope diagnostics (seed 123456789, run-T0JKuY, exit 1 from unchanged original eye gate): 240 actual poses + 720 direct fixed-target probes, restored geometry exact 240/240, no browser errors, actual GTX 1660 SUPER D3D11. Actual 114 eye/116 conflicts; direct target 102/102 (max .428258 m), target+.20 62/62 (.263412 m), target+.40 45/45 (.174206 m); B2 smoothed +.40 51/52, all 240 inputs matched. Best direct +.40 fails only scale 2.184: attack 17, none 22, recoil 6; stun/chase 0. Baseline actual pitch .001181–.115344, target .002618–.135546; lag attack .017095, none .020203, recoil -.042300 rad. Head z .79 at stun/chase, .888758 attack, .91 none, .861947 recoil. All sampled front-triangle vertices in violating/conflicting cases have head bone weight 1 (not mixed body/head skinning at that face); independent front ray agrees exactly. Lunge/pose geometry remains implicated, not isolated causal proof. No pitch-only solution established within bounded range; no candidate promoted. Diagnostic direct transforms only, no visual/performance/full camera or seed 42 for B3. Next: no repeat B1/B2/B3 or blind larger pitch; evaluate feasibility of small bounded head-height pose correction with separate diagnostic protocol and matched silhouette/transition checks, preserve z/rig.attack, or discuss separately approved A if safe pose is infeasible. RF06 BLOCKED, 50%. Evidence qa-output/rf06-r88-pose-b/envelope-b3-20261214-1120/{protocol.json,summary.json,status.log,run-T0JKuY/actor-camera-envelope-b3/pose-only.json}.
 
 ## Цель
 Создать проверяемый кандидат разрешения контактов, предотвращающий новые проникновения и сохраняющий возможность выхода из существующего перекрытия.

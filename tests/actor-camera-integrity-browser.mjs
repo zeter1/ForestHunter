@@ -3,10 +3,10 @@ import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,actorQAArgs,actorRendererHook,reportActorRenderer} from './browser-diagnostics.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:actorQAArgs(['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'])});
 const page=await browser.newPage({viewport:{width:1000,height:650},deviceScaleFactor:1});
 const errors=[];observePage(page,errors);await installSafePointerLock(page.context(),true);
 const seed=Number(process.env.FOREST_WORLD_SEED||123456789)>>>0;
@@ -207,7 +207,7 @@ function worldWalk(){
  gamePaused=false;keys={ArrowUp:true,ShiftLeft:true};updatePlayer(.1);gamePaused=true;keys={};
  const q=playerObj.position.clone(),actual=q.x-a.x,expected=half-Math.sqrt(r*r-zOff*zOff)-1e-4;
  const minGap=Math.hypot(Math.max(0,Math.min(Math.abs(a.x-c.x),Math.abs(q.x-c.x))*(q.x<c.x?1:0)),zOff)-r;
- return {kind:'world-tree-chord',from:a.toArray(),to:q.toArray(),collider:c,actual,expected,minGap,ok:Math.abs(actual-expected)<1e-6&&minGap>=-1e-8};
+ return {kind:'world-tree-chord',from:a.toArray(),to:q.toArray(),collider:{x:c.x,z:c.z,r},actual,expected,minGap,ok:Math.abs(actual-expected)<1e-6&&minGap>=-1e-8};
 }
 function lifecycleCases(){
  const out=[];
@@ -406,7 +406,7 @@ function constrainedBoss(){
   gamePaused=false;keys={ArrowDown:true};updatePlayer(.05);updateViewMotion(.05);gamePaused=true;b.update(.05,playerObj.position);
   samples.push({frame:i,gap:Math.hypot(playerObj.position.x-t.x,playerObj.position.z-t.z)-r,hp:P.hp,state:b.state,...inspectLoft(b),near:nearPlane(b)});
  }
- keys={};const damage=hp-P.hp;return {tree:t,radius:r,initial,samples,damage,expectedDamage:b.damage};
+ keys={};const damage=hp-P.hp;return {tree:{x:t.x,z:t.z,r},radius:r,initial,samples,damage,expectedDamage:b.damage};
 }
 let activeCase=null;
 window.__cameraQA={
@@ -442,9 +442,10 @@ window.__cameraQA={
 }
 `;
 
- await route.fulfill({response,body:source.replace(marker,hook)});
+ await route.fulfill({response,body:source.replace(marker,hook.replace('init();','init();'+String.fromCharCode(10)+actorRendererHook))});
  });
  await page.goto(process.env.FOREST_URL);await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
+ if(process.env.FOREST_ACTOR_HARDWARE==='1')await reportActorRenderer(page,browser);
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
  const setup=await page.evaluate(()=>window.__cameraQA.setup()),cases=[];
  if(process.env.FOREST_CAMERA_VERTICAL_ONLY==='1'){

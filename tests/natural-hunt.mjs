@@ -67,7 +67,7 @@ try{
  await page.keyboard.press('Escape');
  await start();const initial=await note('start');assert.equal(initial.level,1);assert.equal(initial.kills,0);assert.equal(initial.slots,1);
  await shot('01-start');
- await page.mouse.down();await page.mouse.up();
+ await page.mouse.down({button:'right'});await page.mouse.down();await page.mouse.up();await page.mouse.up({button:'right'});
  await page.waitForFunction(n=>Number(document.querySelector('#cur-ammo').textContent)<n,initial.ammo);
  const fired=await note('shot');result.coverage.shot=true;
  await page.keyboard.press('KeyR');await page.waitForFunction(n=>Number(document.querySelector('#cur-ammo').textContent)>n,fired.ammo,{timeout:15000});
@@ -84,7 +84,7 @@ try{
   await page.mouse.down();await page.mouse.up();await wait(300);const deployed=await note('deployed');result.coverage.deploy=deployed.ammo<equipped.ammo;
   // On easy difficulty the nearby mine is a legitimate starting weapon.
   // Leave the first mine behind while moving away and wait for its reload.
-  if(difficulty==='easy'&&equipped.weapon==='Мина'){
+  if(difficulty==='easy'&&equipped.weapon==='Мина «Крот»'){
    await page.keyboard.down('ShiftLeft');await page.keyboard.down('KeyS');await wait(650);await page.keyboard.up('KeyS');await page.keyboard.up('ShiftLeft');
   }else await page.keyboard.press('Digit1');
  }
@@ -127,7 +127,7 @@ try{
      // Aim from the game's on-screen damage-direction indicator. This only reads
      // visible HUD data and sends normal pointer-lock mouse input.
      const direction=await page.locator('#damage-arrow').evaluate(el=>({visible:el.classList.contains('show'),angle:Number(el.style.transform.match(/rotate\((-?[\d.]+)deg\)/)?.[1])}));
-     const tactical=last.weapon==='Мина'||last.weapon==='Капкан';
+     const tactical=last.weapon==='Мина «Крот»'||last.weapon==='Капкан';
      if(tactical){
        if(direction.visible&&Number.isFinite(direction.angle)&&Date.now()-turnAt>1000){
          await turn(direction.angle*Math.PI/180/.002,0);turnAt=Date.now();
@@ -165,7 +165,7 @@ try{
              await page.keyboard.press('Digit1');await retreat(650,true);nextTacticalAt=Date.now()+2600;
            }else{
              await aim(target);await wait(35);
-             await page.mouse.down();await page.mouse.up();
+             await page.mouse.down({button:'right'});await page.mouse.down();await page.mouse.up();await page.mouse.up({button:'right'});
              result.combatActions.push({type:'shot',target,weapon:last.weapon,ammo:last.ammo});
              if(target.width>28)await retreat(220,target.width>48);
            }

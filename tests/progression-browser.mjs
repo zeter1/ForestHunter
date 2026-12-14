@@ -5,7 +5,8 @@ import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const hardwareQA=process.env.FOREST_PROGRESSION_HARDWARE==='1';
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl',...(hardwareQA?['--use-angle=d3d11','--disable-software-rasterizer']:['--enable-unsafe-swiftshader']),'--ignore-gpu-blocklist']});
 const url=process.env.FOREST_URL||'http://127.0.0.1:8765/';
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const mode=process.argv[2]||'all';
@@ -15,6 +16,7 @@ async function scenario(name,run){
  const context=await browser.newContext({viewport:{width:1000,height:650}}),page=await context.newPage();
  const errors=[];
  await installSafePointerLock(context);
+ if(process.env.FOREST_WORLD_SEED){const seed=Number(process.env.FOREST_WORLD_SEED)>>>0;console.log(name+' seed',seed);await context.addInitScript(initial=>{let seed=initial;Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};},seed);}
  observePage(page,errors);
  try{
   // Controlled inputs, real production reward, XP, upgrade and pointer-lock handlers.
@@ -25,6 +27,7 @@ async function scenario(name,run){
    const hook=String.raw`
 init();
 window.__progressQA={
+ rendererProof:()=>{const gl=renderer.getContext(),e=gl.getExtension('WEBGL_debug_renderer_info');return {unmasked:!!e,renderer:e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)};},
  setup:()=>{
   for(const b of boars){b.removed=true;scene.remove(b.mesh);}
   boars=[];_boarMeshes=[];spawnTimer=-1e9;
@@ -44,6 +47,7 @@ window.__progressQA={
   await page.goto(url);await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
   await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();
   await page.waitForFunction(()=>!!document.pointerLockElement);
+  if(hardwareQA){const proof=await page.evaluate(()=>window.__progressQA.rendererProof());console.log(name+' WebGL renderer',JSON.stringify(proof));assert.ok(proof.unmasked&&/ANGLE.*D3D11|ANGLE.*Direct3D11/i.test(proof.renderer)&&!/swiftshader|software|basic render|llvmpipe/i.test(proof.renderer),JSON.stringify(proof));}
   await page.evaluate(()=>window.__progressQA.setup());
   const snap=()=>page.evaluate(()=>window.__progressQA.snapshot());
   await run(page,snap);

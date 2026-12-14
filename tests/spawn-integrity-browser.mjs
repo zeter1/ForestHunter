@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,actorQAArgs,actorRendererHook,reportActorRenderer} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:actorQAArgs(['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'])});
 const page=await browser.newPage({viewport:{width:1000,height:650},deviceScaleFactor:1});
 const errors=[];observePage(page,errors);
 await installSafePointerLock(page.context(),true);
@@ -19,7 +19,7 @@ try{
   const hook=String.raw`init();
 const qaGround=scene.getObjectByName('forest-ground');
 const qaRay=new THREE.Raycaster();
-const qaColliders=()=>[..._treeColliders.map(c=>({x:c.x,z:c.z,r:1.6,kind:'tree'})),...structureBoxes.map(c=>({...c,kind:'structure'}))];
+const qaColliders=()=>[..._treeColliders.map(c=>({x:c.x,z:c.z,r:1.6,kind:'tree'})),...structureBoxes.map(c=>({x:c.x,z:c.z,r:c.r,h:c.h,kind:'structure'}))];
 const qaClearance=(p,extra)=>qaColliders().reduce((best,c)=>{const gap=Math.hypot(p.x-c.x,p.z-c.z)-c.r-extra;return gap<best.gap?{gap,collider:c}:best;},{gap:Infinity});
 const qaPos=(x,z)=>new THREE.Vector3(x,0,z);
 const qaGroundY=p=>{qaRay.set(new THREE.Vector3(p.x,10,p.z),new THREE.Vector3(0,-1,0));return qaRay.intersectObject(qaGround,false)[0].point.y;};
@@ -51,7 +51,7 @@ window.__spawnQA={
   }
   if(!qaTree)throw Error('No actual isolated tree margin fixture');
   const gl=renderer.getContext(),e=gl.getExtension('WEBGL_debug_renderer_info');
-  return {initial,tree:qaTree,margin:qaMargin.toArray(),trees:_treeColliders.length,structures:structureBoxes.length,renderer:gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER),webgl:gl.getParameter(gl.VERSION)};
+  return {initial,tree:{x:qaTree.x,z:qaTree.z,r:qaTree.r,h:qaTree.h},margin:qaMargin.toArray(),trees:_treeColliders.length,structures:structureBoxes.length,renderer:gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER),webgl:gl.getParameter(gl.VERSION)};
  },
  fallback(kind){
   qaClean();const dist=kind==='boss'?50:kind==='initial'?32:CFG.spawnRadiusMin,center=qaPos(qaTree.x-dist,qaTree.z);
@@ -122,12 +122,13 @@ window.__spawnQA={
  }
 };
 }`;
-  await route.fulfill({response,body:source.replace(marker,hook)});
+  await route.fulfill({response,body:source.replace(marker,hook.replace('init();','init();\n'+actorRendererHook))});
  });
  await page.goto(process.env.FOREST_URL||'http://127.0.0.1:8765/');
  await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
 
+ await reportActorRenderer(page,browser);
  const setup=await page.evaluate(()=>window.__spawnQA.setup());
  const results={setup,worldSeed};
  for(const kind of ['normal','boss','initial']){

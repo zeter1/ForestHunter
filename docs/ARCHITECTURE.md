@@ -4,25 +4,33 @@
 
 Forest Hunter развивается как browser-first Three.js/WebGL FPS с постепенным extraction subsystem boundaries. В 2.2 runtime ещё сильнее отделён от deterministic simulation: AI transitions, stochastic damage roll, reload/deployable timelines и hit ordering можно replay-ить без WebGL.
 
+## Навигация и границы
+
+[CODE_MAP.md](CODE_MAP.md) — индекс владельцев, символов и тестов. Используйте `node scripts/code-map.mjs <символ>` для динамического поиска; `--file src/путь` ограничивает чтение, `--file index.html` находит inline HUD и bootstrap. Контракты охоты (`hunt-contracts.js`) отвечают за выбор и прогресс; runtime сохраняет состояние, выдачу наград и HUD. `tree-spatial-index.js` хранит координаты деревьев по ячейкам и сохраняет порядок обхода; runtime сохраняет Three.js-коллайдеры и правила столкновений. `runtime-cache.js` изолирует существующее поведение Cache API, не включает Service Worker. Все три файла загружаются перед runtime в classic-script порядке.
+
+RF04.c: combat-rules владеет также упорядоченными порогами звуков magazine/grom (reloadCueNames); runtime владеет временем, состоянием выбранного оружия, raven visual timer и фактическими эффектами. Arrow/rocket attachments, sweep и очистка моделей остаются рядом с Three.js сценой; deployable age/target rules уже вынесены.
+
+RF04.b: `combat-rules.js` владеет временным порядком событий moving-pellet frame (initial stable sort, resweep после invalidation, строгое < при reinsert, stop только после apply); `runtime.js` владеет единственной очередью pellets, геометрией sweep, фактическими эффектами, наградами и жизнью tracer. Scheduler не создаёт постоянного состояния и не использует Three.js/RNG.
+
 ## Bootstrap
 
 `index.html` загружает:
 
 1. `src/core/storage.js` — localStorage JSON boundary.
 2. `src/core/seeded-rng.js` — deterministic PRNG для regression replay.
-3. `src/game/config.js` — world/gameplay constants.
-4. `src/game/progression.js` — upgrades и XP transitions.
+3. `src/game/config.js` — world/gameplay constants; `src/game/player-rules.js` — pure movement-speed and pointer-lock intent, lazy upgrade visibility read; runtime owns input/DOM/timing/effects (RF06.c R77).
+4. `src/game/progression.js` — upgrades, XP transitions, цены, запасы и чистые расчёты торговли: `shopPurchasePlan`, `shopPurchaseQuote` (пополнение на копии запаса), `shopCartAddition` (план одной правки). `createShopCart` владеет единственной Map и версией; операции add/adjust/remove/clear/reprice вызываются runtime/DOM. Runtime владеет guard, проверкой версии checkout, атомарным commit, Three.js моделями оружия, историей и эффектами. DOM хранит фильтр, выбранное количество каталога и фокус; не дублирует stockOffer/shopSaleOffer. RF03.c1/c2 R68 приняты; RF03.d R69 PASS.
 5. `src/game/performance.js` — чистые frame meter, адаптивная политика и режим рендера.
-6. `src/assets/forest-boulder.js` — mesh-data мшистого валуна; `src/assets/forest-boar.js` — пять вариантов оригинальной геометрии, сгенерированных офлайн Blender; `src/assets/boar-visual.js` — кеш immutable BufferGeometry, процедурная шерсть, visual-only attachment; `src/assets/weapon-visual.js` — косметические модели первого лица и pickup, кеш материалов/геометрии, локальные текстуры и позы; `src/assets/terrain-detail.js` — детерминированный albedo/normal и локальные instanced batches подстилки; `src/game/weather.js` — visual weather state, rain pool and wind uniforms; `src/game/volumetric.js` — depth-aware screen-space light scattering; `src/game/environment.js` — terrain/instancing/decorations/LOD.
+6. `src/assets/forest-boulder.js` — mesh-data мшистого валуна; `src/assets/forest-boar.js` — пять моделей с общим скелетом, двумя уровнями детализации и встроенными картами шерсти из `art-source/boar-coat.png` и `art-source/boar-tufts.png`. Их собирает `scripts/build-boar-assets.py` в Blender; `src/assets/boar-mesh.js` — fallback/proxy model factory, explicit THREE/variant inputs, optional skinned attachment; scene, raycast, actor lifetime remain runtime; `src/assets/boar-visual.js` — общая геометрия, карта шерсти в исходных координатах кожи, постановка ног по рельефу и тени стада; `src/assets/weapon-visual.js` — косметические модели первого лица и pickup, кеш материалов/геометрии, локальные текстуры и позы; `src/assets/terrain-detail.js` — детерминированный albedo/normal и локальные instanced batches подстилки; `src/game/weather.js` — visual weather state, rain pool and wind uniforms; `src/game/volumetric.js` — depth-aware screen-space light scattering; `src/game/environment.js` — terrain/instancing/decorations/LOD.
 7. `src/ai/config.js` — difficulty/variants.
-8. `src/ai/boar-brain.js` — boar state simulation + attacker/queue/charge policy.
+8. `src/ai/boar-brain.js` — состояния, сектор удара, очередь атак, рывок, характеристики, выбор места появления и ограниченный поиск пути A* (`findBoarRoute`). В `src/game/runtime.js` класс `Boar` оценивает видимость и шум, передаёт скорость в `boar-visual.js`. Функция `pursuitWaypoint` выбирает направление и очередь у входа, `routeBoar` проверяет отрезки движения по коллайдерам. Функция `ramShopDoor` применяет удар к двери конкретного магазина. Поле `door.broken` отключает створки для движения, обзора и взаимодействий. За трещины и падение рам отвечает `createDoorDamage` в `src/assets/shop-visual.js`. В runtime функции `reserveBoarLanding` и `updateCorpsePose` согласуют положение тела, головы и соседних животных с рельефом и полом. Сценарии проверяет `tests/boar-pursuit-browser.mjs`.
 9. `src/weapons/config.js` — weapon definitions.
-10. `src/weapons/geometry.js` — collision geometry.
-11. `src/weapons/combat-rules.js` — fire/damage/reload/deployable/hit-order simulation.
+10. `src/weapons/geometry.js` — pure collision geometry (circle/box sweep, convex support gap/sweep); runtime owns world traversal and actor mutation.
+11. `src/weapons/combat-rules.js` — fire/damage/reload/deployable/hit-order simulation. Для арбалета, дробовика, АКМ, СВД и базуки `weaponFireGate` проверяет прицеливание даже при бесконечном запасе. Для арбалета и базуки дополнительно учитывается остаток перезарядки. У АКМ проверка действует и на продолжение очереди. Отпускание ПКМ или смена слота сбрасывает очередь до нового нажатия ЛКМ. При отказе `shoot()` сбрасывает запрос выстрела. Только новый клик может выпустить стрелу. В `runtime.js` функция `advanceArrows` проверяет пройденный за кадр отрезок и применяет результат через `resolveShot` при контакте. Модуль `src/assets/boar-hit-effects.js` определяет точку на анимированной поверхности и кость для привязки стрелы.
 12. `src/audio/audio-system.js` — Web Audio.
 13. `src/ui/dom-cache.js` — DOM cache.
 14. `src/ui/game-locale.js` — словарь RU/EN с ключами и параметрами для игровых сообщений.
-15. `src/ui/hud-model.js` — HUD model с явным параметром языка.
+15. `src/ui/hud-model.js` — HUD model с явным параметром языка; чистые selectNavigatorShop/buildNavigatorModel выбирают цель, рассчитывают дистанцию, bearing/heading и statusKey. Runtime хранит выбранную цель/режим, локализует и обновляет DOM/экран, cycleNavigator использует возвращённый target. CanvasTexture/cache — navigator-visual.js. R88: createShopGuideState owns visit identity, active-time countdown and visibility/reset; runtime retains DOM, locale, shop entry/exit effects and timer calls. No new script.
 16. `src/ui/menu-icons.js` — набор оригинальных SVG-иконок.
 17. `src/ui/menu-locale.js` — локализация меню RU/EN.
 18. `src/ui/menu-controller.js` — диалог, общий компонент настроек, предпочтения, клавиши, рекорды, история.
@@ -34,6 +42,52 @@ CSS меню вынесен в `src/styles/menu.css`; `src/assets/` хранит
 
 Галочки помощи в охоте по умолчанию выключены и хранятся в `forestHunterUi2`. Runtime проверяет бессмертие в обработчике урона, а бесконечный арсенал выдаёт недостающие предметы на время режима. Боезапас обычного оружия хранится числом и во время режима сохраняется при выстрелах. Подобранный предмет остаётся после выключения режима, остальные выданные предметы убираются из инвентаря.
 
+
+### Игровая модель слота 2
+
+[Генератор](../scripts/build-bizon.py) запускается из корня проекта командой `blender -b --factory-startup --python scripts/build-bizon.py`. Перед повторной сборкой сохраните ручные правки отдельно. Скрипт перезаписывает [сцену Blender](../art-source/bizon.blend) и [данные модели](../src/assets/bizon.js). Модель для мира упрощена. Для вида от первого лица [визуальный модуль](../src/assets/weapon-visual.js) связывает перчатки и рукава с анимациями, включая осмотр по V.
+
+### Игровая модель слота 4
+
+[Генератор Blender](../scripts/build-akm.py) создаёт [редактируемую сцену](../art-source/akm.blend) и [упакованные сетки](../src/assets/akm.js). Повторная генерация заменяет оба файла. Перед правкой сцены вручную сохраните отдельную копию. Скрипт модели загружается до [визуального слоя](../src/assets/weapon-visual.js). В нём собраны позы, материалы и общие с «Егерем» перчатки. Осмотр доступен на свободной клавише V при включённых анимациях.
+
+В [игровом цикле](../src/game/runtime.js) дробь, пули ПП, АКМ и СВД используют одну очередь полёта. Тип и номер события сохраняются при смене слота. Порядок контактов определяется временем внутри кадра. При бесконечном запасе отдельный счётчик запускает только анимацию, которую может прервать выстрел. [Браузерные проверки](../tests/weapon-visual-browser.mjs) охватывают все четыре слота.
+
+### СВД «Тайга» в слоте 5
+
+[Генератор Blender](../scripts/build-taiga.py) создаёт [сцену](../art-source/taiga.blend) и [сетки с запечёнными тенями](../src/assets/taiga.js). Повторный запуск заменяет оба файла. Перед ручной правкой сцены сохраните копию. [Визуальный слой](../src/assets/weapon-visual.js) управляет перчатками, осмотром по V, перезарядкой и движением модели.
+
+[Оптика](../src/assets/taiga-optic.js) рисует мир отдельной камерой на стекле модели, пока линза открыта. Увеличение меняет только эту камеру. [Игровой цикл](../src/game/runtime.js) направляет прокрутку в оптику при зажатой ПКМ и восстанавливает обзор при смене слота и паузе. [Проверка управления](../tests/combat-browser.mjs) охватывает диапазон, сохранение кратности и возврат колеса к переключению слотов.
+
+### Базука «Гром-7» в слоте 7
+
+[Генератор Blender](../scripts/build-grom.py) берёт перчатки из [сцены «Тайги»](../art-source/taiga.blend) и перезаписывает [сцену «Грома»](../art-source/grom.blend) и [игровые сетки](../src/assets/grom.js). Перед ручной правкой сцены сохраните копию. [Анимация рук](../src/assets/weapon-visual.js) использует одну модель ракеты для перезарядки и готовой позы. Видимость зависит от состояния слота.
+
+[Игровой цикл](../src/game/runtime.js) проверяет контакт на каждом пройденном отрезке. [Объёмные эффекты](../src/assets/grom-effects.js) вычисляют цвет и поглощение света вдоль луча через трёхмерное поле плотности. Качество, расстояние и режим уменьшенного движения ограничивают число выборок. Отдельно рисуются пыль и частицы. Лимит составляет пять облаков, 26 очагов и 84 небольших обломка окружения вне магазинов. Доски и камни отрисовываются двумя группами экземпляров. При загрузке и смене режима теней игра заранее готовит материалы эффектов. Вспышка, взрыв и ближайшее пламя по очереди используют один источник света.
+
+При прямом попадании в кабана [игровой цикл](../src/game/runtime.js) снимает оставшееся здоровье цели до расчёта урона по площади. Огонь следует за фрагментами до 20 игровых секунд. Дополнительного урона от огня нет. При попадании в разрушаемый предмет, кроме магазина и дерева, игра убирает его с карты до следующей охоты и переносит основание огня на рельеф. [Подпалины](../src/assets/surface-impacts.js) остаются до 180 игровых секунд, одновременно видно до 12 отметин.
+
+[Среда](../src/game/environment.js) сохраняет индексы ствола, кроны и корней. Удаление экземпляра сохраняет индексы соседей. Функция `destroyScenery` удаляет препятствия из таблиц столкновений, убирает связанные следы и обновляет маршрут. После разрушения единственного магазина навигатор показывает лагеря. [Каталог](../src/game/progression.js) задаёт базовую цену в 600 за две ракеты. При обратной продаже магазин платит 15 % базовой цены этой пачки, чтобы перепродажа базуки со стартовым запасом оставалась убыточной.
+
+### Магазин у старта
+
+[Среда](../src/game/environment.js) резервирует площадку с центром (0, −25), крыльцо и подход до размещения растительности. [Функция createShops](../src/game/runtime.js) создаёт один магазин с ID 1. Зал занимает 14 × 10 м. Относительно центра площадки вход остался на Z = 3,5 м, задняя стена находится на Z = −6,5 м. F2 возвращает к магазину после выбора лагеря.
+
+[Сцена Blender](../art-source/arsenal.blend) содержит две камеры, мебель и примеры выкладки. Коллекция In-game preview нужна для просмотра. В игре продавец, ценники и товары создаются заново. [Генератор](../scripts/build-arsenal.py) строит сцену и [локальную библиотеку геометрии](../src/assets/arsenal.js). Для пересборки сначала сохраните отдельную копию обоих файлов. В корне проекта выполните `blender -b --factory-startup --python-exit-code 1 -P scripts/build-arsenal.py -- --replace-arsenal`. Генератор сохраняет коллекцию образцов, остальную сцену строит по параметрам скрипта. Ручные изменения вне коллекции при этом заменяются.
+
+[Модель магазина](../src/assets/shop-visual.js) объединяет детали по материалам. Вдоль левой стены расположено шесть витрин, вдоль правой девять, на двух отдельных столах ещё три товара. Для каждого доступны две цели выбора, модель и ценник. [Игровой цикл](../src/game/runtime.js) проверяет, что игрок стоит в зале и видит выбранную цель на расстоянии до 2,55 м. Перегородки, мебель и створки ограничивают видимость. E покупает одну единицу без паузы. Когда E назначена другой команде, используется F4. У прилавка та же клавиша открывает каталог. Оба способа покупки используют [общий расчёт сделки](../src/game/progression.js) и один запас магазина.
+
+### Двери и голос продавца
+
+Обе створки изначально открыты внутрь. [Игровой цикл](../src/game/runtime.js) проверяет свободный ход каждой створки. При входе звучит колокольчик и плавно снижается громкость фона. Если дверь остаётся открытой семь игровых секунд, продавец один раз за визит просит её закрыть. Закрытие и выход сбрасывают отсчёт. Пауза и каталог приостанавливают его.
+
+[Озвучка RU и EN](../src/audio/shop-voice.js) встроена в игру в виде моно MP3. [Аудиосистема](../src/audio/audio-system.js) декодирует её при первом обращении и воспроизводит через канал эффектов. Текст `shopDoorWarning` находится в [словаре игры](../src/ui/game-locale.js) и доступен при отключённом звуке.
+
+### Пожар магазина и падение деревьев
+
+[Модель магазина](../src/assets/shop-visual.js) получает отдельные секции стен, скатов и содержимого для расчёта обрушения. [Игровой цикл](../src/game/runtime.js) проверяет контакт с геометрией крыши. При попадании магазин сразу исключается из торговли и навигации. Уцелевшие секции временно перекрывают проход и принимают повторные попадания. При падении секции её преграда снимается. Огни следуют за местом крепления на детали. Огонь гаснет к 20-й игровой секунде, очистка завала происходит на 30-й. Опора при укладке деталей рассчитывается по высоте рельефа и приблизительной высоте завала. Проверки этапов находятся в [тесте боя](../tests/combat-browser.mjs).
+
+[Среда](../src/game/environment.js) разделяет ствол по высоте контакта и распределяет ветви по ярусам их крепления. Части кроны используют общие буферы. [Эффекты](../src/assets/grom-effects.js) привязывают два очага к сторонам излома на 20 игровых секунд. Если оставшийся ствол выше 1,35 м, он сохраняет преграду и принимает повторные попадания. Удар в тот же торец снова зажигает его. Низкий пень и упавшая верхушка убираются через 30 игровых секунд. Упавшие деревья и осевший завал декоративны. Когда эффекты исчезают, уничтоженные объекты не возвращаются до следующей охоты.
 
 ## Локализация
 
@@ -230,6 +284,8 @@ Specialist 2K PASS: qa-output/cycle-09-2k-specialist/run-asCd9W/model-animation-
 - scripts/build-boar-assets.py → art-source/forest-boars.blend / src/assets/forest-boar.js: Blender 5.2.2, две сетки LOD, неизменные первые 10 индексов, три добавленные кости. Геометрия/веса генерируются, боевые коллайдеры остаются отдельно.
 - src/assets/boar-visual.js: локальный двухзвенный решатель ног, stance/swing, ограничение частоты и длины шага, сглаживание, вторичные движения; Reduced Motion уменьшает амплитуду. Боевые состояния не определяются визуальной анимацией.
 - src/assets/weapon-visual.js: отдельные first-person/pickup кеши, профильные оболочки, геометрия хвата, рукав следует кисти, отдельные подвижные косметические детали, pose-based anchors. Общие geometry/material/texture отмечены для защиты от преждевременного dispose.
+- Для «Егеря» и общей манжеты исходная геометрия задана в [scripts/build-eger.py](../scripts/build-eger.py). Запуск в Blender с чистой сценой перезаписывает редактируемую [сцену](../art-source/eger.blend) и [данные для Three.js](../src/assets/eger.js). Сохраните ручные изменения сцены отдельно перед генерацией. Анимация в игре задаётся в weapon-visual.js по времени выстрела и доле перезарядки.
+- В src/game/runtime.js дробинки проходят отрезок за игровой кадр. Порядок контактов внутри кадра зависит от пройденного пути. Залп хранит идентификатор и общий учёт попадания в голову. Пул видимых следов независим от расчёта урона. Эффекты на поверхностях обрабатывает src/assets/surface-impacts.js.
 - src/assets/surface-materials.js: scoped visual RNG для создания новых визуальных ресурсов. src/game/runtime.js: передача reduced/moving/running, визуальные FX origins, поза deploy только после успешного игрового действия, equip через игровой кадр вместо независимого RAF; raycast остаётся от камеры.
 - tests/model-animation-visual-browser.mjs: новый специализированный тест, зарегистрирован в scripts/run-browser-qa.mjs и scripts/validate-structure.mjs; tests/boar-visual-browser.mjs ожидает 13 костей вместо 10.
 

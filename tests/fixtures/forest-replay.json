@@ -79,6 +79,71 @@
       "totalAmmo": 0
     }
   },
+  "projectileFrame": {
+    "projectiles": [
+      {
+        "id": "late",
+        "time": 3,
+        "target": "prop",
+        "replacement": 4
+      },
+      {
+        "id": "first",
+        "time": 1,
+        "target": "boar"
+      },
+      {
+        "id": "tie",
+        "time": 1,
+        "target": "boar",
+        "replacement": 4
+      },
+      {
+        "id": "prop",
+        "time": 2,
+        "target": "prop"
+      },
+      {
+        "id": "corpse",
+        "time": 3.5,
+        "target": "boar",
+        "corpse": true
+      },
+      {
+        "id": "equal",
+        "time": 4
+      },
+      {
+        "id": "stop",
+        "time": 5
+      },
+      {
+        "id": "tail",
+        "time": 6
+      }
+    ],
+    "expected": {
+      "firstFrame": [
+        "first",
+        "prop",
+        "corpse",
+        "late",
+        "tie",
+        "equal",
+        "stop"
+      ],
+      "remaining": [
+        "tail"
+      ],
+      "secondFrame": [
+        "tail"
+      ],
+      "resweeps": [
+        "tie",
+        "late"
+      ]
+    }
+  },
   "hitSelection": [
     {
       "input": {

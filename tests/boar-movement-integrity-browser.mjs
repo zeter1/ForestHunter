@@ -22,7 +22,7 @@ try{
   assert.ok(source.includes(marker));
   const hook=String.raw`init();
 const qp=(x,z)=>new THREE.Vector3(x,0,z);
-const qc=()=>[..._treeColliders.map(c=>({x:c.x,z:c.z,r:1.6,kind:'tree'})),...structureBoxes.map(c=>({...c,kind:'structure'}))];
+const qc=()=>[..._treeColliders.map(c=>({x:c.x,z:c.z,r:1.6,kind:'tree'})),...structureBoxes.map(({x,z,r})=>({x,z,r,kind:'structure'}))];
 const extra=b=>b.isBoss?1.25:.55+Math.max(0,(b.variant?.scale||1)-1);
 function gap(a,b,e,cs=qc()){
  const dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz;

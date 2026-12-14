@@ -20,6 +20,7 @@
     uniform float age;
     uniform float seed;
     uniform float steps;
+    uniform float sobol;
 
     float hash3(vec3 p) {
       p=fract(p*0.1031);
@@ -47,6 +48,13 @@
         n=mix(n,cloud(p*8.6+vec3(0.0,-age,seed)),.26);
         float core=max(0.0,1.0-dot(q,q));
         float wisps=core*core*smoothstep(.22,.74,n+core*.22);
+        if(sobol>0.0){
+          float curl=sin(p.y*6.4+age*4.5+seed)*.24;
+          float ribbon=exp(-48.0*pow(abs(p.x+curl+.14*(n-.5)),2.0));
+          float split=exp(-62.0*pow(abs(p.x-.41-curl*.55),2.0));
+          wisps*=.055+1.48*ribbon+.84*split;
+          return vec4(mix(vec3(.20,.24,.28),vec3(.54,.57,.60),n),wisps*2.7);
+        }
         return vec4(mix(vec3(.20,.23,.22),vec3(.37,.40,.39),n),wisps*2.35);
       #else
         float t=clamp(p.z*.5+.5,0.0,.999);
@@ -56,7 +64,7 @@
         for(int i=0;i<4;i++) {
           float branch=float(i);
           float tip=.52+.36*hash3(vec3(branch+1.0,seed,2.0));
-          float a=branch*1.62+seed;
+          float a=branch*1.62+seed+sobol*(.36*sin(seed+3.0*branch)+age*.28);
           float u=min(t/tip,.999);
           vec2 curve=vec2(cos(a+.24*u),sin(a+.24*u))*(.21*u+.53*u*u);
           heat=max(heat,tongue(q-curve,u,.20)*(1.0-smoothstep(tip-.075,tip,t))*.90);
@@ -65,6 +73,10 @@
         float hot=smoothstep(.26,.86,heat);
         vec3 color=mix(vec3(1.0,.17,.018),vec3(1.0,.92,.72),hot);
         float body=max(heat*(.60+.56*n)-.045,0.0);
+        if(sobol>0.0){
+          color=mix(vec3(1.,.24,.028),vec3(1.,.96,.79),smoothstep(.17,.67,heat));
+          body*=1.24-.56*age;
+        }
         float aura=.105*exp(-3.2*dot(p.xy,p.xy))*(1.0-t);
         float sideFade=1.0-smoothstep(.78,1.0,max(abs(p.x),abs(p.y)));
         return vec4(color,extinction*sideFade*(body*3.2+aura));
@@ -98,7 +110,7 @@
     const material=new T.ShaderMaterial({
       defines:smoke?{SMOKE:1}:{},vertexShader:vertex,fragmentShader:fragment,
       transparent:true,depthWrite:false,toneMapped:false,
-      uniforms:{strength:{value:0},age:{value:0},seed:{value:0},steps:{value:12}}
+      uniforms:{strength:{value:0},age:{value:0},seed:{value:0},steps:{value:12},sobol:{value:0}}
     });
     const mesh=new T.Mesh(geometry,material);
     mesh.visible=false;

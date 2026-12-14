@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,combatQAArgs,installCombatQASeed,combatRendererHook,reportCombatRenderer} from './browser-diagnostics.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const high=process.env.FOREST_FRAGMENT_HIGH==='1';
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,chromiumSandbox:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,chromiumSandbox:true,args:combatQAArgs(['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'])});
 const page=await browser.newPage({viewport:high?{width:1280,height:720}:{width:1000,height:650}});
 const errors=[];observePage(page,errors);await installSafePointerLock(page.context(),true);
+await installCombatQASeed(page);
 try{
   await page.route('**/src/game/runtime.js',async route=>{
     const response=await route.fetch(),source=(await response.text()).replace(/\r\n/g,'\n'),marker='init();\n}';
@@ -49,6 +50,67 @@ window.__deathTrapQA=()=>{
   for(let i=0;i<120;i++){b.update(.1,pp);updateDeployables(1);}
   const trapped={caught,move:b.mesh.position.distanceTo(start),hpLoss:hp-b.hp,killDelta:P.kills-kills,stillHeld:b.trappedBy===trap&&!trap.removed};
   b.takeDmg(b.hp+1,null,{weaponType:'pistol'});trapped.released=trap.removed&&!b.trappedBy;hide(b);
+  // A near miss by the body must not freeze it. Check all variants on a real hoof.
+  const heldVariants=[];
+  for(const key of ['normal','runner','armored','rabid','boss']){
+    const actor=spawn(point,key);actor.mesh.rotation.y=0;actor.syncGroundSupport();
+    const s=actor.mesh.scale.x,mesh=buildDeployableMesh('trap');
+    mesh.position.copy(point);mesh.position.x+=s*.28+.73;
+    const t={type:'trap',id:1,mesh,age:1,armTime:.4,triggered:false};
+    scene.add(mesh);deployables.push(t);updateDeployables(.05);
+    const miss=!t.triggered;
+    mesh.position.set(point.x+s*.28,point.y+.02,point.z+s*.509);
+    updateDeployables(.05);
+    const hp=actor.hp;
+    for(let i=0;i<8;i++){actor.update(.05,pp);updateDeployables(.05);}
+    heldVariants.push({key,miss,held:actor.trappedBy===t&&t.contact.index===0,steady:hp===actor.hp&&t.mesh.children[0].getObjectByName('sledEast').rotation.z>.7});
+    removeDeployable(t);actor.removed=true;hide(actor);finishSleds(.5);
+  }
+  // A full circle of six distinct placements exercises the real world gate and HUD.
+  const arsenalBefore=unlimitedArsenalActive;
+  unlimitedArsenalActive=true;pp.copy(point);pp.y+=CFG.playerHeight;
+  for(let i=0;i<6;i++){
+    playerObj.rotation.y=i*Math.PI/3;
+    if(!placeDeployable('trap'))throw Error('Missing placement '+(i+1));
+  }
+  for(let i=0;i<12;i++)updateDeployables(.1);
+  updateDeployables(110);
+  const six={count:countDeployables('trap'),distinct:new Set(deployables.map(d=>d.id)).size,
+    free:deployables.every(d=>d.paid===false&&d.landed),hud:DOM.deployableStatus.textContent};
+  unlimitedArsenalActive=arsenalBefore;
+  for(const d of [...deployables])removeDeployable(d);
+  // The field survives switching assistance, long absences and unloading distant visuals.
+  const history=[];
+  unlimitedArsenalActive=true;playerObj.rotation.y=0;
+  for(let z=20;z<140&&deployables.length<100;z+=3)for(let x=14;x<104&&deployables.length<100;x+=3){
+    pp.set(x,playerFloorHeight(x,z),z);playerObj.updateMatrixWorld(true);
+    if(isBlocked(pp,.55)||sledPlacement('mine'))continue;
+    if(!placeDeployable('mine'))throw Error('Rejected a valid mine placement');
+    updateDeployables(1.2);
+  }
+  const original=deployables.slice(),coords=original.map(d=>d.mesh.position.clone());
+  if(new Set(original.map(d=>d.id)).size!==100)throw Error('Lost field placements');
+  const first=original[0],firstPoint=first.mesh.position;
+  pp.set(-125,playerFloorHeight(-125,-125),-125);
+  unlimitedArsenalActive=false;updateDeployables(600);
+  history.push(countDeployables('mine'));
+  if(!original.every(d=>!d.mesh.visible))throw Error('Distant art not culled');
+  pp.set(firstPoint.x,playerFloorHeight(firstPoint.x,firstPoint.z+2.35),firstPoint.z+2.35);
+  unlimitedArsenalActive=true;updateDeployables(3600);
+  history.push(countDeployables('mine'));
+  if(!first.mesh.visible||!original.every((d,i)=>d===deployables[i]&&!d.removed&&d.mesh.position.equals(coords[i])))
+    throw Error('Mine moved, expired or failed to return');
+  pp.set(-125,playerFloorHeight(-125,-125),-125);
+  unlimitedArsenalActive=false;
+  const remote=spawn(firstPoint);remote.mesh.rotation.y=0;remote.mesh.position.z-=.45;remote.syncGroundSupport();
+  remote.hp=1;const prior=P.kills;
+  updateDeployables(.02);updateDeployables(.02);
+  history.push(countDeployables('mine'));
+  if(!first.removed||!first.triggered||P.kills-prior!==1||original.slice(1).some(d=>d.removed))
+    throw Error('Expected exactly one off-screen event');
+  hide(remote);
+  for(const d of [...deployables])removeDeployable(d);
+  unlimitedArsenalActive=arsenalBefore;
   const frames={};
   pp.copy(point).add(new THREE.Vector3(2.5,1.9,4.0));
   playerObj.rotation.y=0;camera.position.set(0,0,0);
@@ -112,6 +174,14 @@ window.__deathTrapQA=()=>{
     for(let i=1;i<=180;i++){
       b.update(1/60,pp);
       FX.update(1/60);
+      if(cause==='bazooka-direct'&&[3,15,37,110].includes(i)){
+        const burning=scene.children.filter(m=>m.visible&&m.name==='grom-fire');
+        for(const piece of effect.pieces){
+          const pos=piece.mesh.getWorldPosition(new THREE.Vector3());
+          if(!burning.some(m=>Math.hypot(m.position.x-pos.x,m.position.y-m.scale.y*.25-pos.y,m.position.z-pos.z)<1e-5))
+            throw Error('A moving piece lost its fire');
+        }
+      }
       for(const [j,piece] of effect.pieces.entries()){
         rise=Math.max(rise,piece.mesh.position.y-centers[j].y);
         spread=Math.max(spread,Math.hypot(piece.mesh.position.x-centers[j].x,piece.mesh.position.z-centers[j].z));
@@ -143,10 +213,28 @@ window.__deathTrapQA=()=>{
   const origin=launcher.mesh.localToWorld(new THREE.Vector3(3.2,.9,0));
   const target=launcher.mesh.localToWorld(new THREE.Vector3(0,.9,0));
   const direction=target.clone().sub(origin).normalize();
-  // Survives the direct damage. The subsequent blast must still use the direction of the hit.
+  // Even an exceptionally high HP direct target must fragment before splash.
+  launcher.hp=launcher.maxHp=100000;
   launchRocket(new THREE.Raycaster(origin,direction),origin,launcher.hp/2,false,7,520);
   for(let i=0;i<8&&rockets.length;i++)advanceRockets(1/120);
-  const direct=verify(launcher,'bazooka-direct',direction);hide(launcher);
+  if(launcher.hp!==0||!launcher.dead)throw Error('Direct impact must be lethal');
+  const direct=verify(launcher,'bazooka-direct',direction);
+  const fires=scene.children.filter(m=>m.visible&&m.name==='grom-fire');
+  if(fires.length!==direct.pieces||fires.some(f=>!f.material.uniforms.fragmentFire.value))
+    throw Error('Each direct fragment needs fire, without a terrain fire');
+  FX.blast.forgetPieces(launcher.deathFragments.pieces);
+  if(fires.some(f=>f.visible))throw Error('Fire outlived removed pieces');
+  hide(launcher);
+  for(const key of ['runner','armored','rabid','boss']){
+    const target=spawn(point,key);target.mesh.updateMatrixWorld(true);
+    const start=target.mesh.localToWorld(new THREE.Vector3(3.2,.9,0));
+    const axis=target.mesh.localToWorld(new THREE.Vector3(0,.9,0)).sub(start).normalize();
+    launchRocket(new THREE.Raycaster(start,axis),start,1,false,7,1);
+    for(let i=0;i<12&&rockets.length;i++)advanceRockets(1/120);
+    if(!target.dead||!target.deathFragments||!target.lastHitMeta.rocketDirection)
+      throw Error('Direct impact failed for '+key);
+    FX.blast.forgetPieces(target.deathFragments.pieces);hide(target);
+  }
   const splash=spawn(point);
   splash.visual.setLod(10000,'low',2);
   explode(point,7,splash.hp+1,'bazooka');const area=verify(splash,'bazooka-area');hide(splash);
@@ -162,21 +250,43 @@ window.__deathTrapQA=()=>{
   const mineDust=FX.smokePool.some(({mesh})=>mesh.visible&&mesh.material.color.getHex()===0xb8a084);
   const minedResult=verify(mined,'mine');minedResult.triggered=mine.triggered&&mine.removed;
   minedResult.dust=mineDust;
+  // A single event may remove an earlier entry as well as the current one.
+  const held=spawn(point),cage=buildDeployableMesh('trap');
+  held.mesh.rotation.y=0;held.syncGroundSupport();held.hp=1;
+  cage.position.copy(point);cage.position.z+=.45;scene.add(cage);
+  const oldTrap={type:'trap',id:88,mesh:cage,age:1,armTime:.4,triggered:false};
+  deployables.push(oldTrap);updateDeployables(.03);
+  if(held.trappedBy!==oldTrap)throw Error('Missing occupied trap');
+  const visitor=spawn(point),field=buildDeployableMesh('mine');
+  visitor.mesh.position.x+=2.9;visitor.mesh.rotation.y=0;visitor.syncGroundSupport();
+  visitor.hp=1;
+  field.position.copy(visitor.mesh.position);field.position.z+=.45;scene.add(field);
+  const fresh={type:'mine',id:89,mesh:field,age:2,armTime:1.05,triggered:false};
+  const beforePair=P.kills;
+  deployables.push(fresh);updateDeployables(.02);updateDeployables(.02);
+  if(P.kills-beforePair!==2||!fresh.removed||!oldTrap.removed||held.trappedBy||deployables.length)
+    throw Error('Mixed field cleanup failed');
+  hide(visitor);hide(held);
   pp.copy(point).add(new THREE.Vector3(0,CFG.playerHeight,5));playerObj.rotation.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(-.35,0,0);
   scene.updateMatrixWorld(true);environment.renderFrame(camera);
-  return {corpses,trapped,site:{x:point.x,z:point.z,slope:grade(point)},blasts:[direct,area,minedResult],frames};
+  return {corpses,trapped,heldVariants,six,history,site:{x:point.x,z:point.z,slope:grade(point)},blasts:[direct,area,minedResult],frames};
 };
 }`;
-    await route.fulfill({response,body:source.replace(marker,hook)});
+    await route.fulfill({response,body:source.replace(marker,hook.replace('init();','init();\n'+combatRendererHook))});
   });
   await page.goto(process.env.FOREST_URL);await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
   await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'\u0412\u044b\u0439\u0442\u0438 \u043d\u0430 \u043e\u0445\u043e\u0442\u0443'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
+ await reportCombatRenderer(page,browser);
   const {frames,...result}=await page.evaluate(()=>window.__deathTrapQA());
   for(const [name,png] of Object.entries(frames))writeFileSync(join(out,name+'.png'),Buffer.from(png,'base64'));
   await page.screenshot({path:join(out,'fragments.png')});
   writeFileSync(join(out,'death-trap.json'),JSON.stringify({browser:browser.version(),result,errors},null,2));
   console.log(JSON.stringify({browser:browser.version(),site:result.site,blasts:result.blasts,errors}));
   for(const c of result.corpses){assert.ok(c.settled&&!c.fragments&&Math.abs(c.roll-Math.PI/2)<1e-6&&Math.abs(c.gap-.018)<1e-5,JSON.stringify(c));}
+  assert.deepEqual(result.history,[100,100,99]);
+  assert.deepEqual(result.six,{count:6,distinct:6,free:true,hud:'🪤 6   💣 0'});
+  assert.equal(result.heldVariants.length,5);
+  for(const v of result.heldVariants)assert.ok(v.miss&&v.held&&v.steady,JSON.stringify(v));
   assert.deepEqual(result.trapped,{caught:true,move:0,hpLoss:0,killDelta:0,stillHeld:true,released:true});
   for(const b of result.blasts){assert.ok(b.dead&&b.hidden&&b.pieces>=6&&b.rise>.3&&b.spread>1&&b.settled&&b.gaps.every(g=>g>-.001&&g<=.02),JSON.stringify(b));}
   const [direct,,mine]=result.blasts;

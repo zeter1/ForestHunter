@@ -11,7 +11,14 @@
   function createWeapon(def){
     return {...def,curAmmo:def.mag,baseMag:def.mag,magazine:def.mag,totalAmmo:def.ammo,lastShot:0,reloading:false,reloadLeft:0,reloadDuration:0,model:null};
   }
-  function weaponFireGate(weapon,{shootOnce=false,now=0,unlimitedAmmo=false}={}){
+  function requiresAim(weapon){
+    return weapon?.type==='pistol'||weapon?.type==='crossbow'||weapon?.type==='shotgun'||weapon?.type==='rifle'||weapon?.type==='sniper'||weapon?.type==='bazooka';
+  }
+  function weaponFireGate(weapon,{shootOnce=false,now=0,unlimitedAmmo=false,aiming=false}={}){
+    // Automatic follow-up frames have no new click. Only a fresh click needs a hint.
+    if(requiresAim(weapon)&&!aiming)return shootOnce?'aimRequired':'blocked';
+    // Pausing advances the wall clock while the in-game arrow is still being replaced.
+    if((weapon?.type==='crossbow'||weapon?.type==='bazooka')&&weapon.visualReloadLeft>0)return 'blocked';
     if(!weapon||weapon.reloading)return 'blocked';
     if(!weapon.auto&&!shootOnce)return 'blocked';
     if(Number(now)-Number(weapon.lastShot||0)<1000/Math.max(.01,Number(weapon.rof)||1))return 'blocked';
@@ -40,8 +47,37 @@
     if(!weapon||!weapon.reloading||weapon.reloadDuration<=0)return 0;
     return clamp((1-weapon.reloadLeft/weapon.reloadDuration)*100,0,100);
   }
-  function deployableLimit(type,cfg){return type==='trap'?Number(cfg?.maxTraps||0):Number(cfg?.maxMines||0);}
+  // Ordered cue thresholds for a single reload progress interval. Playback,
+  // selected-slot guards and wall-clock readiness remain runtime concerns.
+  function reloadCueNames(type,before,after,emptyReload=false){
+    const cues=[];
+    const cross=(at,name)=>{if(before<at&&after>=at)cues.push(name);};
+    if(type==='bazooka'){cross(18,'gromOpen');cross(79,'gromSeat');}
+    else if(type==='pistol'){cross(21,'sobolRelease');cross(76,'sobolSeat');if(emptyReload)cross(89,'sobolClose');}
+    else if(type==='smg'){cross(19,'smgRelease');cross(78,'smgSeat');if(emptyReload)cross(89,'smgClose');}
+    else if(type==='rifle'||type==='sniper'){cross(21,'rifleRelease');cross(76,'rifleSeat');if(emptyReload)cross(88,'rifleClose');}
+    else if(type==='shotgun'){cross(24,'egerRelease');cross(79,'egerSeat');}
+    return cues;
+  }
+  function deployableLimit(type){return type==='trap'||type==='mine'?Infinity:0;}
   function deployableTriggerRadius(type){return type==='trap'?1.35:1.65;}
+  // Swept stance in the XZ plane, independent of render detail and frame cadence.
+  function sledContact(feet,x,z,scale,footprint=.44){
+    let best=null,limit=(footprint+.055*scale)**2;
+    for(const f of feet){
+      const dx=f.x-f.px,dz=f.z-f.pz;
+      const t=clamp(((x-f.px)*dx+(z-f.pz)*dz)/(dx*dx+dz*dz||1),0,1);
+      const distanceSq=(f.px+dx*t-x)**2+(f.pz+dz*t-z)**2;
+      if(distanceSq>limit||f.prevLift+(f.lift-f.prevLift)*t>.102/scale)continue;
+      limit=distanceSq;best={index:f.index,distanceSq};
+    }
+    return best;
+  }
+  function returnSled(weapon,paid){
+    if(!weapon||!paid)return;
+    if(weapon.curAmmo===0&&!weapon.reloading)weapon.curAmmo++;
+    else weapon.totalAmmo++;
+  }
   function blastFalloff(baseDamage,distance,radius){
     const r=Math.max(.0001,Number(radius)||0);
     return Math.max(0,(Number(baseDamage)||0)*(1-Math.max(0,Number(distance)||0)/r));
@@ -61,9 +97,12 @@
     return {active:true,completed:false,loaded:0,reloadLeft:weapon.reloadLeft};
   }
 
-  function advanceDeployableState(deployable,dt,lifetime){
-    const age=Math.max(0,Number(deployable?.age)||0)+Math.max(0,Number(dt)||0);
-    const expired=age>Math.max(0,Number(lifetime)||0);
+  function advanceDeployableState(deployable,dt,lifetime,unlimited=false){
+    // Free traps keep their ready state under assistance. Resume the remaining
+    // lifetime on exit, without ever making an old placement play its landing twice.
+    const freeze=unlimited&&deployable?.type==='trap'&&deployable.paid===false&&deployable.age>=1;
+    const age=Math.max(0,Number(deployable?.age)||0)+(freeze?0:Math.max(0,Number(dt)||0));
+    const expired=deployable?.type!=='mine'&&age>Math.max(0,Number(lifetime)||0);
     const armed=!expired&&!deployable?.triggered&&age>=Math.max(0,Number(deployable?.armTime)||0);
     return {age,expired,armed,radius:deployableTriggerRadius(deployable?.type)};
   }
@@ -101,5 +140,31 @@
     return choices[0]||{type:'none',distance:maxRange};
   }
 
-  return {createWeapon,weaponFireGate,computeShotDamage,rollShotDamage,shotSpread,beginReloadState,finishReloadState,reloadProgress,stepReloadFrame,deployableLimit,deployableTriggerRadius,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate};
+  // The runtime owns the live projectile array and effects; this frame owns only
+  // a sorted snapshot of contact events. Equal replacement times stay ahead of
+  // existing equal-time events (strict <), unlike an ordinary stable re-sort.
+  function processPelletContacts(projectiles,{sweep,isStale,apply,shouldStop}){
+    const frame=projectiles.map(p=>sweep(p)).sort((a,b)=>a.time-b.time);
+    for(let i=0;i<frame.length;i++){
+      const event=frame[i];
+      if(isStale(event)){
+        const replacement=sweep(event.p);
+        let j=i;
+        while(j+1<frame.length&&frame[j+1].time<replacement.time){
+          frame[j]=frame[j+1];j++;
+        }
+        frame[j]=replacement;i--;continue;
+      }
+      apply(event);
+      if(shouldStop())break;
+    }
+  }
+
+  function isStalePelletContact({result,corpse}){
+    const target=result.first.type==='boar'?result.liveHit.boar:null;
+    const prop=result.first.type==='prop'?result.propHit.prop:null;
+    return !corpse&&(target?.dead||target?.dying||target?.removed||prop?.exploded);
+  }
+
+  return {sledContact,returnSled,processPelletContacts,isStalePelletContact,reloadCueNames,createWeapon,requiresAim,weaponFireGate,computeShotDamage,rollShotDamage,shotSpread,beginReloadState,finishReloadState,reloadProgress,stepReloadFrame,deployableLimit,deployableTriggerRadius,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate};
 });

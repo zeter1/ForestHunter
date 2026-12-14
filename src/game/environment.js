@@ -10,12 +10,28 @@
   function createEnvironmentSystem({
     THREE,scene,CFG,VISUAL_MAX,structureBoxes,
     registerTree,registerPropMesh,registerShootableProp,prepareShops=()=>{},shopFootprint=()=>false,
-    getPlayer,getSunLight,getReducedMotion=()=>false,weatherLights,renderer
+    getPlayer,getSunLight,getBoars,contactHeight,getReducedMotion=()=>false,weatherLights,renderer
   }){
-    let skyDome=null,grassMesh=null,dustField=null,weather=null,groundMaterial=null;
+    // Reserve the fixed start shop, its porch and clear approach before
+    // registering vegetation, so visual and collision placement agree.
+    const site=globalThis.ForestHunter.assets.arsenal.layout;
+    function reserved(x,z,extra=0){
+      const u=Math.abs(x-site.x),v=z-site.z;
+      return (u<site.half+3+extra&&v>site.back-3-extra&&v<9+extra)||
+        (u<6+2.7+extra&&v>=0&&v<14.8+extra);
+    }
+    let skyDome=null,grassMesh=null,weather=null,groundMaterial=null;
     const sunOffset=new THREE.Vector3(90,58,60),sunDirection=sunOffset.clone().normalize();
     const volumetric=globalThis.ForestHunter.game.createVolumetricLighting({THREE,renderer});
-    function renderFrame(camera){volumetric.render(scene,camera,sunDirection,getSunLight(),skyDome.material.uniforms.cloudCover.value,weather?.rainAmount()||0);}
+    let contactShadows;
+    function renderFrame(camera){
+      if(getBoars){
+        contactShadows??=globalThis.ForestHunter.assets.withVisualRandom(()=>
+          globalThis.ForestHunter.assets.boarShadows(THREE,scene,contactHeight||groundHeight));
+        contactShadows(getBoars(),getPlayer().position);
+      }
+      volumetric.render(scene,camera,sunDirection,getSunLight(),skyDome.material.uniforms.cloudCover.value,weather?.rainAmount()||0);
+    }
     const shadowRight=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDirection).normalize();
     const shadowUp=new THREE.Vector3().crossVectors(sunDirection,shadowRight).normalize();
     const shadowCenter=new THREE.Vector3();
@@ -26,7 +42,7 @@
     const vr=()=>{visualSeed=(Math.imul(visualSeed,1664525)+1013904223)>>>0;return visualSeed/4294967296;};
     let groundTexture,barkTexture,needleTexture,fernMesh,forestBackdrop;
     const canopyMeshes=[],forestBatches=[];
-    const {graphicsProfile,graphicsPixelRatio}=globalThis.ForestHunter.game;
+    const {graphicsProfile,applyRendererViewport,applySunShadowBudget}=globalThis.ForestHunter.game;
     const gl=renderer.getContext(),bufferLimit=Math.min(renderer.capabilities.maxTextureSize,
       gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
     let forestQuality='medium',forestLevel=0,lastSceneryX=Infinity,lastSceneryZ=Infinity;
@@ -86,6 +102,225 @@
       crowns.instanceColor=null;
       for(const mesh of [trunks,crowns,far]){mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.instanceMatrix.needsUpdate=true;canopyMeshes.push(mesh);}
       scene.add(trunks,crowns,far);forestBatches.push({trunks,crowns,far,records,solid,solidMat,billboard,radius,height});
+    }
+    // Small rocks and camp props are visible but deliberately absent from movement collisions.
+    // Cache their world bounds once. Never expose this list to movement or spawning.
+    const scenery=[];
+    function registerScenery(root){
+      if(/^forest-prop-(crate|bench|barrel|campfire)$/.test(root.name)){
+        scenery.push({root,box:new THREE.Box3().setFromObject(root)});
+      }else if(root.name==='forest-rocks'||root.name==='forest-boulders'){
+        const matrix=new THREE.Matrix4(),v=new THREE.Vector3(),pos=root.geometry.attributes.position;
+        for(let index=0;index<root.count;index++){
+          root.getMatrixAt(index,matrix);matrix.premultiply(root.matrixWorld);
+          const box=new THREE.Box3();
+          for(let j=0;j<pos.count;j++)box.expandByPoint(v.fromBufferAttribute(pos,j).applyMatrix4(matrix));
+          scenery.push({root,index,box});
+        }
+      }
+    }
+    function overlapsScenery(point,radius,height){
+      for(let i=scenery.length-1;i>=0;i--){
+        const {root,box}=scenery[i];
+        if(!root.parent){scenery.splice(i,1);continue;}
+        if(!root.visible||box.max.y<point.y-.1||box.min.y>point.y+height+.1)continue;
+        const dx=Math.max(box.min.x-point.x,0,point.x-box.max.x);
+        const dz=Math.max(box.min.z-point.z,0,point.z-box.max.z);
+        if(dx*dx+dz*dz<radius*radius)return true;
+      }
+      return false;
+    }
+    // Keep instance IDs stable for other colliders and every quality profile.
+    const buried=new THREE.Matrix4().makeTranslation(0,-1000,0);
+    function removeInstance(mesh,index){
+      const hide=(batch,i)=>{batch.setMatrixAt(i,buried);batch.instanceMatrix.needsUpdate=true;};
+      hide(mesh,index);
+      const slot=scenery.findIndex(s=>s.root===mesh&&s.index===index);
+      if(slot>=0)scenery.splice(slot,1);
+      const record=forestBatches.find(b=>b.trunks===mesh)?.records[index];
+      if(record){
+        hide(record.tile,record.tileIndex);
+        hide(rootMesh,record.rootIndex);
+      }
+    }
+    // Each bough belongs to the height at which it joins the trunk. Reuse
+    // vertex/index buffers for all trees, with a draw range per band interval.
+    function crownSlice(batch,lo,hi){
+      const base=batch.stableCrown;
+      const offset=y=>base.userData.bands.find(b=>b.y>=y)?.start??base.index.count;
+      const first=offset(lo),last=offset(hi);
+      if(last<=first)return null;
+      const cache=batch.slices??=new Map(),key=first+':'+last;
+      if(!cache.has(key)){
+        const g=new THREE.BufferGeometry();
+        for(const [name,attr] of Object.entries(base.attributes))g.setAttribute(name,attr);
+        g.setIndex(base.index);g.setDrawRange(first,last-first);
+        g.userData.forestVolume=true;
+        g.boundingSphere=base.boundingSphere;
+        cache.set(key,g);
+      }
+      return cache.get(key);
+    }
+    // Interpolate the actual rings instead of scaling a full trunk down to
+    // stump height. Both halves meet at the same radius and bark UV.
+    function trunkSlice(source,lo,hi,cut){
+      const {position,uv,color}=source.attributes;
+      const stride=source.userData.ringStride;
+      const levels=Array.from({length:position.count/stride},(_,i)=>position.getY(i*stride));
+      const edge=cut===lo?lo+.32:hi-.32;
+      const rings=[lo,...[...levels,edge].filter(y=>y>lo&&y<hi).sort((a,b)=>a-b),hi];
+      const p=[],indices=[],tex=[],tint=[];
+      for(const [row,y] of rings.entries()){
+        let next=1;while(next<levels.length-1&&y>levels[next])next++;
+        const t=(y-levels[next-1])/(levels[next]-levels[next-1]);
+        for(let i=0;i<stride;i++){
+          const a=(next-1)*stride+i,b=a+stride;
+          const sample=(attr,axis)=>THREE.MathUtils.lerp(attr[axis](a),attr[axis](b),t);
+          p.push(sample(position,'getX'),y,sample(position,'getZ'));
+          tex.push(sample(uv,'getX'),sample(uv,'getY'));
+          const char=.09+.91*THREE.MathUtils.smoothstep(Math.abs(y-cut),0,.32);
+          tint.push(sample(color,'getX')*char,sample(color,'getY')*char,sample(color,'getZ')*char);
+          const k=row*stride+i;
+          if(row&&i)indices.push(k-stride-1,k-1,k-stride,k-stride,k-1,k);
+        }
+      }
+      const top=(rings.length-1)*stride;
+      for(let i=1;i<stride-2;i++)indices.push(0,i,i+1,top,top+i+1,top+i);
+      return geometry(p,indices,tex,tint);
+    }
+    function treeSection(batch,record,base,lo,hi,size,anchor){
+      const group=new THREE.Group();
+      group.position.copy(anchor);
+      function add(g,material,matrix){
+        const part=new THREE.InstancedMesh(g,material,1);
+        // Keep the batched material variant. Place the single instance via
+        // matrixWorld so r128 can cull distant remnants by their real bounds.
+        part.matrixAutoUpdate=false;
+        const relative=part.matrix.copy(matrix);
+        relative.elements[12]-=anchor.x;relative.elements[13]-=anchor.y;relative.elements[14]-=anchor.z;
+        part.setMatrixAt(0,new THREE.Matrix4());part.frustumCulled=true;part.raycast=()=>{};
+        group.add(part);
+      }
+      const centre=record.trunk.elements[13]-base,canopy=record.crown.elements[13]-base;
+      const body=trunkSlice(batch.detailTrunk,(lo-centre)/size,(Math.min(hi,2*centre)-centre)/size,((lo===0?hi:lo)-centre)/size);
+      add(body,batch.trunks.material,record.trunk);
+      const needles=crownSlice(batch,(lo-canopy)/size,(hi-canopy)/size);
+      if(needles)add(needles,batch.crowns.material,record.crown);
+      scene.add(group);
+      return group;
+    }
+    function clearSection(group){
+      scene.remove(group);
+      group.children[0].geometry.dispose();
+      for(const part of group.children)if(part.isInstancedMesh)part.dispose();
+    }
+    const falling=[];
+    function fellTree(collider,point,direction,blast,isBlocked){
+      const receiver=collider.impact;
+      const b=forestBatches.find(batch=>batch.trunks===receiver.mesh);
+      const r=b.records[receiver.index],base=groundHeight(r.x,r.z);
+      const size=new THREE.Vector3().setFromMatrixScale(r.trunk).y;
+      const height=r.cut??(r.crown.elements[13]-base+b.height*.53*size);
+      const cut=point.y-base,origin=new THREE.Vector3(r.x,point.y,r.z);
+      // A repeated hit on the end grain rekindles it. It cannot detach
+      // another length of wood from the same plane.
+      if(r.stump&&height-cut<.045){
+        blast.forgetPieces([r.flame]);
+        r.flame.mesh.position.subVectors(point,r.stump.position);
+        blast.ignitePieces([r.flame]);
+        return true;
+      }
+      const standing=cut>1.35;
+      if(r.stump){
+        clearSection(r.stump);blast.forgetPieces([r.flame]);
+      }else{
+        receiver.mesh.setMatrixAt(receiver.index,buried);receiver.mesh.instanceMatrix.needsUpdate=true;
+        r.tile.setMatrixAt(r.tileIndex,buried);r.tile.instanceMatrix.needsUpdate=true;
+      }
+      const lower=treeSection(b,r,base,0,cut,size,origin);
+      const upper=treeSection(b,r,base,cut,height,size,origin);
+      lower.name='tree-standing';upper.name='tree-falling';
+      lower.userData.height=cut;
+      r.stump=lower;r.cut=cut;collider.h=point.y;
+      // Refine subsequent hits against only the remaining, capped section.
+      receiver.section={mesh:lower.children[0],transform:new THREE.Matrix4(),kind:'bark'};
+      const bark=lower.children[0].geometry.attributes.position,sides=b.detailTrunk.userData.ringStride-1;
+      const centre=new THREE.Vector3(),probeVertex=new THREE.Vector3();
+      for(let i=bark.count-sides-1;i<bark.count-1;i++)centre.add(probeVertex.fromBufferAttribute(bark,i));
+      centre.multiplyScalar(1/sides).applyMatrix4(r.trunk);
+      const radius=Math.max(.045,Math.hypot(point.x-centre.x,point.z-centre.z));
+      function burn(parent,power){
+        const mesh=new THREE.Object3D();
+        mesh.position.subVectors(point,origin);parent.add(mesh);
+        return {mesh,size:power,timber:true,life:20};
+      }
+      r.flame=burn(lower,1.9+radius);
+      const moving=burn(upper,1.45);
+      blast.ignitePieces([r.flame,moving]);
+      blast.snapTree(centre,radius,r);
+      const length=height-cut;
+      const away=new THREE.Vector3(direction.x,0,direction.z);
+      if(away.lengthSq()<.001)away.set(1,0,0);
+      away.normalize().applyAxisAngle(new THREE.Vector3(0,1,0),.33*Math.sin(r.x*9+r.z));
+      // Bias the fall toward clear ground near the original direction.
+      const candidate=new THREE.Vector3(),probe=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+      let turn=0,best=Infinity;
+      for(const angle of [0,.45,-.45,.9,-.9,1.35,-1.35]){
+        candidate.copy(away).applyAxisAngle(up,angle);
+        let penalty=Math.abs(angle);
+        for(let d=2;d<length+1;d+=1.5){
+          probe.copy(origin).addScaledVector(candidate,d);
+          if(isBlocked(probe,.4))penalty+=2;
+        }
+        if(penalty<best){best=penalty;turn=angle;}
+        if(!best)break;
+      }
+      away.applyAxisAngle(up,turn);
+      const axis=new THREE.Vector3(away.z,0,-away.x);
+      const reach=Math.max(.15,length*.68);
+      const slide=standing?Math.min(2.7,.76+cut*.26):.58;
+      const groundAt=d=>groundHeight(r.x+d*away.x,r.z+d*away.z);
+      const startY=groundAt(slide)+radius;
+      const cushion=upper.children.some(p=>p.geometry?.userData.forestVolume)?Math.min(length*.21,b.radius*size*.34):.08;
+      const top=Math.max(groundAt(slide+reach)+cushion,groundAt(slide+length)+.08);
+      const stop=Math.acos(THREE.MathUtils.clamp((top-startY)/reach,-.25,.46));
+      const tip=new THREE.Vector3();
+      const swing=.32+.32*Math.sqrt(length),drop=Math.sqrt(2*Math.max(0,origin.y-startY)/9.81);
+      const time=Math.max(swing,swing*.5+drop);
+      let age=0,landed=false;
+      function tick(dt){
+        age+=dt;
+        if(age>=30){
+          clearSection(upper);
+          if(!standing){
+            clearSection(lower);r.stump=null;r.flame=null;
+            rootMesh.setMatrixAt(r.rootIndex,buried);rootMesh.instanceMatrix.needsUpdate=true;
+          }
+          return false;
+        }
+        if(landed&&age-dt>time+.85&&age<28)return true;
+        const t=Math.min(1,age/time),bounce=Math.max(0,age-time);
+        const angle=stop*(.18*t+.82*t*t)-.096*Math.abs(Math.sin(bounce*10))*Math.exp(-5*bounce);
+        const slip=THREE.MathUtils.smoothstep(t,.22,1);
+        const fall=Math.max(0,(Math.min(age,time)-swing*.5)/(time-swing*.5));
+        const y=origin.y+(startY-origin.y)*fall*fall;
+        const fade=THREE.MathUtils.smoothstep(age,28,30);
+        upper.quaternion.setFromAxisAngle(axis,angle);
+        upper.position.copy(origin).addScaledVector(away,slide*slip);
+        upper.position.y=y-fade*3.4*size;
+        if(!standing)lower.position.y=origin.y-fade*(cut+.25);
+        if(t===1&&!landed){
+          landed=true;tip.copy(upper.position).addScaledVector(away,reach);
+          tip.y=groundHeight(tip.x,tip.z)+.24;
+          blast.shakeCrown(tip,Math.min(length,b.radius*size));
+        }
+        return true;
+      }
+      falling.push(tick);tick(0);
+      return standing;
+    }
+    function updateFallingTrees(dt){
+      for(let i=falling.length-1;i>=0;i--)if(!falling[i](dt))falling.splice(i,1);
     }
     function updateForestLOD(x,z,force){
       // Crowns are immutable spatial instance batches. Camera frustum culling
@@ -208,7 +443,9 @@
           if(j<levels.length-1&&i<sides){const n=j*(sides+1)+i;idx.push(n,n+sides+1,n+1,n+1,n+sides+1,n+sides+2);}
         }
       }
-      return geometry(p,idx,uv);
+      const g=geometry(p,idx,uv);
+      g.userData.ringStride=sides+1;
+      return g;
     }
 
     function tieredCrown(radius,height,phase){
@@ -279,11 +516,17 @@
         const t=j/12,u=(j+1)/12;
         tube(center(mix(low,high,t)),center(mix(low,high,u)),mix(.10,.008,t),mix(.10,.008,u),5);
       }
+      // Interleave the centre stem with the tiers without changing the
+      // seeded generation order or duplicating the needle buffers.
+      const leader=idx.splice(0),step=leader.length/12,bands=[];
       const tiers=15;
       for(let j=0;j<tiers;j++){
         const t=j/tiers,y=mix(-height*.465,height*.445,t);
         // Mature spruce: uneven long drooping boughs below, short upswept tips.
         const envelope=radius*Math.pow(1-t,.86)*(j===0?.83:j===1?.96:1)*(.99+.10*Math.sin(j*2.7+phase));
+        bands.push({y,start:idx.length});
+        const a=Math.floor(j*12/tiers),b=Math.floor((j+1)*12/tiers);
+        idx.push(...leader.slice(a*step,b*step));
         const count=j<7?6:j<12?5:4;
         for(let i=0;i<count;i++){
           const angle=phase+j*2.399963+i*Math.PI*2/count+(rnd()-.5)*.37;
@@ -323,7 +566,7 @@
         spray(base,tip,.29-j*.025,1.05);
       }
       const g=geometry(p,idx,null,c);
-      g.userData={forestVolume:true,woodSegments,needles,shoots,triangles:idx.length/3};
+      g.userData={forestVolume:true,bands,woodSegments,needles,shoots,triangles:idx.length/3};
       return g;
     }
     function createCrownTiles(batch,batchIndex){
@@ -347,6 +590,7 @@
         m.frustumCulled=true;m.raycast=()=>{};
         let bound=0;
         for(let j=0;j<tile.records.length;j++){
+          tile.records[j].tile=m;tile.records[j].tileIndex=j;
           const mat=tile.records[j].crown.clone(),e=mat.elements;
           e[12]-=tile.x;e[14]-=tile.z;m.setMatrixAt(j,mat);
           const scale=Math.hypot(e[0],e[1],e[2]);
@@ -358,103 +602,7 @@
       scene.remove(batch.crowns);batch.crowns.visible=false;
       batch.far.count=0;batch.far.visible=false;
     }
-    function shrubGeometry(){
-      const p=[],idx=[],c=[];
-      for(let j=0;j<9;j++){
-        const a=j*2.399963,dx=Math.cos(a),dz=Math.sin(a),h=.24+.36*(j%3)/2;
-        for(let i=0;i<3;i++){
-          const t=(i+1)/3,r=.23*t,y=h*t,w=.10+.02*(j%2),k=p.length/3;
-          p.push(dx*(r-.06),y-.07,dz*(r-.06),dx*r-dz*w,y+.015,dz*r+dx*w,dx*(r+.18),y+.08,dz*(r+.18),dx*r+dz*w,y+.015,dz*r-dx*w);
-          c.push(.48,.62,.34,.69,.82,.46,.88,.92,.54,.69,.82,.46);
-          idx.push(k,k+1,k+2,k,k+2,k+3);
-        }
-      }
-      return geometry(p,idx,null,c);
-    }
-    function curvedGrass(detailed,blades=detailed?7:4){
-      const p=[],idx=[],c=[];
-      for(let blade=0;blade<blades;blade++){
-        const i=blades===2?blade*2+1:blade;
-        const a=i*2.399963,dx=Math.cos(a),dz=Math.sin(a),h=.29+(i%4)*.085,w=.017+(i%3)*.009;
-        const steps=detailed?2:1,k=p.length/3;
-        for(let j=0;j<=steps;j++){
-          const t=j/(steps+1),r=.045+(.15+.07*(i%3))*t*t,span=w*(1-.82*t),y=h*t;
-          for(const s of [-1,1]){
-            p.push(dx*r-dz*span*s,y,dz*r+dx*span*s);
-            c.push(.58+.35*t,.71+.29*t,.53+.20*t);
-          }
-          if(j<steps){const n=k+j*2;idx.push(n,n+1,n+2,n+1,n+3,n+2);}
-        }
-        const tip=p.length/3;p.push(dx*(.21+.08*(i%3)),h,dz*(.21+.08*(i%3)));c.push(.96,.93,.68);
-        idx.push(tip-2,tip-1,tip);
-      }
-      return geometry(p,idx,null,c);
-    }
-    // Folded blades retain the same tuft height, footprint and placement.
-    // The central ridge gives true varying normals instead of one flat ribbon.
-    function foldedGrass(blades=7,steps=4){
-      const p=[],idx=[],c=[];
-      for(let i=0;i<blades;i++){
-        const a=i*2.399963,dx=Math.cos(a),dz=Math.sin(a),h=.29+(i%4)*.085,w=.017+(i%3)*.009,k=p.length/3;
-        for(let j=0;j<steps;j++){
-          const t=j/steps,r=.045+(.15+.07*(i%3))*t*t,span=w*(1-.82*t),y=h*t;
-          for(const s of [-1,0,1]){
-            const ridge=s===0?span*.29:0;
-            p.push(dx*(r+ridge)-dz*span*s,y+(s===0?span*.18:0),dz*(r+ridge)+dx*span*s);
-            const shade=s===0?1:.91;
-            c.push((.58+.35*t)*shade,(.71+.29*t)*shade,(.53+.20*t)*shade);
-          }
-          if(j<steps-1)for(let side=0;side<2;side++){
-            const n=k+j*3+side;idx.push(n,n+1,n+3,n+1,n+4,n+3);
-          }
-        }
-        const tip=p.length/3;p.push(dx*(.21+.08*(i%3)),h,dz*(.21+.08*(i%3)));c.push(.96,.93,.68);
-        idx.push(tip-3,tip-2,tip,tip-2,tip-1,tip);
-      }
-      return geometry(p,idx,null,c);
-    }
-    // Six arching rachises with tapered, folded leaflets and pointed tips.
-    // No new textures, materials, instances or draw calls.
-    function foldedFern(fronds=6,steps=8,leaves=7){
-      const p=[],idx=[],c=[];
-      const vertex=(x,y,z,shade)=>{p.push(x,y,z);c.push(.65*shade,.84*shade,.47*shade);return p.length/3-1;};
-      for(let j=0;j<fronds;j++){
-        const a=j*2.399963,dx=Math.cos(a),dz=Math.sin(a);
-        const point=t=>[.73*t,.09+Math.sin(t*2.65)*.39];
-        for(let i=0;i<steps;i++){
-          const t=i/steps,u=(i+1)/steps,[r,y]=point(t),[rr,yy]=point(u),k=p.length/3,w=.009*(1-t)+.002;
-          vertex(dx*r-dz*w,y,dz*r+dx*w,.72);vertex(dx*r+dz*w,y,dz*r-dx*w,.72);
-          vertex(dx*rr-dz*w,yy,dz*rr+dx*w,.86);vertex(dx*rr+dz*w,yy,dz*rr-dx*w,.86);
-          idx.push(k,k+1,k+2,k+1,k+3,k+2);
-        }
-        for(let i=1;i<=leaves;i++){
-          const t=i/(leaves+1),[r,y]=point(t),w=.17*Math.sin(Math.PI*t)*(.95-.3*t);
-          for(const side of [-1,1]){
-            const k=p.length/3,l=w*.56;
-            const v=(along,across,up,shade)=>vertex(dx*(r+along)-dz*across*side,y+up,dz*(r+along)+dx*across*side,shade);
-            v(-.038,0,-.013,.72);v(.005,w*.53,.008,.94);v(.095,w,.025,1.10);
-            v(.063,w*.45,.011,.88);v(.031,w*.47,.029,1.14);
-            idx.push(k,k+1,k+4,k+1,k+2,k+4,k+2,k+3,k+4,k+3,k,k+4);
-          }
-        }
-      }
-      return geometry(p,idx,null,c);
-    }
-    function fernGeometry(){
-      const p=[],idx=[],c=[];
-      for(let j=0;j<6;j++){
-        const a=j*2.399963,dx=Math.cos(a),dz=Math.sin(a);
-        for(let i=0;i<6;i++){
-          const t=(i+1)/7,r=.73*t,y=.09+Math.sin(t*2.65)*.39,w=.17*Math.sin(Math.PI*t)*(.95-.3*t);
-          for(const side of [-1,1]){
-            const k=p.length/3;
-            p.push(dx*(r-.05),y-.025,dz*(r-.05),dx*(r+.10)-dz*w*side,y+.025,dz*(r+.10)+dx*w*side,dx*(r+.075),y+.015,dz*(r+.075));
-            c.push(.49,.65,.38,.85,.96,.58,.68,.82,.46);idx.push(k,k+1,k+2);
-          }
-        }
-      }
-      return geometry(p,idx,null,c);
-    }
+    const {shrubGeometry,curvedGrass,foldedGrass,foldedFern,fernGeometry}=globalThis.ForestHunter.assets.createGroundCoverGeometry(geometry);
     function rootGeometry(){
       const p=[],uv=[],idx=[];
       // Four irregular flared root arms, two smaller offshoots. Tips buried.
@@ -498,7 +646,7 @@
         for(const b of forestBatches)for(const rec of b.records){
           forestDummy.matrix.copy(rec.trunk);
           forestDummy.matrix.elements[13]=groundHeight(rec.x,rec.z);
-          rootMesh.setMatrixAt(roots++,forestDummy.matrix);
+          rec.rootIndex=roots;rootMesh.setMatrixAt(roots++,forestDummy.matrix);
         }
         rootMesh.count=roots;rootMesh.instanceMatrix.needsUpdate=true;scene.add(rootMesh);
         replaceGeometry(grassMesh,curvedGrass(true));grassNearBase=grassMesh.geometry;grassMesh.name='forest-grass-near';
@@ -700,7 +848,7 @@
       const cDark=new THREE.Color(0x30392a),cMid=new THREE.Color(0x536047),cDry=new THREE.Color(0x66573e);
       for(let i=0;i<pos.count;i++){
         const x=pos.getX(i),y=pos.getY(i);
-        const h=Math.sin(x*0.055)*Math.cos(y*0.055)*0.7+Math.sin(x*0.12+y*0.08)*0.25+Math.sin((x-y)*.025)*.16;
+        const h=Math.abs(x-site.x)<15&&Math.abs(y+site.z)<18?0:Math.sin(x*0.055)*Math.cos(y*0.055)*0.7+Math.sin(x*0.12+y*0.08)*0.25+Math.sin((x-y)*.025)*.16;
         pos.setZ(i,h);
         const moisture=(Math.sin(x*.041)+Math.cos(y*.037)+2)/4;
         const col=cDark.clone().lerp(cMid,.35+moisture*.55).lerp(cDry,Math.max(0,h-.45)*.28);
@@ -713,7 +861,7 @@
       groundMaterial=groundMat;
       const ground=new THREE.Mesh(geo,groundMat);
       ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;ground.name="forest-ground";scene.add(ground);groundMesh=ground;
-      terrainDetail=globalThis.ForestHunter?.assets?.createTerrainDetail?.(THREE,scene,CFG.worldSize,groundHeight,ground)||null;
+      terrainDetail=globalThis.ForestHunter?.assets?.createTerrainDetail?.(THREE,scene,CFG.worldSize,groundHeight,ground,shopFootprint)||null;
     
       // Retain original world RNG sequence; the continuous ground texture replaces flat dirt overlays.
       const dirtMats=[0x635540,0x76634b,0x4c4334].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:1,transparent:true,opacity:.54,depthWrite:false}));
@@ -745,6 +893,7 @@
       });
       // The scene root is an identity transform; dynamic children still update.
       scene.updateMatrix();scene.matrixAutoUpdate=false;scene.updateMatrixWorld(true);
+      for(const root of scene.children.slice(firstWorldChild))registerScenery(root);
     }
     
     function createSkyEnvironment(){
@@ -780,7 +929,7 @@
       // Draw the far-plane sky after depth-writing opaque/alpha-tested geometry,
       // but before transparent weather and FX; occluded sky fragments can be rejected.
       skyDome=new THREE.Mesh(geo,mat);skyDome.name='forest-sky';skyDome.frustumCulled=false;skyDome.renderOrder=10000;scene.add(skyDome);
-      createDustField();
+      preserveLegacyDustRandomSequence();
     }
     function createGrassInstanced(){
       const blades=[],idx=[];
@@ -795,7 +944,7 @@
       const dummy=new THREE.Object3D();let placed=0;
       for(let a=0;a<440*4&&placed<440;a++){
         const x=(Math.random()-.5)*CFG.worldSize*.92,z=(Math.random()-.5)*CFG.worldSize*.92;
-        if(Math.abs(x)<10&&Math.abs(z)<10)continue;
+        if(reserved(x,z,0)||(Math.abs(x)<10&&Math.abs(z)<10))continue;
         if(isBlocked(new THREE.Vector3(x,0,z),.08))continue;
         const s=.45+Math.random()*.8;dummy.position.set(x,.01,z);dummy.scale.set(s,.55+Math.random()*.85,s);dummy.rotation.y=Math.random()*Math.PI*2;dummy.updateMatrix();grassMesh.setMatrixAt(VISUAL_MAX.grass-440+placed++,dummy.matrix);
       }
@@ -850,15 +999,17 @@
       distantHills.name='forest-distant-hills';
       distantHills.instanceMatrix.needsUpdate=true;scene.add(distantHills);
     }
-    function createDustField(){
+    function preserveLegacyDustRandomSequence(){
       const arr=new Float32Array(VISUAL_MAX.dust*3);
       for(let i=0;i<VISUAL_MAX.dust;i++){arr[i*3]=(Math.random()-.5)*260;arr[i*3+1]=.5+Math.random()*13;arr[i*3+2]=(Math.random()-.5)*260;}
       const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(arr,3));
-      dustField=new THREE.Points(geo,new THREE.PointsMaterial({color:0xffe9bd,size:.07,transparent:true,opacity:.36,depthWrite:false,blending:THREE.AdditiveBlending}));
-      scene.add(dustField);
+      // Preserve the existing world-generation RNG/UUID sequence, but never attach
+      // the old additive ambient dust to the scene or render it.
+      new THREE.Points(geo,new THREE.PointsMaterial({color:0xffe9bd,size:.07,transparent:true,opacity:.36,depthWrite:false,blending:THREE.AdditiveBlending}));
     }
     function initWeather(){
       weather=globalThis.ForestHunter.game.createWeatherSystem({THREE,scene,sky:skyDome,sun:getSunLight(),...weatherLights});
+      for(const m of new Set(forestBatches.map(b=>b.crowns.material)))weather.windMaterial(m,true);
       weather.setGround(groundMaterial);weather.windMaterial(grassMesh.material);weather.windMaterial(fernMesh.material);for(const b of bushes)weather.windMaterial(b.im.material);
     }
     function updateEnvironmentVisuals(dt){
@@ -867,10 +1018,8 @@
       if(!player)return;
       weather?.update(dt,player.position,getReducedMotion());
       globalThis.ForestHunter.assets.surfaceWetness(weather?.wetnessAmount()||0);
-      if(dustField&&weather)dustField.material.opacity=.36*(1-weather.rainAmount());
       updateScenery();
       terrainDetail?.update(player.position.x,player.position.z);
-      if(dustField&&dustField.visible){dustField.rotation.y+=dt*.003;dustField.position.x=player.position.x*.08;dustField.position.z=player.position.z*.08;}
       if(skyDome)skyDome.position.copy(player.position);
       if(light){
         // Snap the shadow projection in light-space, not world-space, to reduce crawling edges.
@@ -901,10 +1050,10 @@
         d.position.set(x,y,z);d.scale.setScalar(scale);d.rotation.set(0,ry,0);d.updateMatrix();im.setMatrixAt(i,d.matrix);
       };
       let ni=0,pi=0;
-      // Preserve the original gameplay RNG and original tree locations.
+      // Both tree populations respect the same clearance around the shop.
       for(let att=0;att<count*6&&(ni<normCount||pi<pineCount);att++){
         const x=(Math.random()-.5)*CFG.worldSize*.92,z=(Math.random()-.5)*CFG.worldSize*.92;
-        if(Math.abs(x)<14&&Math.abs(z)<14)continue;
+        if(reserved(x,z,3)||(Math.abs(x)<14&&Math.abs(z)<14))continue;
         const scale=.82+Math.random()*.55,ry=Math.random()*Math.PI*2;
         const normal=ni<normCount&&(pi>=pineCount||Math.random()<.75);
         if(normal){set(trunkA,ni,x,3.9*scale,z,scale,ry);set(crownA,ni,x,5.8*scale,z,scale,ry);registerTree(x,z,trunkA,ni);ni++;}
@@ -924,7 +1073,7 @@
         // Trees cluster around the playable middle with a clear starting area.
         const theta=vr()*Math.PI*2,r=23+Math.sqrt(vr())*135;
         const x=Math.cos(theta)*r,z=Math.sin(theta)*r;
-        if(isBlocked(new THREE.Vector3(x,0,z),1.2))continue;
+        if(reserved(x,z,3)||(isBlocked(new THREE.Vector3(x,0,z),1.2)))continue;
         const scale=.68+vr()*.68,ry=vr()*Math.PI*2;
         d.rotation.set(0,ry,0);d.scale.setScalar(scale);
         d.position.set(x,4.15*scale,z);d.updateMatrix();trunks.setMatrixAt(placed,d.matrix);
@@ -944,10 +1093,10 @@
       const d=new THREE.Object3D();let n=0;
       for(let a=0;a<350&&n<35;a++){
         const angle=vr()*Math.PI*2,r=14+vr()*112,x=Math.cos(angle)*r,z=Math.sin(angle)*r,scale=.65+vr()*1.35;
-        if(isBlocked(new THREE.Vector3(x,0,z),scale+.7))continue;
+        if(reserved(x,z,scale)||(isBlocked(new THREE.Vector3(x,0,z),scale+.7)))continue;
         d.position.set(x,groundHeight(x,z)+scale*.30,z);d.scale.setScalar(scale);d.rotation.set(0,vr()*Math.PI*2,0);d.updateMatrix();mesh.setMatrixAt(n++,d.matrix);
         // Only large rocks become real movement/raycast obstacles.
-        if(scale>1.1)structureBoxes.push({x,z,r:scale*.82,h:scale*1.1,impact:{mesh,transform:d.matrix.clone(),kind:'stone'}});
+        if(scale>1.1)structureBoxes.push({x,z,r:scale*.82,h:scale*1.1,impact:{mesh,index:n-1,transform:d.matrix.clone(),kind:'stone'}});
       }
       mesh.name="forest-boulders";mesh.count=n;mesh.instanceMatrix.needsUpdate=true;mesh.receiveShadow=true;scene.add(mesh);canopyMeshes.push(mesh);
     }
@@ -969,7 +1118,7 @@
       for(let att=0;att<count*5;att++){
         if(tiers.every(t=>t.idx>=perTier))break;
         const x=(Math.random()-.5)*CFG.worldSize*0.9, z=(Math.random()-.5)*CFG.worldSize*0.9;
-        if(Math.abs(x)<10&&Math.abs(z)<10)continue;
+        if(reserved(x,z,0)||(Math.abs(x)<10&&Math.abs(z)<10))continue;
         const t=tiers[Math.floor(Math.random()*3)];
         if(t.idx>=perTier)continue;
         dummy.position.set(x,t.s*0.55,z);
@@ -995,12 +1144,13 @@
       for(let att=0;att<count*5&&placed<count;att++){
         const x=(Math.random()-.5)*CFG.worldSize*0.9, z=(Math.random()-.5)*CFG.worldSize*0.9;
         const s=0.3+Math.random()*0.8;
+        if(reserved(x,z))continue;
         dummy.position.set(x,s*0.35,z);
         dummy.scale.set(s,s*0.7,s);
         dummy.rotation.set(Math.random()*2,Math.random()*2,Math.random()*2);
         dummy.updateMatrix(); im.setMatrixAt(placed++,dummy.matrix);
       }
-      im.name="forest-rocks";im.instanceMatrix.needsUpdate=true; im.castShadow=false; scene.add(im);
+      im.count=placed;im.name="forest-rocks";im.instanceMatrix.needsUpdate=true; im.castShadow=false; scene.add(im);
     }
     
     function createDecorations(){
@@ -1013,19 +1163,19 @@
       // Barrels
       for(let i=0;i<28;i++){
         const x=(Math.random()-.5)*280, z=(Math.random()-.5)*280;
-        if(Math.abs(x)<12&&Math.abs(z)<12)continue;
+        if(reserved(x,z,1)||(Math.abs(x)<12&&Math.abs(z)<12))continue;
         mkBarrel(x,z);
       }
       // Benches
       for(let i=0;i<10;i++){
         const x=(Math.random()-.5)*250,z=(Math.random()-.5)*250;
-        if(Math.abs(x)<12&&Math.abs(z)<12)continue;
+        if(reserved(x,z,1)||(Math.abs(x)<12&&Math.abs(z)<12))continue;
         mkBench(x,z,Math.random()*Math.PI*2);
       }
       // Crates
       for(let i=0;i<22;i++){
         const x=(Math.random()-.5)*280,z=(Math.random()-.5)*280;
-        if(Math.abs(x)<12&&Math.abs(z)<12)continue;
+        if(reserved(x,z,1)||(Math.abs(x)<12&&Math.abs(z)<12))continue;
         mkCrate(x,z);
       }
     }
@@ -1133,10 +1283,8 @@
     function applyVisualBudget({renderer,quality,adaptiveLevel,devicePixelRatio,width,height,sunLight}){
       const level=Math.max(0,Math.min(2,adaptiveLevel||0));
       const profile=graphicsProfile(quality,level);
-      const cap=bufferLimit,ratio=graphicsPixelRatio(quality,level,devicePixelRatio,width,height,cap);
-      if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
-      renderer.getSize(viewSize);
-      if(viewSize.x!==width||viewSize.y!==height)renderer.setSize(width,height,false);
+      const cap=bufferLimit;
+      applyRendererViewport(renderer,viewSize,quality,level,devicePixelRatio,width,height,cap);
       const maxAnisotropy=renderer.capabilities.getMaxAnisotropy();
       globalThis.ForestHunter.assets.surfaceBudget(quality,level,maxAnisotropy);
       forestQuality=quality;forestLevel=level;weather?.budget(quality,level);volumetric.budget(quality,level);
@@ -1151,29 +1299,35 @@
       updateScenery(true);
       const p=getPlayer();if(p){terrainDetail?.budget(quality,level,p.position.x,p.position.z,maxAnisotropy);weather?.update(0,p.position,getReducedMotion());}
       if(forestBackdrop)forestBackdrop.visible=false; // beyond the fog range
-      if(dustField){
-        const baseDust=Math.min(VISUAL_MAX.dust,profile.dust);
-        dustField.visible=quality!=='low'&&level<2;
-        dustField.geometry.setDrawRange(0,Math.max(55,Math.round(baseDust*(level===0?1:.62))));
-      }
       const shadows=profile.shadow>0&&level===0;
       renderer.shadowMap.enabled=shadows;renderer.shadowMap.autoUpdate=shadows;
       for(const mesh of canopyMeshes){mesh.castShadow=shadows&&!mesh.name.startsWith('forest-crown-near-')&&!forestBatches.some(b=>b.far===mesh||b.crowns===mesh);mesh.receiveShadow=shadows&&!mesh.material.alphaTest;}
       if(rootMesh)rootMesh.receiveShadow=shadows;
-      if(sunLight){
-        sunLight.castShadow=shadows;
-        // r128 does not resize an allocated shadow map when mapSize changes.
-        // Resize the same target, releasing its GPU storage without a new UUID.
-        const shadow=sunLight.shadow,size=Math.min(shadows?profile.shadow:1024,cap);
-        if(shadow.mapSize.x!==size){
-          if(shadow.map)shadow.map.setSize(size,size);
-          shadow.mapSize.set(size,size);
-        }
-        if(shadows)renderer.shadowMap.needsUpdate=true;
-      }
+      applySunShadowBudget(renderer,sunLight,shadows,profile.shadow,cap);
     }
 
-    return {navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
+    // Each patch is smaller than half the minimum spacing between items.
+    function pressGrass(x,z){
+      const changed=[];
+      const m=new THREE.Matrix4();
+      for(const tile of grassTiles){
+        if(Math.abs(tile.x-x)>grassTileSize/2+.53||Math.abs(tile.z-z)>grassTileSize/2+.53)continue;
+        const mesh=tile.mesh;
+        for(let i=0;i<tile.capacity;i++){
+          mesh.getMatrixAt(i,m);
+          if(Math.hypot(tile.x+m.elements[12]-x,tile.z+m.elements[14]-z)>.53)continue;
+          changed.push({mesh,i,height:m.elements[5]});
+          m.elements[5]*=.09;mesh.setMatrixAt(i,m);mesh.instanceMatrix.needsUpdate=true;
+        }
+      }
+      return ()=>{
+        for(const {mesh,i,height} of changed){
+          mesh.getMatrixAt(i,m);m.elements[5]=height;mesh.setMatrixAt(i,m);mesh.instanceMatrix.needsUpdate=true;
+        }
+      };
+    }
+
+    return {pressGrass,overlapsScenery,removeInstance,fellTree,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
   }
 
   return {createEnvironmentSystem};

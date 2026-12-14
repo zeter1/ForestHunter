@@ -1,5 +1,281 @@
 # Changelog
 
+## 2026-12-14T19:57:14+03:00 — 2026.12.14-improved R97 / Взрывные пули
+
+- При попадании с этим улучшением видны короткая вспышка, объёмный огонь, искры и рассеивающийся дым. Вблизи грунта поднимается пыль. Звук меняется с расстоянием и направлением.
+- В очереди новая вспышка видна поверх дыма. Одновременные попадания рядом дают общий визуальный эффект, каждое сохраняет свой урон. Вблизи камеры и в режиме уменьшенных эффектов вспышка слабее.
+- В Chromium проверены одиночное попадание, серия, урон соседней цели и затухание. В tests/combat-browser.mjs добавлена проверка повторного использования частиц и сохранения урона.
+
+## 2026-12-14T19:16:49+03:00 — 2026.12.14-improved R96 / Опора кабанов и обломки дверей
+
+- В тесноте упавший кабан опирается на рельеф, пол и лежащих под ним животных. Грудь и таз изгибаются по форме опоры, шея и свободные ноги опускаются. Если нижнее тело исчезает, верхние заново находят опору.
+- Сорванные кабаном створки, щепки и осколки остаются до конца охоты. Проход свободен. После падения мелкие детали объединяются для отрисовки.
+- В браузерную проверку добавлены повторные и одновременные падения в магазине, исчезновение отдельных опор, возвращение к двери через три игровых минуты и обрушение магазина во время падения двери.
+
+## 2026-12-14T15:52:10+03:00 — 2026.12.14-improved R95 / Преследование и двери магазина
+
+- Кабаны учитывают ширину проходов, ищут обход препятствий и выход из тупиков, реагируют на смену направления игрока. Вожак может войти в магазин. У порога звери уступают проход ведущему.
+- Закрытая дверь слабеет от повторных ударов. Трескается стекло, расщепляются панели, створки срываются с петель. После выбивания кабаны продолжают погоню в зале. Если цель ушла или дверь открылась, таран прекращается.
+- При падении корпус и голова опираются на рельеф или пол магазина. Кабан выбирает свободный бок с учётом соседних тел. В тесноте учитывается высота уже лежащих животных.
+- Добавлены браузерные проверки погони, очереди у двери, разрушения в обе стороны и опоры соседних тел.
+
+## 2026-12-14T15:11:15+03:00 — 2026.12.14-improved R94 / Лесные кабаны
+
+- Переработаны пять 3D-моделей, грива, морда, клыки, копыта и две степени детализации. Два слоя шерсти следуют за кожей. На земле видны мягкие тени под корпусом и ногами.
+- Часть стада кормится и прислушивается. Шаг, бег и рывок зависят от пройденного расстояния. Перед ударом кабан опускает голову, после промаха тормозит. Уход вбок за пределы сектора удара позволяет уклониться.
+- Добавлены звуки копыт, дыхания и реакции на попадание. Кабан вздрагивает со стороны попадания, при падении сохраняет часть скорости. Восемь фрагментов после взрыва учитывают препятствия и площадь опоры на рельефе.
+- В Chromium проверены все пять вариантов, опора, развороты, камера, атака, капкан, падения и распад. Подробности в [задаче по графике](ЗАДАЧИ/Графика/R94%20—%20Лесные%20кабаны.md).
+
+## 2026-12-14T14:16:33+03:00 — 2026.12.14-improved R93 / Установка «Крота» на неровной земле
+
+- Разметка и установка учитывают размеры корпуса, мелкие камни, валуны и предметы лагеря. Если место занято, игра показывает подсказку и сохраняет запас. На перегибах грунта высота учитывает края корпуса.
+- В Chromium проверены отказ у камня, установка рядом, освобождение места после удаления камня и опора на склоне. Срок ожидания и количество установленных мин по-прежнему не ограничены.
+
+## 2026-12-14T13:43:10+03:00 — 2026.12.14-improved R92 / Мина «Крот»
+
+- Добавлены оригинальная модель из Blender, хват двумя руками, осмотр, предварительная разметка места и анимация установки. Обновлены витрина, надписи на русском и английском, звук и реакция кабана. На земле видны номер и готовность мины.
+- Лимита на количество установленных мин и срока ожидания в одной охоте нет. Уход игрока и смена режима запаса их не удаляют. В обычном режиме расходуется запас. Занятое место не расходует предмет.
+- Исправлен сбой при одновременном удалении мины и занятого капкана. Браузерный тест опоры теперь различает высоту этих моделей и проверяет шаг кабана вместо совпадения центров.
+- В Chromium проверены 100 установок, 70 минут моделируемого времени и одно срабатывание с остатком 99. Прошли проверки магазина, анимаций, локализации, игровых правил и структуры. [Подробности и открытые ручные проверки](ЗАДАЧИ/Графика/3F%20—%20Руки%20и%20экипировка.md).
+
+## 2026-12-14T13:04:21+03:00 — 2026.12.14-improved R91 / RF07.c — визуальные текстуры и капкан
+
+- Выделены чистые фабрики пикселей текстур оружия; сохранены cache, CanvasTexture и игровой RNG.
+- Оптимизирована pickup-модель капкана. Исправлен Z-fighting рамки/накладок/рукояти в детальной и pickup-геометрии; положение и анимация створок, общие габариты, механика сохранены.
+- RF07.c R91 narrow acceptance: pure pixel owner weapon-texture-patterns.js, 14 cases/13 textures, 5,767,168 exact bytes, 5389 traces, gameplay RNG=0 (original characterization); separately approved trap pickup model 7116→1552 triangles (-78.19%), independent cached geometry, shop display stays detailed. Owner approved fixture-only wristGaps correction: named direct hand/sleeve, independent type/side offsets, unchanged 1e-6 and all original assertions, same nontrap measurements; both sleeve negative controls +.001 detected/restored. Full pre-flicker model R90 run-ygVbjE/R91 run-PmuGw0 PASS. Additional owner-reported visual flicker: packed geometry horizontal/axis-aligned coplanar overlap confirmed, original Blender 5.2.2 rebuild byte identical; separated base/spoke/badge caps and carry wrap/tab planes, original moving jaws byte-identical, bounds and 7116 triangles equal; matching simplified pickup corrections. Packed geometry audit zero same-facing axis-aligned coplanar triangle overlap above audit tolerance. Actual GTX 1660 SUPER D3D11 draw-order probe 16 fixed views (open/folded/closed/pickup), differing pixels 785→0, RED run-NzK1AR/GREEN run-efzFZS; six frame pairs inspected, no obvious silhouette/texture defect. Direct/offscreen targeted proof, not physical owner motion/monitor proof. 10 Node checks and 14 matched browser runs PASS: model-animation-visual: R90 run-zLzQMz, R91 run-jq40Uo; weapon-visual: R90 run-TIEnqe, R91 run-9CeiYL; combat: R90 run-qQFjws, R91 run-a845uh; boar-death-trap: R90 run-5uSsr0, R91 run-ykydWU; world-integrity: R90 run-rCLe7p, R91 run-kD8tEh; fx-terrain-integrity: R90 run-nV5SKe, R91 run-yLFbru; shop: R90 run-wYWrVE, R91 run-w4OBiu. FX fixture-only separately owner-approved: preserved 288 cases; old 24 failures to zero both builds, 264 passing records exact, same runtime hashes/sites/visual counts; 120 first/second contacts per build covering five shell types, 2040 negative snapshot controls per build, 24 synthetic unsupported fallback retirements and 2 excluded types, all PASS; floor independent ray residual max 1.026e-7, 2e-7 clamp-only bound and original free-flight 1e-8 retained. FX default SwiftShader (no dedicated hardware proof); preserved original RED reports and new exact manifests in fx-approved/. Source manifest live=124, original R90/R91 preserved; game version R91. Evidence qa-output/rf07-r90-c/trap-correction/wrist-approved/sled-flicker/{packed-comparison.json,render-comparison.json,visual-comparison.jpg,regression/summary.json,fx-approved/accepted-regression.json,fx-approved/promotion/}; previous original failing reports retained. No commit/push/deploy; RF07 remains IN_PROGRESS until RF07.d; 5/10 accepted.
+- Next RF07.d: vegetation report-only tree serialization correction and opt-in actual D3D11 probe (prior isolated full vegetation PASS, preserve assertions, no fixed-time diagnostic in production), frozen integrated graphics/terrain/vegetation/GPU/visual specialist tests with native frames and resource comparisons. Then RF08→RF09→RF06/R02(B4 only; A not approved)→RF10. RF06 BLOCKED; 5/10 (50%) accepted packages; no broad performance or token-saving claim.
+
+## 2026-12-14T12:04:38+03:00 — 2026.12.14-improved R90 / RF07.b — фабрики растительности
+
+- Выделены пять фабрик геометрии кустов, травы и папоротников в createGroundCoverGeometry; игровое поведение и владение сценой остаются в environment.js.
+- RF07.b R89→R90 narrow PASS. Five ground-cover factories now owned by assets/terrain-detail.js:createGroundCoverGeometry(geometry); environment retains BufferGeometry creation, placement/LOD, dispose, RNG and scene ownership. 183 exact numeric cases, one callback each, RED→GREEN; environment 1392→1296 lines. Prior original four-preset GPU scope PASS R90 run-2ERWdH; fresh matched Low/Medium diagnostic R89 run-9hdoyn and R90 run-jcuXFo exit 0 actual GTX 1660 SUPER D3D11/WebGL2. Pre-switch and three fixed-frame snapshots match, normalized per-pass calls/triangles/points/lines match, only absolute frame counter offset on Medium; warmed/end 546 geometries/69 textures/92 programs match, no errors. Prior cold mismatch not reproduced under matched state, timing explanation supported, no speed claim. Full vegetation with original assertions and identical isolated hardware launch + report-only tree serialization correction: R89 run-ZzVvtU and R90 run-HYCfUn exit 0, 440 trees/colliders, 130 tree tiles, six grass checks, adaptive, movement, 5570 ground samples (max .025000293, collider .00000802347), 15 views, enemy projection and pause PASS. First R89 full hardware run-oyWGVZ exit 1 only at JSON.stringify report (cyclic tree parent); prior default run-QOFJks ABORTED. Full natural-time R89/R90 23 geometry/3 texture constant initial offset (4 vs 101 renderCount). Separate early-setup/active dt=0 diagnostic R89 run-Mb5Yhz and R90 run-yy6kdc both exit 0: exact same initial 364/57, 15/15 resource counts equal, movement 550/66 both before/after, exact ground/tree/grass/geometry IDs; Low inactive post texel history differs, all other compared stats match. Native spatial 1:1 sampled crops visually inspected via JPEG transfer (GPU all presets and vegetation grass/root/mid/far/low/medium/high/rain/fog), no obvious defects; images not byte-identical; fixed diagnostic mean abs RGB <=.231/channel. Original live vegetation test is untouched; report-only serialization/hardware opt-in needs narrow permanent harness fix before RF07.d/RF10, do not port fixed-time diagnostic into production. Evidence qa-output/rf07-r89-b/diagnostic-20261214-115706/{status.log,gpu-fixed-comparison-normalized.json,vegetation-comparison.json,vegetation-fixed-comparison.json,compare-*.py,patch*.py,raw runs}. No broad performance equivalence, full RF07 or physical input/audio claim.
+- Next RF07.c weapon-visual/FX independent owner; preserve geometry/materials, draw order, animation/timing; RED→GREEN and matching baseline/candidate visual/combat/FX suites. Before RF07.d, make separately reviewed report-only vegetation serialization correction and explicit hardware opt-in in live QA harness with original assertions, use frozen final revision and full touched visual/performance suites, actual near/far/quality/motion frames. RF07.d then RF08→RF09→RF06/R02 (B4 only; A not approved)→RF10. Progress 5/10 (50%).
+
+## 2026-12-14T11:44:24+03:00 — 2026.12.14-improved R89 / RF07.a — viewport и карта теней
+
+- Выделены applyRendererViewport и applySunShadowBudget в performance.js; environment сохраняет порядок эффектов, scratch Vector2, canopy/weather/LOD. Новые контракты DPR/resize, reuse shadow target; прежние assertions сохранены.
+- RF07.a R88→R89: applyRendererViewport/applySunShadowBudget in game/performance.js; environment owns order, scratch, canopy/weather/LOD. 300 exact mock call/state traces; 3 syntax + 5 Node + diff-check PASS. Actual GTX 1660 SUPER D3D11, seed 123456789, 1280×720 DPR1: original GPU functional suite scoped forest/all 4 presets R88 run-6DVs7V and R89 run-wRyRrG exit 0. Scene/sample fingerprints, budget states, per-pass calls/triangles, warmed resource counts 546 geometries/69 textures/92 programs and resize buffer match; zero browser/shader errors. Four downscaled comparison pairs inspected, full-size pixel mean abs <0.03/channel (not byte-identical). Initial high GPU P95 6.1912→7.99744 ms; follow-up isolated R88 run-aDr2UC and R89 run-BSzj9X exit 0 (3×4s windows, median P95 6.51216→6.576064 ms, median P50 6.068704→6.076 ms); large spike not reproduced, no broad performance or token-saving claim. Live and isolated 123/123 manifest drift=0; four expected game/test changes. Evidence qa-output/rf07-r88-a/. RF07.a narrow functional checkpoint PASS, RF07 IN_PROGRESS, RF06 BLOCKED, progress 5/10 (50%). Next RF07.b independent environment factory/pure visual boundary; RF07.c weapon/FX; RF07.d integrated gates. Full RF07, full runner, file://, motion/near/far and native visual/input/audio NOT_RUN/NOT_VERIFIED.
+
+## 2026-12-14T10:40:06+03:00 — 2026.12.14-improved R88 / Декомпозиция инструкции и навигация Codex
+
+- Вынесено состояние инструкции магазина в createShopGuideState (hud-model.js); таймер, вход/выход, пауза, локализация, E/У/F4 и DOM-эффекты сохранены.
+- code-map поддерживает ограниченный поиск --file, приоритет объявлений и исключение новых packed models; добавлены контрактные тесты, уплотнены CODE_MAP/AGENTS и актуализирован handoff.
+- PASS: 6 syntax, 5 Node, diff-check; SHOP_ITEMS_ONLY R87→R88 (GTX 1660 SUPER/D3D11, seed 123456789), 4 записи guide/position идентичны; qa-output/rf-docs-r87/. R87 full actor-camera FAIL (старый FH-WORLD-006B/R02), RF06 BLOCKED. Full regression R88 не выполнялась.
+
+## 2026-12-14T10:25:00+03:00 — 2026.12.14-improved R87 / Положение и размер инструкции магазина
+
+- Инструкция перенесена под прицел, центр примерно на 58–59% высоты экрана. Ширина увеличена до 760 CSS px с адаптивным ограничением 94vw; шрифт до 18px. На ширине от 850px две фразы отображаются каждая одной строкой. На узком экране разрешены переносы для предотвращения обрезания.
+- Подсказка взаимодействия находится ниже инструкции, когда она видима. Таймер 10 секунд, E/У и F4 сохранены.
+- PASS: структура и SHOP_ITEMS_ONLY на GTX 1660 SUPER/D3D11, seed 123456789. 1907×893, 1280×720, 960×540: обе фразы по одной строке, без переполнения, без пересечения с карточкой товара; 18/18 товаров, повторный вход, таймер, RU/EN и раскладки. QA: `qa-output/shop-r87-guide-position/run-chs3jy`. Сохранены скриншоты shop-guide-entry.png и shop-guide-product.png. Полная регрессия не запускалась.
+
+
+## 2026-12-14T10:20:12+03:00 — 2026.12.14-improved R86 / Инструкция при входе в магазин
+
+- Добавлена независимая HUD-подсказка покупки на 10 секунд активной игры при каждом входе. При выходе, паузе и завершении игры скрывается; при возобновлении сохраняет остаток времени. Русская и английская локализации; E/У или F4 при конфликте клавиш.
+- Обработка покупки остаётся по физическому коду KeyE, независимо от раскладки. Проверены браузерные события key=e и key=у, списание денег, остаток товара и игнорирование автоповтора.
+- PASS: структура, игровые контракты, целевой SHOP_ITEMS_ONLY на GTX 1660 SUPER/D3D11, seed 123456789, 1907×893. Инструкция 9,99/10 секунд, выход/повторный вход, пауза, RU/EN/F4; 18/18 товаров, 27/27 лучей к ценникам, повторный запуск. QA: `qa-output/shop-r86-guide/run-sXh1qH`. Физическое переключение раскладки Windows и визуальная оценка инструкции владельцем не выполнялись; полной регрессии не было.
+
+
+## 2026-12-14T10:14:54+03:00 — 2026.12.14-improved R85 / Читаемость ценников и подсказка покупки
+
+- Ценники мины, капкана и аптечки подняты на 0,128 м, деревянные подставки удлинены. Пересобраны исходная сцена Blender и экспорт; нижние края ценников на 0,0545 м выше прилавка.
+- Подсказка E/F4 и действие покупки показываются также при отказе; приглушённый цвет клавиши и причина отказа сохранены. Цены, запасы и правила торговли не менялись.
+- PASS: структура, игровые контракты, целевой SHOP_ITEMS_ONLY на GTX 1660 SUPER/D3D11, seed 123456789, 1907×893: 27/27 лучей к трём ценникам, 18/18 товаров, покупки и отказы RU/EN, перезапуск. QA: `qa-output/shop-r85-labels/run-kOO7pI`. Визуальный осмотр новых трёх ценников и полная регрессия не выполнены.
+
+
+## 2026-12-14T10:11:16+03:00 — 2026.12.14-improved R84 / Удаление атмосферной пыли
+
+- Убраны светящиеся белые точки: облако THREE.Points больше не добавляется в сцену и не управляется погодой или графическим бюджетом. Сохранена прежняя последовательность RNG/UUID при построении мира.
+- Дождь, туман, облака и боевые эффекты не менялись. Добавлены проверки отсутствия облака частиц во всех погодных режимах и при смене графических настроек.
+- Проверки структуры и игровых контрактов прошли. Полная браузерная визуальная приёмка пока не подтверждена; журнал: `qa-output/browser/run-Ztlie8`.
+
+## 2026-12-14T09:12:50+03:00 — 2026.12.14-improved R83 / Лесной арсенал
+
+- У старта открыт один «Лесной арсенал» с залом 14 × 10 м. У магазина появились светлые витрины, широкие окна, две створки, фонари и крыльцо со скамейкой.
+- К любому из 18 товаров можно подойти и навести взгляд на модель или ценник. Золотой контур показывает выбор. Одно нажатие E покупает одну позицию по показанной цене. Если E занята другой командой, действует F4.
+- У продавца доступны полный каталог, корзина, продажа и история. При входе звенит колокольчик, фоновый звук становится тише.
+- В Chromium проверены путь от старта ко всем моделям и ценникам, покупки, остатки, повторное нажатие, торговля и перезапуск. В Blender проверены обе камеры и встроенные текстуры сцены.
+
+## 2026-12-14T08:30:21+03:00 — 2026.12.14-improved R82 / Один магазин у старта
+
+- На карте остался «Лесной арсенал» у места появления игрока. Сохранены его ассортимент, цены и покупка через каталог.
+- В Chromium проверены три варианта карты, вход, выбор всех 18 товаров, торговля, GPS и повторный запуск.
+
+## 2026-12-14T08:24:55+03:00 — 2026.12.14-improved R81 / 3F-C08, капкан «След»
+
+- Снят предел в четыре установленных капкана. При включённой помощи «Всё оружие с бесконечными патронами» капканы из бесконечного запаса остаются на месте без таймера. После выключения помощи отсчёт возобновляется. В обычном режиме расходуется запас, свободный капкан действует 105 секунд. Лимит мин остался прежним.
+- Капкан в руках и на земле получил общую модель из Blender с медной эмблемой. Обновлены хват, осмотр, анимация установки и звуки. Разметка учитывает уклон, а подсказка объясняет, что мешает установке. Чтобы забрать свободный капкан, наведите на него взгляд и удерживайте указанную клавишу 0,6 секунды.
+- Попадание определяется по движению копыт. Кабан остаётся на месте без потери здоровья, с отдельной позой и анимацией. Дальние капканы отображаются в упрощённом виде.
+- В Chromium проверены 24 одновременные установки через 110 игровых секунд, возврат, смена режима, пять видов кабанов, девять слотов и оба языка. Захват мыши имитировался.
+
+## 2026-12-14T07:57:29+03:00 — 2026.12.14-improved R80 / 3F-C01, поза руки у «Соболя»
+
+- В модели от первого лица увеличен спусковой крючок. Указательный палец перчатки получил изгиб и строчку. При нажатии и возврате палец движется вместе с крючком без видимого зазора.
+- Добавлена проверка контакта поверхностей. Результаты проверки в Chromium записаны в [задаче 3F](ЗАДАЧИ/Графика/3F%20—%20Руки%20и%20экипировка.md).
+
+## 2026-12-14T07:42:41+03:00 — 2026.12.14-improved R79 / 3F-C01, «Соболь»
+
+- У «Соболя» появились медная эмблема, узор из линий рельефа и капли дождя. Обновлены перчатки и анимации осмотра, движения у препятствий и перезарядки с участием второй руки.
+- Вспышка и след в воздухе меняются с освещением, дым уходит в сторону. Уточнены частицы и звук попаданий по материалам. В разделе «Помощь в охоте» можно отключить автоматическую анимацию перезарядки при ∞. Ручная перезарядка и обычный боезапас сохранены.
+- Проверены структура, игровые сценарии, меню, модели, звук через Web Audio и анимации в Chromium. Размеры окна и оставшиеся ручные проверки указаны в [задаче 3F](ЗАДАЧИ/Графика/3F%20—%20Руки%20и%20экипировка.md).
+
+## 2026-12-13T21:33:24+03:00 — 2026.12.13-improved R78 / 3F-C01, «Соболь»
+
+- Обновлены 3D-модель первого слота, перчатки, манжеты, рукава и вид подбираемого предмета. Добавлены осмотр по V, анимация смены магазина и отдельная реакция на пустой магазин. В прицеле и при перезарядке панель слотов временно скрывается.
+- Для выстрела нужна зажатая ПКМ и новый клик ЛКМ. Изменены вспышка, дым, звук, полёт и попадания по материалам. Урон и ёмкость магазина сохранены.
+- Проверены контракты, сценарии и структура, в Chromium с имитацией захвата мыши проверены анимации, ввод, столкновения, магазин и Web Audio. Проверки звука на слух и длительной частоты кадров остаются открытыми. Подробности в [задаче 3F](ЗАДАЧИ/Графика/3F%20—%20Руки%20и%20экипировка.md).
+
+## 2026-12-13T21:08:40+03:00 — 2026.12.13-improved R77 / RF06.c and full gate
+
+- R77 / RF06.b,c targeted PASS, RF06.d BLOCKED. REFACTOR 5/10 (50%); RF01-05 DONE, RF06 BLOCKED, RF07-10 TODO. player-rules.js owns pure playerMoveSpeed and pointerLockChangeIntent (lazy upgrade read); runtime owns input, cursor, exit/resume/pause effects and timing. Classic bootstrap and validator updated. R76 pre-extraction vs R77: 144 speed and 256 lock-state action traces byte-identical, 3594 geometry records exact; source backups and test-only characterization in qa-output/rf06-r76-input-c/. Syntax 9/9 changed JS/MJS vs R75, four Node and diff-check PASS. Final PID 64904 completed, individual exit codes: world run-MJh3pd 0 (570/570), knockback run-ZR0re4 0 (1158/1158), pointer-lock run-8QmAKV 0, full actor-camera run-fPuYwX 1, lifecycle all run-GkHO8A 0, full shop run-zTnxXu 0. Chromium 159.0.8154.6, actual unmasked GTX 1660 SUPER ANGLE D3D11, seed 123456789, simulated Pointer Lock/browser input, 181/181 SHA before/after each. R75 full-camera baseline run-XqBfzT also FAIL; R77 kernel 3820/3820, core/deep/movement failures 0; same muzzle eye 10, pose conflicts 115, pose-eye 114, fullCameraPass=false; chase eye 81->50, reciprocal eye 0->1, extended eye 35->40, nearCuts 17->18; dynamic counts vary, exact attribution not established. R77 boss-front.png inspected: visible internal geometry. World and knockback comparison equal excluding timing fields; full camera not fully equivalent. comparison.json and qa-status.log preserve FAIL and all exit codes. Historical FH-WORLD-006B/R02 in ROADMAP: sampled posed muzzle extends beyond root-centered attack entry reach; cannot fix by relaxing gate or speculative radius/reach/visibility change under behavior-preserving refactor. Do not mark DONE or begin mass RF07. Next: separate explicit scope for pose-aware contact/attack-entry compatibility, positive measured candidate and fresh two-seed full camera gate (preserve fair reach, no near-plane/scale/damage/visibility hacks); then all RF06 gates on frozen revision, RF07-10 only after acceptance or explicit owner decision. Runtime R71 246307/4686 -> R77 238656/4529 (bytes/lines, not context economy). Default software/general runner, file://, native physical input/audio/natural hunt NOT VERIFIED; RF09 measurements NOT RUN. No active QA, no commit/push/deploy/reset/clean, no skills edits. Final manifest qa-output/rf06-r76-input-c/source-final.txt.
+
+## 2026-12-13T21:04:03+03:00 — 2026.12.13-improved R76 / RF06.b
+
+- RF06.a/b R76: R75 baseline world 570/570, pointer-lock PASS; lifecycle R75 RF05 baseline. Initial circular JSON failures corrected with numeric collider projections. Independent knockback oracle includes 66 rectangles (walls/doors), explains both previous differences by wall hit minus skin; 1158/1158, no skipped starts. R75 full camera FAIL FH-WORLD-006B/R02: kernel 3820/3820, zero deep/core violations, muzzle eye 10, chase eye 81, RAF eye 1, extended eye 35, nearCuts 17, poseConflicts 115, poseEyeViolations 114. Boss-front screenshot inspected. R76 pure numeric circle/box/convex support kernels in geometry.js; runtime owns traversal, transforms, positions, state. 3594 exact numeric traces and RF05 traces identical; four Node + syntax + diff-check PASS. PID 26488 exit 0 world run-aUVQLi 570/570, knockback run-URdHiD 1158/1158, scoped actor-core run-Hk61DG kernel 3820/3820 PASS, fullCameraPass=false NOT accepted. 180/180 SHA. qa-output/rf06-r75-baseline/ and qa-output/rf06-r75-geometry-b/ (comparison.json, manifests, backups). Baseline defect independent of numeric extraction; next RF06.c independent pure movement-speed and pointer-lock intent, then full gate incl shop. REFACTOR 5/10 (50%), RF06 IN_PROGRESS with pre-existing full-camera blocker, RF07-10 TODO. No gameplay fix outside scope. No active QA.
+
+## 2026-12-13T20:55:37+03:00 — 2026.12.13-improved R75 / RF05 accepted
+
+- RF05.e/f R75: новая узкая фабрика `src/assets/boar-mesh.js` (`createBoarMesh`), явные THREE/boss/variant/variantKey и возвращаемые root/head/headBaseZ/legs/visual; optional skinned attachment, исходные proxy geometry/materials/UUID/RNG, порядок регистрации и lifecycle в runtime. R74 test-only baseline run-7II7t2 PASS. R75 exact mesh-contract (10 случаев, все 5 типов × skinned/fallback), boar-visual и matched-frames (10 кадров) JSON; прежние spawn/init/reward traces byte-identical. Осмотрены compare-near/far.png всех 5 типов; новых видимых отличий моделей не найдено; полные PNG не совпадают побайтно. Draw calls/triangles matched, FPS без вывода об ускорении. PID 89264 exit 0: final boar-visual run-lb3Zp8, lifecycle run-1eDyWF, spawn-integrity run-95UELQ, actor-attack-exit run-NKMaa5, boar-support run-7R9Kbc, boar-relaxed-death run-kjw5mQ, boar-death-trap run-jPMptZ PASS. Chromium 159.0.8154.6, seed 123456789, unmasked GTX 1660 SUPER ANGLE D3D11, simulated Pointer Lock, 180/180 SHA. qa-output/rf05-r74-mesh-e/ (backup, manifests, traces, summaries, screenshots, static log). RF05 DONE, REFACTOR 5/10 (50%). Runtime 246307/4686 R71 → 240724/4585 R75 (bytes/lines, не измерение контекста). RF06 next: baseline world/knockback/full actor-camera/pointer-lock/lifecycle, reuse verified lifecycle only as baseline with identical game SHA/profile; historical full camera FAIL (FH-WORLD-006B/R02), не считать scoped core PASS полным. Без gameplay fix вне scope и ослабления гейта. Затем независимые pure geometry/intent boundaries при доказанном отсутствии регрессии. Default software/full general runner/file://, physical input/audio/natural hunt NOT VERIFIED. No skills edits/commit/push/deploy.
+
+## 2026-12-13T20:50:19+03:00 — 2026.12.13-improved R74 / RF05.d
+
+- killPoints/killStreakPoints/killXpReward in progression; combo commit, trophy guard, contract callback order, death/XP scheduling preserved. 97 exact reward characterization cases and deterministic replay PASS, prior spawn/init traces unchanged.
+- PID 90048 exit 0, lifecycle all run-OnUQ5Q, boar-support run-gjv0O5, boar-death-trap run-IXf6uU, boar-relaxed-death run-6MPT9B PASS, 179/179 SHA, seed 123456789, Chromium 159, GTX 1660 SUPER D3D11. qa-output/rf05-r73-rewards-d/. RF05.d PASS, progress 40%, RF05.e next.
+
+## 2026-12-13T20:45:59+03:00 — 2026.12.13-improved R73 / RF05.c
+
+- rollBoarStats в boar-brain.js: числовые параметры, очередь и HP/speed/damage/range/alert; boss не потребляет speed draw. Выбор варианта, idle/charge RNG, Vector3, mesh/scene/radar оставлены в исходном порядке в runtime. 90 matched constructor cases byte-identical; Node/replay PASS.
+- PID 87080 exit 0, spawn-integrity run-yaEkx8, actor-attack-exit run-B6uqfM, boar-support run-Zg5I1H PASS, 179/179 SHA, seed 123456789, Chromium 159, GTX 1660 SUPER D3D11. Gait/RAF diagnostics within original tolerances, no bitwise visual/performance claim. qa-output/rf05-r72-stats-c/. RF05.c PASS, progress 40%, RF05.d next.
+
+## 2026-12-13T20:43:41+03:00 — 2026.12.13-improved R72 / RF05.b
+
+- visitSpawnCandidates в boar-brain.js: точный random/fallback traversal и early return; runtime сохраняет scratch Vector3 и world clearance/occupancy. RNG порядок/формулы и spawn cap/retry не изменены.
+- R71/R72 characterization trace byte-identical, syntax 4/4, четыре Node, diff-check PASS. PID 62340 exit 0, spawn-integrity run-7cLqxg PASS, 960/960 samples, seed 123456789, Chromium 159, GTX 1660 SUPER D3D11, 179/179 SHA. qa-output/rf05-r71-spawn-b/. RF05.b PASS, общий прогресс 40%; RF05.c следующий.
+
+## 2026-12-13T20:22:39+03:00 — 2026.12.13-improved R71 / RF04 принят
+
+- R70: processPelletContacts/isStalePelletContact в combat-rules; stable initial order, strict reinsert при resweep, corpse override, stop после эффекта. Единственная очередь, raycast, эффекты, RNG и награды остаются runtime. R71: reloadCueNames (magazine/grom thresholds); playback, slot guards, raven/rocketReady, timer mutation в runtime. Arrow/rocket attachments и world effects не переносились формально.
+- R69 baseline: исходные combat/weapon-visual FAIL сохранены; corrected fixtures и boar-death-trap PASS; R70 targeted PASS. R71 syntax 9/9, четыре Node и diff-check PASS; финальные combat run-jGckxy, weapon-visual run-d31dW1, boar-death-trap run-bJ3J63 PASS exit 0 PID 99044, seed 123456789, Chromium 159, GTX 1660 SUPER D3D11, 179/179 SHA. Артефакты qa-output/rf04-r70-reload-c/, qa-output/rf04-r69-pellet-b/, qa-output/rf04-r69-combat-a/.
+- RF04 DONE, REFACTOR 4/10 (40%), RF05 следующий. Runtime 247001/4704 -> 246307/4686 (bytes/lines). Default software, full runner, file://, native input/audio/natural hunt не проверены. Без commit/push/deploy.
+
+## 2026-12-13T19:59:07+03:00 — 2026.12.13-improved R69 / RF03 принят
+
+- В hud-model.js вынесены selectNavigatorShop/buildNavigatorModel: цель, расстояние, bearing/heading, statusKey; cycleNavigator больше не читает DOM, сохранены порядок обновления, локализация и cache/CanvasTexture в navigator-visual.js. R68 GPS characterization PASS; R69 model contracts PASS.
+- R69: syntax 5/5, validate-structure/contracts/scenarios/menu-contracts, git diff --check PASS. Focused GPS after-gps/run-DYoo9B, full shop final-shop/run-tYRNq6 (без ONLY), progression final-progression/run-Yp8vvM 2/2 — PASS exit 0, PID 24344, seed 123456789, GTX 1660 SUPER D3D11. 179/179 SHA стабильны; qa-output/rf03-r68-gps-c3/. R67/R68 cart доказательства в qa-output/rf03-r67-cart-c1/.
+- RF03 DONE, REFACTOR 3/10 (30%), RF04 следующий. Runtime R67 247781/4711 -> R69 247001/4704 (байты/строки); измерение контекста RF09 ещё впереди. Полный общий runner, физический ввод/слышимость, длительная естественная игра и file:// не проверены; не менять другие проценты проекта. Без commit/push/deploy.
+
+## 2026-12-13T19:54:50+03:00 — 2026.12.13-improved R68 / RF03.c1: владелец корзины
+
+- createShopCart в progression.js инкапсулирует Map/version и операции add, adjust, remove, clear, reprice. DOM больше не меняет строки/Map/version напрямую; runtime сохраняет guards, checkout, commit и эффекты. Сохранены captured line, версии, цены, focus, RU/EN и hook contract.
+- Characterization R67 baseline/run-7Srkro и R68 after/run-AzF5vk PASS exit 0 (focused cart, seed 123456789, GTX 1660 SUPER D3D11). Syntax 4/4, четыре Node, git diff --check PASS, 179/179 SHA стабильны. qa-output/rf03-r67-cart-c1/.
+- c2 аудит: экономические расчёты уже в progression, модели/commit/история остаются runtime; DOM filter/qty/focus — локальное представление. c3 GPS и d full shop/progression ещё открыты, REFACTOR 2/10 (20%). Полный runner, physical input/audio/natural gameplay/file:// не проверены.
+
+## 2026-12-13T19:34:02+03:00 — 2026.12.13-improved R67 / RF03.a/b: чистая граница торговли
+
+- В progression.js вынесены shopPurchaseQuote (копия запаса с активным временем пополнения) и shopCartAddition (план правки корзины без мутаций); runtime сохраняет законность торговли, Map/версию, commit и эффекты. Runtime 248050 -> 247781 байт. Контракты и поведение подтверждены characterization на R66 до извлечения.
+- R66 full shop initialBlocked FAIL: исходная тестовая позиция кабана внутри structure collider; измеренная дистанция 1.369 < 1.934 m. Только тестовая стартовая позиция исправлена, реальные коллизии и assertions сохранены. R66 full shop и progression PASS после коррекции. Для shop добавлена проверка фактического аппаратного renderer, для progression — opt-in D3D11/seed и отдельный --progression; CI default сохранён.
+- R67: 6 syntax, 4 Node, git diff --check PASS; full shop after-shop/run-BQdWPB и progression after-progression/run-dBwUXE PASS exit 0 (seed 123456789, GTX 1660 SUPER D3D11). Доказательства/хеши/резервные копии: qa-output/rf03-r66/. RF09 baseline пяти вопросов сохранён. RF03.a/b проверены, RF03.c/d открыты; 2/10, 20%. Полный общий runner/native desktop input/звук/длительная игра не проверены.
+
+## 2026-12-13T19:15:03+03:00 — 2026.12.13-improved R66 / RF02: диагностика lifecycle и аппаратный QA
+
+- В tests/lifecycle-browser.mjs добавлена opt-in диагностика serial/nextAt/runSeconds, RAF/dt, состояния паузы и блокировки, фиксированный seed и Windows D3D11 режим с проверкой фактического аппаратного WebGL renderer. Default runner, таймауты и assertions сохранены; игровой код и метка сборки не изменены.
+- R66 focused contracts: default SwiftShader FAIL (run-q8v89J, A-results/run-OQ0s8w); в изолированной копии B без live-render PASS 5/5 (B-results/run-u7IvAy). 0,32 FPS против 60,09 FPS после resume, причина тайм-аута — недостижение nextAt из-за ограниченного dt. Не является точным сравнением с dirty R65.
+- Полный lifecycle с включённым рендерингом на NVIDIA GTX 1660 SUPER D3D11 PASS 12/12 exit 0 (hardware-results/run-t6UA98); четыре базовые Node-проверки, syntax и git diff --check PASS. Артефакты и хеши в qa-output/rf02-r66/. Native input/звук/полный browser runner не проверены. RF02 принят, REFACTOR 20%; следующий RF03.
+
+## 2026-12-13T18:53:02+03:00 — 2026.12.13-improved R66 / Декомпозиция runtime и навигация для ИИ
+
+- Вынесены правила выбора и прогресса контрактов в `src/game/hunt-contracts.js`, индекс координат деревьев в `src/game/tree-spatial-index.js`, существующая логика Cache API в `src/game/runtime-cache.js`. Runtime сохраняет награды, состояние, столкновения и Three.js-координацию. Размер runtime: 251 919 → 248 050 байт.
+- Добавлены `docs/CODE_MAP.md` и `scripts/code-map.mjs`: ограниченный поиск символов без чтения упакованных моделей, карта владельцев и ближайших тестов. Обновлены AGENTS, README, ARCHITECTURE, порядок classic scripts и валидатор.
+- PASS: синтаксис изменённых JS, validate-structure, contracts (включая новые случаи), scenarios, menu-contracts, поиск символов. Chromium lifecycle: FAIL по тайм-ауту ожидания следующего контракта после возобновления (строка 120, `qa-output/browser/run-o0UpbW`); до этого проверки награды и паузы прошли. Причина тайм-аута не установлена, исходный браузерный baseline не снимался. Полный browser QA и реальная GPU/ввод не проверены.
+- Существующие незакоммиченные правки сохранены; без commit/push/deploy. Рефакторинг продолжается отдельными проверяемыми пакетами.
+
+## 2026-12-13T16:23:50+03:00 — 2026.12.13-improved R65 / ПП «Бизон» и открытые двери магазинов
+
+- Обновлены модель ПП, перчатки, осмотр, анимация перезарядки, звук и эффекты выстрела. Добавлены видимый полёт и отложенные попадания с учётом поверхности.
+- В начале игры двери трёх магазинов открыты внутрь. Спустя семь секунд с открытой дверью продавец один раз за визит напоминает её закрыть. Русская озвучка и текст совпадают с записью владельца «Дверь за собой закрывай!».
+- В Chromium проверены анимации в двух форматах окна, вход и выход, отмена напоминания, английская и русская реплики. В 1 272 проверенных позах не обнаружено пересечения перчаток с моделью.
+
+## 2026-12-13T15:54:14+03:00 — 2026.12.13-improved R64 / Высота излома дерева
+
+- Ствол ломается на высоте попадания ракеты. Нижние ветви остаются на месте, верхние падают вместе с отделившейся частью ствола.
+- Обе стороны излома горят до 20 игровых секунд. При высоком попадании огонь у корней больше не появляется.
+- Ствол выше 1,35 м остаётся препятствием до следующего надлома или конца охоты. Удар в тот же торец возобновляет горение.
+
+## 2026-12-13T15:37:36+03:00 — 2026.12.13-improved R63 / Пожар магазина и падение деревьев
+
+- Пламя распространяется от места попадания по магазину. Секции крыши и стен обугливаются и обрушиваются по очереди. Закрытая дверь и уцелевшие стены перекрывают путь до падения.
+- В завале остаются детали крыши, витрин, прилавка, дверь, вывески и коробки с полок. Огонь гаснет к 20-й игровой секунде, завал исчезает на 30-й.
+- Дерево надламывается и падает вместе с кроной. На месте остаются пень с корнями, щепки и поваленный ствол. При ударе о землю поднимается пыль и осыпается хвоя.
+
+## 2026-12-13T15:17:52+03:00 — 2026.12.13-improved R62 / Разрушения и огонь
+
+- Прямое попадание ракеты убивает любого кабана, включая босса. Огонь движется вместе с фрагментами. Урон по соседним целям не изменился.
+- Разрушаются магазины, палатки, беседки, деревья, камни, бочки, ящики и скамейки. Обломки исчезают через 30 игровых секунд. Огонь на месте разрушения горит на земле до 20 секунд.
+- Разрушенные магазины недоступны до следующей охоты. Навигатор учитывает оставшиеся магазины и костры.
+- Две ракеты стоят 600 до скидок. Магазин выкупает пачку за 90.
+- Для уменьшения задержек при первом выстреле игра заранее готовит графические эффекты и использует общий источник света.
+- В Chromium проверены попадания, разрушения, горение, навигатор, пауза и анимации. Проверены расчёты цен и скидок.
+
+## 2026-12-13T14:51:22+03:00 — 2026.12.13-improved R61 / Базука «Гром-7»
+
+- Обновлены модель, перчатки, осмотр по V, звук и перезарядка. После перезарядки спереди видна часть ракеты с жёлтой полосой.
+- В слоте 7 удерживайте ПКМ и нажмите ЛКМ. Правило действует и при бесконечном запасе.
+- В полёте за ракетой тянется дым. При попадании появляются объёмная вспышка, клубы дыма и частицы. Рядом колышется растительность.
+- Огонь освещает место попадания и гаснет за 20 игровых секунд. Пауза останавливает отсчёт. Огонь не наносит дополнительный урон. На поверхности остаётся подпалина.
+- В Chromium проверены анимации, управление, попадание, пауза и затухание огня.
+
+## 2026-12-13T10:10:46+03:00 — 2026.12.13-improved R60 / СВД «Тайга»
+
+- У СВД появились своя модель из Blender, тёмное дерево, накладка со строчкой, отдельные перчатки и осмотр по V. Обновлены перезарядка, вспышка, звук и полёт пули.
+- Для выстрела удерживайте ПКМ и нажмите ЛКМ. Правило действует и при бесконечном запасе.
+- В линзе виден увеличенный участок игрового мира. Колесо меняет кратность от 1× до 8× с шагом 0,5×. В начале установлено 2×. После отпускания ПКМ колесо снова переключает слоты.
+- В Chromium проверены осмотр, возврат из прицела, перезарядка, переключение оружия и пауза.
+
+## 2026-12-13T09:40:50+03:00 — 2026.12.13-improved R59 / Прицеливание для АКМ
+
+- Для АКМ нужно удерживать ПКМ и затем нажать ЛКМ. Без прицеливания игра показывает подсказку и сохраняет патроны.
+- Удержание обеих кнопок продолжает очередь. Отпускание ПКМ или смена слота останавливает её. Для возобновления нужен новый клик ЛКМ в прицеле.
+- В Chromium проверены обычный и бесконечный запас, порядок нажатия кнопок, остановка очереди и повторный вход в прицел.
+
+## 2026-12-13T09:34:48+03:00 — 2026.12.13-improved R58 / АКМ
+
+- Новая модель из Blender с тёмным металлом, красноватым деревом и тремя елями. Изменены позы рук, перезарядка, движения в прыжке, дым, звук и отскок гильз. Осмотр по V доступен, если клавиша свободна и не включено уменьшение движения.
+- Пули АКМ летят до контакта. Пауза останавливает полёт, а смена слота сохраняет событие. Урон, темп, ёмкость магазина и базовая длительность перезарядки сохранены.
+- При бесконечном запасе анимацию можно вызвать вручную или дождаться окончания виртуального магазина. Следующий выстрел прерывает её.
+- В Chromium проверены девять слотов и анимации АКМ в трёх размерах окна. Звучание на слух и длительная нагрузка на физической видеокарте не проверены.
+
+## 2026-12-13T00:20:33+03:00 — 2026.12.13-improved R57 / Сохранение следов
+
+- На каждом кабане сохраняются последние 32 отметины. Второй полный залп больше не стирает первый.
+
+## 2026-12-13T00:17:43+03:00 — 2026.12.13-improved R56 / Следы дроби
+
+- Каждая попавшая дробина оставляет отдельный след на шерсти кабана. Брызги появляются один раз за выстрел для каждого кабана. Урон и разброс сохранены.
+
+## 2026-12-13T00:13:51+03:00 — 2026.12.13-improved R55 / Поза рук «Егеря»
+
+- Переработаны обе перчатки дробовика, изгиб пальцев и стык кистей с манжетами. В прицеле правая кисть смещена в сторону, модель немного отдалена.
+- Исправлено пересечение правого рукава с деревянной частью модели в стойке и движении. Добавлена браузерная проверка положения рукава.
+
+## 2026-12-12T23:55:47+03:00 — 2026.12.12-improved R54 / Прицеливание из дробовика
+
+- Для выстрела из дробовика нужно удерживать правую кнопку мыши и нажать левую, как у арбалета. Правило действует и с бесконечными патронами.
+- Без прицеливания появляется подсказка. Патроны не расходуются, после перехода в прицел нужен новый клик.
+
+## 2026-12-12T23:52:23+03:00 — 2026.12.12-improved R53 / Дробовик «Егерь» и перчатки
+
+- Новая модель из Blender, хват двумя руками, анимация пальца и спуска, перезарядка кассетой, гильзы и звук. Во всех девяти слотах обновлены перчатки и рукава.
+- В режиме бесконечных боеприпасов анимация запускается по клавише перезарядки и после расхода виртуального магазина. Её можно прервать выстрелом. В обычном режиме сохранены исходные параметры.
+- Восемь дробинок летят до контакта. Пауза останавливает полёт. Следы попаданий учитывают сухую и мокрую землю, кору, дерево, камень, металл, ткань и стекло.
+- В Chromium проверены девять слотов, перезарядка, смена оружия в момент полёта, попадание и промах по движущейся цели. Проверка звука на слух и замеры производительности на физической видеокарте остаются открытыми.
+
+## 2026-12-12T23:15:39+03:00 — 2026.12.12-improved R52 / Арбалет Raven X1
+
+- У арбалета новая модель, хват, анимация тетивы и перезарядки. Обновлены звуки выстрела, установки стрелы и попадания.
+- Стрела летит до контакта и остаётся в поверхности. На кабане она следует за движением и падением модели. Стрелы в окружении исчезают через 90 игровых секунд. При превышении лимита в 28 стрел первыми освобождаются старые отметки на окружении.
+- Выстрел возможен при удержании правой кнопки мыши. Без прицеливания появляется подсказка, стрела остаётся на месте. После отказа нужен новый клик.
+- Исправлена ошибка при попадании стрелы в препятствие. Проверены управление, обычный и бесконечный запас стрел и имитация паузы в Chromium с эмуляцией захвата указателя.
+
 ## 2026-12-10T21:52:26+03:00 — 2026.12.10-improved R51 / Следы пуль при запуске из файла
 
 Исправлено исчезновение следов и частиц при открытии index.html с диска. Игра получает атлас в виде data URL при запуске из файла, а по HTTP или HTTPS загружает PNG. Выстрел по стене магазина проверен с обоих способов запуска в Chromium.

@@ -52,5 +52,24 @@
     const requested=(profile.ratio??Math.max(profile.dprMin,Math.min(dpr||1,profile.dprMax)))*[1,.86,.72][level];
     return Math.min(requested,maxBuffer/Math.max(1,width,height));
   }
-  return {createFrameMeter,stepAdaptiveWindow,sceneRenderMode,GRAPHICS_PROFILES,isGraphicsQuality,normalizeGraphicsQuality,graphicsProfile,graphicsPixelRatio};
+  // Renderer-side viewport policy; the caller owns the scratch Vector2.
+  function applyRendererViewport(renderer,viewSize,quality,level,devicePixelRatio,width,height,cap){
+    const ratio=graphicsPixelRatio(quality,level,devicePixelRatio,width,height,cap);
+    if(renderer.getPixelRatio()!==ratio)renderer.setPixelRatio(ratio);
+    renderer.getSize(viewSize);
+    if(viewSize.x!==width||viewSize.y!==height)renderer.setSize(width,height,false);
+  }
+  // Resize the existing r128 shadow target in place; do not allocate another target.
+  function applySunShadowBudget(renderer,sunLight,shadows,shadowSize,cap){
+    if(sunLight){
+      sunLight.castShadow=shadows;
+      const shadow=sunLight.shadow,size=Math.min(shadows?shadowSize:1024,cap);
+      if(shadow.mapSize.x!==size){
+        if(shadow.map)shadow.map.setSize(size,size);
+        shadow.mapSize.set(size,size);
+      }
+      if(shadows)renderer.shadowMap.needsUpdate=true;
+    }
+  }
+  return {createFrameMeter,stepAdaptiveWindow,sceneRenderMode,GRAPHICS_PROFILES,isGraphicsQuality,normalizeGraphicsQuality,graphicsProfile,graphicsPixelRatio,applyRendererViewport,applySunShadowBudget};
 });

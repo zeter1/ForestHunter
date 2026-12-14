@@ -11,7 +11,7 @@
   crossbow:{name:'Арбалет',     type:'crossbow',dmg:420, rof:0.42, reload:2.8, mag:1,  ammo:20,  spread:0.004, auto:false, zoom:65},
   bazooka: {name:'Базука',      type:'bazooka', dmg:260, rof:0.38, reload:3.4, mag:1,  ammo:10,  spread:0.006, auto:false, zoom:65, blastRadius:7.0, blastDmg:520},
   trap:    {name:'Капкан',       type:'trap',    dmg:0, rof:0.7,  reload:1.0, mag:1,  ammo:7,   spread:0,     auto:false, zoom:58, deployable:true},
-  mine:    {name:'Мина',         type:'mine',    dmg:680, rof:0.5,  reload:1.35,mag:1,  ammo:5,   spread:0,     auto:false, zoom:58, deployable:true, blastRadius:7.2},
+  mine:    {name:'Мина «Крот»',  type:'mine',    dmg:680, rof:0.5,  reload:1.35,mag:1,  ammo:5,   spread:0,     auto:false, zoom:58, deployable:true, blastRadius:7.2},
 };
   weapons.AMMO_COLORS={pistol:0xffcc00, smg:0x00ccff, shotgun:0xff6600, rifle:0x00ff66, sniper:0x4488ff, crossbow:0xcc44ff, bazooka:0xff3322, trap:0xb87333, mine:0xff4444, generic:0xccaa00};
   weapons.AMMO_NAMES={pistol:'9мм', smg:'9мм пп', shotgun:'дробь', rifle:'7.62мм', sniper:'12.7мм', crossbow:'стрелы', bazooka:'ракеты', trap:'капканы', mine:'мины'};

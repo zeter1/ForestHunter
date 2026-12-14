@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.10-improved" data-revision="51">
+<meta name="game-version" content="2026.12.14-improved" data-revision="97">
 <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
 <link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
 <link rel="preload" as="script" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
@@ -145,6 +145,8 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 #boss-hp-fill{height:100%;background:linear-gradient(90deg,#660000,#ff2222);transition:width .15s;}
 
 /* Weapon slots */
+.taiga-aim #wslots{visibility:hidden;}
+.taiga-aim #wname::before{content:attr(data-power);color:#ffc450;margin-right:10px;font-size:15px;letter-spacing:0;font-variant-numeric:tabular-nums;}
 #wslots{position:absolute;bottom:105px;left:50%;transform:translateX(-50%);display:flex;gap:8px;max-width:95vw;justify-content:center;flex-wrap:wrap;}
 .slot{
   width:52px;height:52px;background:rgba(0,0,0,.55);
@@ -161,6 +163,12 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
   position:absolute;top:27%;left:50%;transform:translateX(-50%);
   color:#ffdd00;font-size:26px;font-weight:bold;text-shadow:2px 2px 8px rgba(0,0,0,.95);
   pointer-events:none;opacity:0;transition:opacity .3s;z-index:20;white-space:nowrap;
+}
+#msg.aim-hint,#msg.keeper-warning{
+  width:max-content;max-width:min(90vw,440px);padding:10px 18px;white-space:normal;
+  text-align:center;text-wrap:balance;font-size:clamp(15px,1.5vw,19px);line-height:1.35;
+  color:#fff1c4;background:rgba(17,23,19,.9);border-left:3px solid #ffbd31;border-radius:6px;
+  transition:none;
 }
 #pickup-hint{
   position:absolute;bottom:170px;left:50%;transform:translateX(-50%);
@@ -205,6 +213,18 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 #enemy-legend{
   position:absolute;bottom:8px;left:10px;color:rgba(255,255,255,.35);font-size:11px;pointer-events:none;
 }
+.sled-view #wstats{color:#e9dfc7;font-size:13px}
+.sled-view #ammo-block{bottom:26px}
+.sled-view #cur-ammo{font-size:34px}
+.sled-view #ammo-block .reserve,.sled-action #wslots{display:none}
+.sled-view #wslots{bottom:clamp(8px,2.4vh,24px);flex-wrap:nowrap;gap:4px}
+.sled-view #esc-hint{visibility:hidden}
+.sled-view .slot{width:clamp(36px,3.8vw,52px);height:clamp(35px,5.8vh,46px);font-size:clamp(8px,.72vw,10px);padding:3px 1px}
+#sled-hint{position:absolute;left:50%;top:31%;transform:translateX(-50%);background:rgba(22,25,15,.87);border-bottom:2px solid #e8ab43;color:#fff4d8;font-size:14px;line-height:1.35;padding:6px 12px;border-radius:4px;text-align:center;pointer-events:none}
+#sled-hint[hidden]{display:none}
+#sled-hint.busy{background:linear-gradient(to right,#725124 var(--held),#16190fe6 var(--held))}
+#sled-hint.blocked{border-color:#f08965}
+@media(max-width:980px){.sled-view #wslots{bottom:6px}.sled-view #ammo-block{bottom:70px;right:14px}.sled-view #wstats{font-size:11px}}
 #deployable-status{position:absolute;left:44px;bottom:105px;color:#ffe8a3;background:rgba(0,0,0,.52);border-left:3px solid #ff9d24;border-radius:5px;padding:7px 10px;font-size:12px;text-shadow:1px 1px 3px #000;display:none;}
 #damage-arrow{
   position:absolute;left:50%;top:50%;width:0;height:0;margin:-125px 0 0 -11px;
@@ -232,6 +252,12 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
   #upgrade-countdown{min-height:190px;}
   #upgrade-count-hint{font-size:12px;padding:0 12px;}
 }
+/* Keep the hand clear while retaining a readable inventory in the ready pose. */
+.sobol-view #wslots{left:clamp(170px,44%,50%);flex-wrap:nowrap;gap:clamp(3px,.42vw,7px);bottom:clamp(86px,11vh,105px)}
+.sobol-view .slot{width:clamp(30px,3.55vw,52px);height:clamp(37px,3.55vw,52px)}
+.sobol-aim #wslots,.sobol-reload #wslots,.sobol-inspect #wslots{display:none}
+@media(max-width:1100px){.sobol-view .slot{font-size:8px}.sobol-view #wslots{left:40%}}
+@media(max-width:550px){.sobol-view #wslots{left:50%}}
 /* Upgrade tier badge colors */
 .t2{} .t3{}
 </style>
@@ -344,7 +370,7 @@ if(!window.THREE){
   <div id="ammo-block">
     <div id="wname">Пистолет</div>
     <div id="wstats">Урон: 40 | Скорострельность: 3.5/с</div>
-    <div><span id="cur-ammo">12</span> / <span id="tot-ammo">120</span></div>
+    <div><span id="cur-ammo">12</span><span class="reserve"> / <span id="tot-ammo">120</span></span></div>
     <div id="reload-wrap">
       <div id="reload-label">ПЕРЕЗАРЯДКА</div>
       <div id="reload-track"><div id="reload-fill"></div></div>
@@ -377,8 +403,11 @@ if(!window.THREE){
     <div class="slot locked" data-i="8"><div class="snum">9</div><div>🔒</div></div>
   </div>
   <div id="deployable-status"></div>
+  <div id="sled-hint" hidden></div>
   <div id="msg"></div>
   <div id="pickup-hint"></div>
+<div id="shop-guide" hidden role="status" aria-live="polite"><strong></strong><div></div><b></b></div>
+<div id="shop-dot" hidden></div>
 <div id="shop-interact" hidden style="position:absolute;left:50%;top:63%;transform:translateX(-50%);padding:8px 14px;border:1px solid #aa9260;border-radius:4px;background:rgba(15,27,22,.86);color:#f5dc9e;font-size:15px;pointer-events:none;white-space:nowrap"></div>
   <div id="esc-hint">ESC — пауза</div>
   <div id="enemy-legend">Рыжий — быстрый · Серый — бронированный · Красный — бешеный</div>
@@ -425,8 +454,24 @@ body:not(.gps-fallback) #navigator .nav-dial,body:not(.gps-fallback) #navigator 
 #shop-receipt{color:#b9dda5;font-size:13px;min-height:1.4em;margin-bottom:8px}
 #shop-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px;overflow:auto;min-height:0;align-content:start;grid-auto-rows:max-content;scroll-padding:8px}
 .shop-panel>header,.shop-toolbar,#shop-receipt{flex-shrink:0}.shop-cart-summary{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;background:#1a2a20;border:1px solid #53634b;border-radius:8px}.shop-cart-summary .shop-details{flex-basis:100%}.shop-cart-row .shop-actions{display:flex;flex-wrap:wrap;justify-content:flex-end}.shop-cart-row .shop-actions button{white-space:normal!important}.shop-item:not(.shop-sale-item) .shop-actions>button{white-space:normal!important;max-width:100%;overflow-wrap:anywhere}
+#shop-guide{position:absolute;z-index:19;top:65%;left:50%;transform:translate(-50%,-100%);width:min(760px,94vw);box-sizing:border-box;padding:14px 22px;border:1px solid #c49c59;border-left:3px solid #ffbd31;border-radius:6px;background:linear-gradient(115deg,#112a21f5,#0e1816f5);box-shadow:0 5px 25px #0e150960;color:#e9e5d3;text-align:center;pointer-events:none;font:500 clamp(14px,2vh,18px)/1.35 "Segoe UI",sans-serif}
+#shop-guide[hidden]{display:none}
+#shop-guide strong{display:block;color:#ffefc9;font-size:1.15em;margin-bottom:4px}
+#shop-guide b{display:block;color:#ffda8b;font-weight:700;margin-top:4px}
+@media(min-width:850px){#shop-guide div,#shop-guide b{white-space:nowrap}}
+@media(max-height:540px){#shop-guide{padding:6px 10px;font-size:12px}}
+#shop-guide:not([hidden])~#shop-interact{top:66%!important}
+#shop-dot{position:absolute;top:50%;left:50%;width:4px;height:4px;transform:translate(-50%,-50%);background:#fff8df;border-radius:50%;box-shadow:0 0 3px 1px #231606;pointer-events:none}
+#shop-dot.selected{outline:1px solid #ffc250;outline-offset:4px}
+#shop-interact[data-product]{top:66%!important;min-width:min(82vw,275px);padding:10px 19px 11px!important;border-color:#c49c59!important;background:linear-gradient(115deg,#112a21f5,#0e1816f5)!important;box-shadow:0 5px 25px #0e150960;font:600 clamp(13px,1.9vh,18px)/1.3 "Segoe UI",sans-serif}
+#shop-interact[data-product] strong{display:block;color:#ffefc9;font-size:1.26em}
+#shop-interact[data-product] small{display:block;color:#d9dbc9;font-size:.92em;font-weight:400;margin:3px 0 7px}
+#shop-interact[data-product] span{display:block;padding-top:7px;border-top:1px solid #bca26370;color:#f8cc77}
+#shop-interact[data-product] kbd{display:inline-block;background:#ffd67f;color:#17221a;padding:1px 7px;margin-right:.65em;border-radius:3px;font:700 1em "Segoe UI",sans-serif}
+#shop-interact[data-product].unavailable span{color:#ffcca0}
+#shop-interact[data-product].unavailable kbd{background:#61574b;color:#e3d3bd;box-shadow:inset 0 0 0 1px #a39179}
+@media(max-height:540px){#shop-interact[data-product]{top:66%!important;font-size:11px;padding:4px 10px!important}#shop-interact[data-product] small{margin:1px}#shop-interact[data-product] span{padding-top:2px}}
 #shop-interact{max-width:min(90vw,720px);white-space:normal!important;text-align:center}
-.shop-item[data-selected="true"]{outline:2px solid #e8c576;outline-offset:-2px}
 .shop-item{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:108px;min-width:0;padding:12px;background:linear-gradient(120deg,#2c4030,#1d2c22);border:1px solid #52634d;border-radius:9px;font-size:14px}
 .shop-item-meta{display:grid;gap:5px;min-width:0}.shop-item-meta small{color:#c3b484;text-transform:uppercase;font-size:10px;letter-spacing:1px}.shop-item-meta strong{font-size:15px;overflow-wrap:anywhere}.shop-stock{color:#c0d2b6;font-size:12px}.shop-details{color:#acb8a5;font-size:11px}.shop-actions{display:grid;justify-items:end;gap:8px}.shop-quantity{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}.shop-quantity button{min-width:30px;padding:5px!important}.shop-empty{color:#b4c0aa;grid-column:1/-1}
 @media(max-width:600px){.shop-panel{padding:12px}.shop-panel header{flex-wrap:wrap}.shop-header-end{text-align:left;margin-left:0}#shop-search{max-width:none}}
@@ -445,17 +490,32 @@ body:not(.gps-fallback) #navigator .nav-dial,body:not(.gps-fallback) #navigator 
 <script src="src/core/storage.js"></script>
 <script src="src/core/seeded-rng.js"></script>
 <script src="src/game/config.js"></script>
+<script src="src/game/player-rules.js"></script>
 <script src="src/game/progression.js"></script>
 <script src="src/game/performance.js"></script>
   <script src="src/assets/forest-boulder.js"></script>
   <script src="src/assets/forest-boar.js"></script>
   <script src="src/assets/surface-materials.js"></script>
+  <script src="src/assets/boar-mesh.js"></script>
   <script src="src/assets/boar-visual.js"></script>
   <script src="src/assets/boar-hit-effects.js"></script>
   <script src="src/assets/surface-impacts.js"></script>
   <script src="src/assets/view-sleeve.js"></script>
-  <script src="src/assets/weapon-visual.js"></script>
+  <script src="src/assets/eger.js"></script>
+  <script src="src/assets/bizon.js"></script>
+  <script src="src/assets/sobol.js"></script>
+  <script src="src/assets/akm.js"></script>
+  <script src="src/assets/taiga.js"></script>
+  <script src="src/assets/taiga-optic.js"></script>
+  <script src="src/assets/grom-effects.js"></script>
+  <script src="src/assets/grom.js"></script>
+  <script src="src/assets/sled.js"></script>
+  <script src="src/assets/krot.js"></script>
+  <script src="src/assets/krot-effects.js"></script>
+  <script src="src/assets/weapon-texture-patterns.js"></script>
+<script src="src/assets/weapon-visual.js"></script>
   <script src="src/assets/muzzle-volume.js"></script>
+  <script src="src/assets/arsenal.js"></script>
   <script src="src/assets/shop-visual.js"></script>
   <script src="src/assets/shopkeeper-visual.js"></script>
   <script src="src/assets/navigator-visual.js"></script>
@@ -470,12 +530,16 @@ body:not(.gps-fallback) #navigator .nav-dial,body:not(.gps-fallback) #navigator 
 <script src="src/weapons/geometry.js"></script>
 <script src="src/weapons/combat-rules.js"></script>
 <script src="src/audio/audio-system.js"></script>
+<script src="src/audio/shop-voice.js"></script>
 <script src="src/ui/dom-cache.js"></script>
 <script src="src/ui/game-locale.js"></script>
   <script src="src/ui/hud-model.js"></script>
 <script src="src/ui/menu-icons.js"></script>
 <script src="src/ui/menu-locale.js"></script>
 <script src="src/ui/menu-controller.js"></script>
+<script src="src/game/hunt-contracts.js"></script>
+<script src="src/game/tree-spatial-index.js"></script>
+<script src="src/game/runtime-cache.js"></script>
 <script src="src/game/runtime.js"></script>
 </body>
 </html>

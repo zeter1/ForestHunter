@@ -43,10 +43,21 @@ function poseWeapon(mode,reduced=false){
  for(let i=0;i<frames;i++)m.updateViewVisual({dt:.016,reloading:mode==='reload',progress:.5,aiming:P.aiming,
    reduced,zoom:w.zoom,moving:mode==='sprint',running:mode==='sprint'});
  const rig=m.children[0],part=rig.getObjectByName('reloadArt'),kick=rig.getObjectByName('kickArt');
- const wristGap=(pivot,arm)=>new THREE.Vector3(0,-.058,.019).applyQuaternion(pivot.quaternion).add(pivot.position).distanceTo(arm.position);
+ // Independent expected attachment in rig-local coordinates, not read from the implementation.
+ const wristGap=(pivot,arm,side)=>new THREE.Vector3(...(w.type==='trap'?[side==='left'?-.025:.025,-.051,.083]:w.type==='mine'?[side==='left'?-.018:.018,-.021,.067]:[0,-.058,.019])).applyQuaternion(pivot.quaternion).add(pivot.position).distanceTo(arm.position);
+ const pairs=['right','left'].map(side=>[rig.getObjectByName('hand-'+side),rig.getObjectByName('sleeve-'+side),side]);
+ if(pairs.some(([pivot,arm])=>!pivot||!arm||pivot.parent!==rig||arm.parent!==rig))throw Error('Missing direct wrist attachment');
+ const wristGaps=pairs.map(pair=>wristGap(...pair));
+ const wristControls=pairs.map(([pivot,arm,side],i)=>{
+   const saved=arm.position.clone();let displaced,other;
+   try{arm.position.x+=.001;displaced=wristGap(pivot,arm,side);other=wristGap(...pairs[1-i]);}
+   finally{arm.position.copy(saved);}
+   return {side,displaced,other,restored:wristGap(pivot,arm,side)};
+ });
+ const legacyNonTrapGaps=(w.type==='trap'||w.type==='mine')?null:[new THREE.Vector3(0,-.058,.019).applyQuaternion(rig.children[1].quaternion).add(rig.children[1].position).distanceTo(rig.children[2].position),new THREE.Vector3(0,-.058,.019).applyQuaternion(rig.children[3].quaternion).add(rig.children[3].position).distanceTo(rig.children[4].position)];
  scene.updateMatrixWorld(true);
  return {before,after:combat(w),pose:{...m.userData.pose},rotation:rig.rotation.toArray().slice(0,3),position:rig.position.toArray(),scale:rig.scale.x,
-   part:part?.position.toArray()||null,kick:kick?.position.toArray()||null,wristGaps:[wristGap(rig.children[1],rig.children[2]),wristGap(rig.children[3],rig.children[4])],
+   part:part?.position.toArray()||null,kick:kick?.position.toArray()||null,wristGaps,wristControls,legacyNonTrapGaps,
    muzzle:m.getViewAnchor('muzzle',new THREE.Vector3())?.toArray()||null};
 }
 window.__modelQA={
@@ -149,12 +160,12 @@ window.__modelQA={
  },
  weaponPose:poseWeapon,
  fire:()=>{
-  const w=current(),m=w.model;camera.rotation.set(.16,0,0);poseWeapon('idle');w.reloading=false;w.reloadLeft=0;
+  const w=current(),m=w.model;camera.rotation.set(.16,0,0);poseWeapon(requiresAim(w)?'aim':'idle');w.reloading=false;w.reloadLeft=0;
   w.curAmmo=Math.max(1,Math.min(2,w.curAmmo));w.lastShot=-1e9;
   playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);
   const expectedRay=new THREE.Raycaster();expectedRay.setFromCamera(_screenCenter,camera);
   const expected=m.getViewAnchor('muzzle',new THREE.Vector3()),eject=m.getViewAnchor('eject',new THREE.Vector3());
-  const rocketCount=rockets.length;
+  const rocketCount=rockets.length,arrowCount=arrows.length;
   const before=combat(w),observed={flash:null,eject:null,anchored:false,tracers:[]};
   const a=FX.flash,b=FX.shell,c=FX.tracer;
   FX.flash=function(p,...args){observed.flash=p.toArray();return a.call(this,p,...args);};
@@ -164,6 +175,7 @@ window.__modelQA={
   const gap=(a,b)=>a&&b?new THREE.Vector3().fromArray(a).distanceTo(b):null;
   return {before,after:combat(w),flashGap:gap(observed.flash,expected),ejectGap:gap(observed.eject,eject||expected),anchored:observed.anchored,
     tracerGaps:observed.tracers.map(p=>gap(p,expected)),
+    arrowGap:arrows.length>arrowCount?arrows.at(-1).start.distanceTo(expected):null,
     rocketGap:rockets.length>rocketCount?gap(rockets.at(-1).position.toArray(),expected):null,
     rayOriginGap:_shootRay.ray.origin.distanceTo(expectedRay.ray.origin),
     rayDirectionGap:_shootRay.ray.direction.distanceTo(expectedRay.ray.direction),kick:m.userData.pose.kick};
@@ -238,6 +250,16 @@ window.__modelQA={
  await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
  const call=(method,...args)=>page.evaluate(([method,args])=>window.__modelQA[method](...args),[method,args]);
+ const verifyWristControls=state=>{
+  assert.equal(state.wristControls.length,2);
+  if(state.legacyNonTrapGaps!==null)assert.deepEqual(state.wristGaps,state.legacyNonTrapGaps);
+  for(const [i,c] of state.wristControls.entries()){
+   assert.equal(c.side,['right','left'][i]);
+   assert.ok(c.displaced>=1e-6&&Math.abs(c.displaced-.001)<1e-6);
+   assert.ok(c.other<1e-6&&c.restored<1e-6);
+   assert.equal(c.restored,state.wristGaps[i]);
+  }
+ };
  const shot=async name=>{await call('frame');await page.screenshot({path:join(out,name+'.png')});};
  report.gpu=await call('setup');console.log('WebGL',JSON.stringify(report.gpu));
  if(hardware)assert.ok(!/swiftshader|software|basic render/i.test(report.gpu.renderer));
@@ -267,7 +289,7 @@ window.__modelQA={
   const poses={};
   for(const mode of ['idle','aim','reload','sprint','kick','equip','deploy']){
    const state=await call('weaponPose',mode);assert.deepEqual(state.before,state.after);
-   assert.ok(state.wristGaps.every(x=>x<1e-6));poses[mode]=state;
+   assert.ok(state.wristGaps.every(x=>x<1e-6));verifyWristControls(state);poses[mode]=state;
    if(['idle','aim','reload','sprint'].includes(mode))await shot('weapon-'+type+'-'+mode);
   }
    if(info.anchors.frontSight){
@@ -280,12 +302,13 @@ window.__modelQA={
   const neutral=await call('weaponPose','idle',true);
   const reduced=await call('weaponPose','reload',true);
   assert.ok(reduced.pose.reload>.9&&reduced.rotation.every((v,i)=>Math.abs(v-neutral.rotation[i])<1e-6));
-  assert.ok(reduced.wristGaps.every(x=>x<1e-6));
+  assert.ok(reduced.wristGaps.every(x=>x<1e-6));verifyWristControls(neutral);verifyWristControls(reduced);
   const result=info.anchors.muzzle?await call('fire'):await call('deploy');
   if(info.anchors.muzzle){
    assert.equal(result.after.ammo,result.before.ammo-1);assert.equal(result.after.shotCount,result.before.shotCount+1);
    assert.ok(result.flashGap<1e-7&&result.ejectGap<1e-7);
    if(type==='bazooka')assert.ok(result.rocketGap!==null&&result.rocketGap<1e-7&&result.tracerGaps.length===0);
+   else if(type==='crossbow')assert.ok(result.arrowGap!==null&&result.arrowGap<1e-7&&result.tracerGaps.length===0);
    else assert.ok(result.tracerGaps.length>0&&result.tracerGaps.every(x=>x<1e-7));
    assert.ok(result.rayOriginGap<1e-7&&result.rayDirectionGap<1e-7&&result.kick===1);
    assert.equal(result.anchored,!!info.anchors.eject);

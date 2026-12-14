@@ -6,7 +6,8 @@ import {observePage,captureBrowserFailure,installSafePointerLock} from './browse
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const baseline=process.env.FOREST_VEGETATION_BASELINE==='1';
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const hardware=process.env.FOREST_VEGETATION_HARDWARE==='1';
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:hardware?['--enable-webgl','--ignore-gpu-blocklist','--use-angle=d3d11','--disable-software-rasterizer']:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
 const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const errors=[];observePage(page,errors);
@@ -30,6 +31,7 @@ let renderCount=0,enemy=null;
 const renderOriginal=environment.renderFrame.bind(environment);
 environment.renderFrame=(...args)=>{renderCount++;return renderOriginal(...args);};
 window.__vegQA={
+ backend:()=>{const gl=renderer.getContext();const ext=gl.getExtension('WEBGL_debug_renderer_info');return gl.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER);},
  setup:()=>{
   for(const b of boars){b.removed=true;scene.remove(b.mesh);disposeObject3D(b.mesh,true);}
   boars=[];_boarMeshes=[];spawnTimer=-1e9;contract=null;P.damageGrace=1e6;
@@ -143,7 +145,8 @@ window.__vegQA={
  await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
  const call=(method,...args)=>page.evaluate(([method,args])=>window.__vegQA[method](...args),[method,args]);
- const trees=await call('setup'),t=trees[0],initial=await call('snapshot'),report={baseline,trees,initial,views:[]};
+ const trees=await call('setup'),t=trees[0],initial=await call('snapshot'),report={baseline,trees:trees.map(({x,z,r,h})=>({x,z,r,h})),initial,views:[]};
+ report.renderer=await call('backend');if(hardware){assert.match(report.renderer,/D3D11|Direct3D11/i);assert.ok(!/swiftshader|software|basic render/i.test(report.renderer));}console.log('Backend',report.renderer);
  const shot=async(name,q,l,x,z,yaw,pitch,h)=>{await call('quality',q,l);await call('at',x,z,yaw,pitch,h);await page.screenshot({path:join(out,name+'.png')});const s=await call('snapshot');assert.deepEqual(s.colliders,initial.colliders);assert.equal(s.props,initial.props);report.views.push({name,q,l,budget:s.budget,memory:s.memory,stats:s.stats});return s;};
  if(!baseline){
   report.treeVolume=await call('treeVolume');

@@ -7,6 +7,7 @@ dictionary.set("Удерживать ПКМ","Hold RMB");
 dictionary.set("Бессмертие","Invulnerability");
 dictionary.set("Остановить кабанов","Stop boars");
 dictionary.set("Всё оружие с бесконечными патронами","All weapons with unlimited ammo");
+dictionary.set("Автоперезарядка пистолета при ∞","Auto-reload pistol with unlimited ammo");
 const original=new WeakMap(),attrs=new WeakMap();
 let language='ru',observer,roots=[];
 function translate(raw){

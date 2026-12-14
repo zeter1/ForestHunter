@@ -60,7 +60,15 @@
     return {level,xp,xpToNext,levelStreak,gained,upgradeQueueDelta:gained,shouldScheduleBoss};
   }
   const SHOP_PRICES=Object.freeze({pistol:0,smg:300,shotgun:350,rifle:500,sniper:750,crossbow:650,bazooka:1100,trap:180,mine:250});
-  const SHOP_AMMO=Object.freeze({pistol:35,smg:70,shotgun:65,rifle:85,sniper:100,crossbow:80,bazooka:110,trap:55,mine:80});
+  const SHOP_AMMO=Object.freeze({pistol:35,smg:70,shotgun:65,rifle:85,sniper:100,crossbow:80,bazooka:600,trap:55,mine:80});
+  // Keep reward formulas separate from the runtime's ordered commit/effects.
+  function killPoints(boar,combo,scoreMult){
+    const comboMult=1+Math.min(9,combo-1)*0.12;
+    const base=boar.isBoss?800:(boar.variant?boar.variant.score:100);
+    return Math.round(base*comboMult*scoreMult);
+  }
+  function killStreakPoints(combo,scoreMult){return Math.round(125*(combo/5)*scoreMult);}
+  function killXpReward(boar){return boar.isBoss?500:(boar.variant?boar.variant.xp:80);}
   function killCash(boar,mult=1){return Math.round((boar.isBoss?800:(boar.variant?.score||100))*mult);}
   // Prices are derived once from the existing catalogue. Integer percentages
   // avoid floating-point rounding disagreement between world, UI and settlement.
@@ -135,13 +143,51 @@
     }
     return {ok:true,shopId:state.id,lines,total,cash:shadow.cash,hp:shadow.hp,stock};
   }
+  // A quote observes active-time restock without committing inventory or player state.
+  function shopPurchaseQuote(player,state,entries,expectedShopId,seconds){
+    const inventory={...state,stock:{...state.stock}};
+    restockShop(inventory,seconds);
+    return {...shopPurchasePlan(player,inventory,entries,expectedShopId),nextRestock:inventory.nextRestock};
+  }
+  // Plan one cart edit without mutating the caller's Map.
+  function shopCartAddition(player,state,cart,kind,type,quantity,price){
+    if(!Number.isSafeInteger(quantity)||quantity<1)return null;
+    const key=kind+':'+type,old=cart.get(key),qty=(old?.quantity||0)+quantity,offer=stockOffer(player,state,kind,type,qty);
+    if(!offer?.available||offer.price!==price||(old&&old.price!==price))return null;
+    return {key,line:{kind,type,quantity:qty,price}};
+  }
+  // One owner for cart entries and version. Runtime owns trade guards and commit.
+  function createShopCart(){
+    const entries=new Map();let version=0;
+    return {
+      get size(){return entries.size;},
+      get version(){return version;},
+      get:key=>entries.get(key),
+      values:()=>entries.values(),
+      clear(){entries.clear();version++;},
+      add(player,state,kind,type,quantity,price){
+        const addition=shopCartAddition(player,state,entries,kind,type,quantity,price);
+        if(!addition)return false;
+        entries.set(addition.key,addition.line);version++;return true;
+      },
+      // Preserve the line captured by the rendered callback, even after a merge.
+      adjust(line,delta){line.quantity+=delta;version++;},
+      remove(key){entries.delete(key);version++;},
+      reprice(player,state){
+        for(const line of entries.values())line.price=stockOffer(player,state,line.kind,line.type,line.quantity)?.price??line.price;
+        version++;
+      }
+    };
+  }
   function shopSaleOffer(player,kind,type,quantity=1,{equipmentBlocked=false,activeDeployables=false}={}){
     const w=player.weapons.find(w=>w.type===type&&!w.assistanceOnly);
     let price=0,amount=1,owned=0,reason=null;
     if(kind==='weapon'&&Object.hasOwn(SHOP_PRICES,type)&&SHOP_PRICES[type]>0){
       price=Math.floor(SHOP_PRICES[type]*40/100);owned=w?1:0;
     }else if(kind==='ammo'&&Object.hasOwn(SHOP_AMMO,type)){
-      price=Math.floor(SHOP_AMMO[type]*30/100);
+      // The launcher includes ten rounds. Selling them and the launcher must
+      // still return less than its cheapest discounted purchase price.
+      price=Math.floor(SHOP_AMMO[type]*(type==='bazooka'?15:30)/100);
       amount=w&&Number.isSafeInteger(w.baseMag)&&w.baseMag>0?w.baseMag*2:0;
       owned=amount&&Number.isSafeInteger(w.totalAmmo)&&w.totalAmmo>=0?Math.floor(w.totalAmmo/amount):0;
     }else if(kind==='trophy'&&Object.hasOwn(SHOP_TROPHIES,type)){
@@ -179,5 +225,5 @@
     const points=Number.isSafeInteger(player.shopReputation)?Math.max(0,Math.min(SHOP_REPUTATION_CAP,player.shopReputation)):0;
     player.shopReputation=points+Math.min(quantity,SHOP_REPUTATION_CAP-points);return true;
   }
-  return {shopPurchasePlan,shopBuyPrice,shopSpecialtyDiscount,shopReputationDiscount,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,SHOP_TROPHIES,SHOP_REPUTATION_CAP,createShopStock,restockShop,stockOffer,SHOP_RESTOCK_SECONDS,createUpgradeCatalog,canOfferUpgrade,upgradeCardCount,advanceXpState,SHOP_PRICES,SHOP_AMMO,killCash,shopOffer};
+  return {shopPurchaseQuote,shopCartAddition,createShopCart,shopPurchasePlan,shopBuyPrice,shopSpecialtyDiscount,shopReputationDiscount,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,SHOP_TROPHIES,SHOP_REPUTATION_CAP,createShopStock,restockShop,stockOffer,SHOP_RESTOCK_SECONDS,createUpgradeCatalog,canOfferUpgrade,upgradeCardCount,advanceXpState,SHOP_PRICES,SHOP_AMMO,killPoints,killStreakPoints,killXpReward,killCash,shopOffer};
 });

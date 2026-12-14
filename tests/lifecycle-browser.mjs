@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import {observePage,captureBrowserFailure,installSafePointerLock,nativePointerLock} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const hardwareQA=process.env.FOREST_LIFECYCLE_HARDWARE==='1';
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist',...(hardwareQA?['--use-angle=d3d11','--disable-software-rasterizer']:[])]});
 const url=process.env.FOREST_URL||'http://127.0.0.1:8765/';
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 console.log('Pointer Lock:',nativePointerLock?'native CI':'simulated; no desktop cursor capture');
@@ -13,9 +14,17 @@ console.log('Chromium:',browser.version(),'controlled lifecycle fixture, not nat
 const mode=process.argv[2]||process.env.FOREST_LIFECYCLE_MODE||'all';
 assert.ok(['all','contracts','boss','death','contract-boss'].includes(mode),'unknown lifecycle mode');
 const marker='init();\n}';
+const timingQA=process.env.FOREST_LIFECYCLE_TIMING==='1';
+const seed=Number(process.env.FOREST_WORLD_SEED||123456789)>>>0;
+if(timingQA)console.log('RF02 timing diagnostics; world seed:',seed);
 const hook=String.raw`
 init();
 window.__lifeQA={
+ rendererInfo:()=>{
+  const gl=renderer.getContext(),ext=gl.getExtension('WEBGL_debug_renderer_info');
+  return {unmasked:!!ext,vendor:ext?gl.getParameter(ext.UNMASKED_VENDOR_WEBGL):gl.getParameter(gl.VENDOR),renderer:ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)};
+ },
+ timing:()=>({wallMs:performance.now(),nextAt:contract?.nextAt,frameN:_frameN,started:gameStarted,lockPending,unlockedResume,quality:SETTINGS.quality,frames:window.__lifeTiming}),
  setup:()=>{
   for(const b of boars){b.removed=true;scene.remove(b.mesh);}
   boars=[];_boarMeshes=[];spawnTimer=-1e9;
@@ -58,14 +67,29 @@ window.__lifeQA={
 async function scenario(name,run){
  const context=await browser.newContext({viewport:{width:1000,height:650}}),page=await context.newPage(),errors=[];
  await installSafePointerLock(context);
+ if(timingQA)await context.addInitScript(seed=>{
+  Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+  window.__lifeTiming={activeFrames:0,cappedFrames:0,rawSeconds:0,simSeconds:0,maxRawDt:0};
+ },seed);
  observePage(page,errors);
  try{
   await page.route('**/src/game/runtime.js',async route=>{
    const response=await route.fetch(),source=(await response.text()).replace(/\r\n/g,'\n');
    assert.ok(source.includes(marker));
-   await route.fulfill({response,body:source.replace(marker,hook)});
+   let body=source.replace(marker,hook);
+   if(timingQA){
+    const tick='const active=gameStarted&&!gamePaused&&!gameOver;';
+    assert.ok(body.includes(tick),'timing anchor missing');
+    body=body.replace(tick,tick+'if(active){const t=window.__lifeTiming;t.activeFrames++;t.rawSeconds+=rawDt;t.simSeconds+=dt;t.maxRawDt=Math.max(t.maxRawDt,rawDt);if(rawDt>0.1)t.cappedFrames++;}');
+   }
+   await route.fulfill({response,body});
   });
   await page.goto(url);await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
+  if(hardwareQA){
+   const info=await page.evaluate(()=>window.__lifeQA.rendererInfo());
+   console.log('RF02 hardware renderer',name,JSON.stringify(info));
+   assert.ok(info.unmasked&&/Direct3D11|D3D11/i.test(info.renderer)&&/NVIDIA|AMD|Intel|ATI/i.test(info.renderer)&&!/SwiftShader|llvmpipe|software|basic render|WARP/i.test(info.renderer),'hardware D3D11 renderer required');
+  }
   await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
   await page.evaluate(()=>window.__lifeQA.setup());
   const snap=()=>page.evaluate(()=>window.__lifeQA.snapshot());
@@ -116,8 +140,14 @@ try{
    assert.equal(complete.xp+100*(complete.level-1)-before.xp,before.rewardXp);
    await page.locator('#pause-screen').waitFor({state:'visible'});
    await page.waitForTimeout(2400);assert.equal((await snap()).serial,before.serial);
+   const timing=async label=>{if(timingQA)console.log('RF02',id,label,JSON.stringify(await page.evaluate(()=>({state:window.__lifeQA.snapshot(),timing:window.__lifeQA.timing()}))));};
+   await timing('before-resume');
    await page.locator('#resume-btn').click();await chooseAll(page);
-   await page.waitForFunction(serial=>window.__lifeQA.snapshot().serial>serial,before.serial,{timeout:15000});
+   await timing('after-resume');
+   try{
+    await page.waitForFunction(serial=>window.__lifeQA.snapshot().serial>serial,before.serial,{timeout:15000});
+   }catch(error){try{await timing('timeout');}catch(diagnosticError){console.error('RF02 timing unavailable',diagnosticError.message);}throw error;}
+   await timing('next-contract');
    const after=await snap();assert.notEqual(after.id,id);assert.equal(after.contracts,1);assert.equal(after.score,complete.score);
    console.log(id,JSON.stringify({before,complete,after}));
   });

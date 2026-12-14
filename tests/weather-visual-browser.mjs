@@ -45,6 +45,7 @@ window.__weatherQA={
  snapshot:()=>({...weather.snapshot(),initRng:weatherInitRng,cloudDrift:sky.material.uniforms.cloudDrift.value,fogDensity:scene.fog.density,fogColor:scene.fog.color.getHex(),
    horizon:sky.material.uniforms.horizon.value.getHex(),cloudUniform:sky.material.uniforms.cloudCover.value,
    cloudDetail:sky.material.uniforms.cloudDetail.value,sunIntensity:sunLight.intensity,exposure:renderer.toneMappingExposure,
+   ambientPoints:scene.children.filter(o=>o.isPoints).length,
    trees:_treeColliders.length,props:_propMeshes.length,structures:structureBoxes.length,
    rainGeometry:rain.geometry.uuid,rainMaterial:rain.material.uuid,capacity:rain.geometry.attributes.position.count/2,
    calls:environment.volumetric().snapshot().calls,triangles:environment.volumetric().snapshot().triangles,
@@ -67,7 +68,7 @@ window.__weatherQA={
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
  const call=(method,...args)=>page.evaluate(([method,args])=>window.__weatherQA[method](...args),[method,args]);
  await call('setup');await call('budget','medium',0);
- const start=await call('snapshot');assert.equal(start.target,'clear');assert.equal(start.dropCount,0);
+ const start=await call('snapshot');assert.equal(start.target,'clear');assert.equal(start.dropCount,0);assert.equal(start.ambientPoints,0,'No ambient dust point cloud in scene');
  assert.deepEqual(start.initRng,{calls:0,restored:true});
  await call('tick',44.9-start.elapsed);assert.equal((await call('snapshot')).target,'clear');
  await call('tick',.2);const auto=await call('snapshot');assert.equal(auto.target,'cloudy','automatic weather cycle');assert.ok(auto.transition>0&&auto.transition<1);
@@ -86,7 +87,7 @@ window.__weatherQA={
   const s=await call('snapshot');assert.equal(s.target,state);assert.equal(s.transition,1);
   assert.equal(s.fogColor,s.horizon);assert.equal(s.fog,s.fogDensity);assert.equal(s.sun,s.sunIntensity);assert.equal(s.cloud,s.cloudUniform);assert.equal(s.advection,s.cloudDrift);
   for(const key of ['trees','props','structures','hp','ammo','score','exposure','rainGeometry','rainMaterial','capacity'])assert.equal(s[key],start[key],key);
-  assert.equal(s.rainVisible,state==='rain'||state==='drizzle');
+  assert.equal(s.rainVisible,state==='rain'||state==='drizzle');assert.equal(s.ambientPoints,0,state+' must not restore ambient dust');
   report.states.push(s);await page.screenshot({path:join(out,state+'.png')});
  }
  assert.ok(report.states[4].dropCount>report.states[3].dropCount);
@@ -94,10 +95,12 @@ window.__weatherQA={
  assert.ok(report.states[4].groundRoughness<report.states[0].groundRoughness);
  await call('target','rain');await call('tick',20);
  for(const [q,l,n] of [['low',0,450],['medium',0,1000],['high',0,1800],['high',1,1170],['high',2,684]]){
-  await call('budget',q,l);await call('frame');const s=await call('snapshot');assert.equal(s.dropCount,n);
+  await call('budget',q,l);await call('frame');const s=await call('snapshot');assert.equal(s.dropCount,n);assert.equal(s.ambientPoints,0,q+'/'+l+' must not restore ambient dust');
   assert.equal(s.cloudDetail,q==='high'&&l===0?1:0);report.budgets.push(s);
   await page.screenshot({path:join(out,'rain-'+q+'-'+l+'.png')});
  }
+ await call('budget','ultra',0);assert.equal((await call('snapshot')).ambientPoints,0,'Ultra must not restore ambient dust');
+ await call('budget','high',2);
  const regular=await call('snapshot');await call('reduced',true);const reduced=await call('snapshot');
  assert.ok(reduced.dropCount<regular.dropCount&&reduced.windUniform<regular.windUniform);await call('reduced',false);
  await call('move');assert.deepEqual((await call('snapshot')).rainPosition,[12,1.72,-9]);

@@ -36,12 +36,14 @@ const suites = (coreOnly || verticalOnly || process.argv.includes('--actor-camer
   process.argv.includes('--weather-visual') ? ['weather-visual-browser'] :
   process.argv.includes('--lighting-visual') ? ['lighting-visual-browser'] :
   process.argv.includes('--terrain-visual') ? ['terrain-visual-browser'] :
+  process.argv.includes('--combat') ? ['combat-browser'] :
   process.argv.includes('--weapon-visual') ? ['weapon-visual-browser'] :
   process.argv.includes('--boar-visual') ? ['boar-visual-browser'] :
   process.argv.includes('--natural') ? ['natural-hunt'] :
   process.argv.includes('--audio') ? ['audio-browser'] :
   process.argv.includes('--pointer-lock') ? ['pointer-lock-browser'] :
   process.argv.includes('--shop') ? ['shop-browser'] :
+  process.argv.includes('--progression') ? ['progression-browser'] :
   process.argv.includes('--lifecycle') ? ['lifecycle-browser'] :
   process.argv.includes('--localization') ? ['localization-browser'] :
   process.argv.includes('--performance') ? ['performance-browser'] :

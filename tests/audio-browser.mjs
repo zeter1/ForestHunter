@@ -26,8 +26,8 @@ try{
  await page.getByRole('button',{name:'Выйти на охоту'}).click();
  await page.waitForFunction(()=>!!document.pointerLockElement);
  const before=await page.evaluate(()=>({ammo:Number(document.querySelector('#cur-ammo').textContent),audio:window.__audioQA()}));
- await page.mouse.down();await page.mouse.up();
- await page.waitForFunction(({ammo,n})=>Number(document.querySelector('#cur-ammo').textContent)<ammo&&window.__audioQA().starts.slice(n).some(s=>s.type==='sawtooth')&&window.__audioQA().contexts.includes('running'),{ammo:before.ammo,n:before.audio.starts.length});
+ await page.mouse.down({button:'right'});await page.mouse.click(500,325);await page.mouse.up({button:'right'});
+ await page.waitForFunction(({ammo,n})=>Number(document.querySelector('#cur-ammo').textContent)<ammo&&window.__audioQA().starts.slice(n).filter(s=>s.type==='triangle').length>=3&&window.__audioQA().contexts.includes('running'),{ammo:before.ammo,n:before.audio.starts.length});
  const after=await page.evaluate(()=>({ammo:Number(document.querySelector('#cur-ammo').textContent),audio:window.__audioQA()}));
  assert.deepEqual(errors,[]);
  const result={browser:browser.version(),pointerLock:'simulated',audibleOutput:'muted, not assessed',before,after};

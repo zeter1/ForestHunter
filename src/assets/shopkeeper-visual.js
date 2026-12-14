@@ -220,6 +220,9 @@
     if(!m.greeting&&m.mode==='farewell')m.mode='idle';
     ns.poseShopkeeper(m,reduced,elapsed);
   };
+  ns.greetCustomer=(m,reduced)=>{
+    m.attention=1;m.greeting=reduced?0:1.25;
+  };
   ns.shopkeeperTrade=(m,open,reduced)=>{
     m.mode=open?'trade':'farewell';m.greeting=reduced?0:1.25;m.attention=1;
     // The trade overlay pauses gameplay; set a real pose immediately.

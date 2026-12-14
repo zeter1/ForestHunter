@@ -2,12 +2,17 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,actorQAArgs,actorRendererHook,reportActorRenderer} from './browser-diagnostics.mjs';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:actorQAArgs(['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'])});
 const page=await browser.newPage({viewport:{width:1100,height:750}});
 const errors=[];observePage(page,errors);await installSafePointerLock(page.context(),true);
+if(process.env.FOREST_ACTOR_HARDWARE==='1'){
+ const seed=Number(process.env.FOREST_WORLD_SEED||123456789)>>>0;
+ await page.addInitScript(s=>{Math.random=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};},seed);
+ console.log('Actor QA world seed:',seed);
+}
 try{
   await page.route('**/src/game/runtime.js',async route=>{
     const response=await route.fetch(),source=(await response.text()).replace(/\r\n/g,'\n'),marker='init();\n}';
@@ -60,10 +65,11 @@ window.__relaxedDeathQA=(()=>{
   return {setup,spawn};
 })();
 }`;
-    await route.fulfill({response,body:source.replace(marker,hook)});
+    await route.fulfill({response,body:source.replace(marker,hook.replace('init();','init();\n'+actorRendererHook))});
   });
   await page.goto(process.env.FOREST_URL);await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
   await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'\u0412\u044b\u0439\u0442\u0438 \u043d\u0430 \u043e\u0445\u043e\u0442\u0443'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
+ await reportActorRenderer(page,browser);
   await page.evaluate(()=>window.__relaxedDeathQA.setup());
   const cases=[];
   for(const key of ['normal','runner','armored','rabid','boss'])for(const side of [-1,1])for(const lod of ['near','far']){

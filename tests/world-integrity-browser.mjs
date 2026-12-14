@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,actorQAArgs,actorRendererHook,reportActorRenderer} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader']});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:actorQAArgs(['--enable-webgl','--ignore-gpu-blocklist','--enable-unsafe-swiftshader'])});
 const page=await browser.newPage({viewport:{width:1000,height:650},deviceScaleFactor:1});
 const errors=[];observePage(page,errors);
 await installSafePointerLock(page.context(),true);
@@ -59,10 +59,11 @@ window.__worldQA={
  cleanup(){for(const p of fixture){scene.remove(p.mesh);if(p.type!=='weapon')disposeObject3D(p.mesh,true);}fixture=[];}
 };
 }`;
-  await route.fulfill({response,body:source.replace(marker,hook)});
+  await route.fulfill({response,body:source.replace(marker,hook.replace('init();','init();'+String.fromCharCode(10)+actorRendererHook))});
  });
  await page.goto(process.env.FOREST_URL||'http://127.0.0.1:8765/');
  await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
+ if(process.env.FOREST_ACTOR_HARDWARE==='1')await reportActorRenderer(page,browser);
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
  const sites=await page.evaluate(()=>window.__worldQA.setup());
  assert.ok(sites[0].y>.7&&sites[1].y<-.7,'expected independently raycast high and low terrain');

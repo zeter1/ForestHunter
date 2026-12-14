@@ -18,11 +18,12 @@ if(!ForestHunter?.core||!ForestHunter?.game||!ForestHunter?.ai||!ForestHunter?.w
   throw new Error('Forest Hunter modules were not loaded in the expected order');
 }
 const {readJson,writeJson}=ForestHunter.core;
-const {CFG,createEnvironmentSystem,createUpgradeCatalog,canOfferUpgrade,upgradeCardCount,advanceXpState,SHOP_PRICES,SHOP_AMMO,killCash,shopOffer,createShopStock,restockShop,stockOffer,shopPurchasePlan,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,shopReputationDiscount,SHOP_TROPHIES}=ForestHunter.game;
-const {DIFFICULTIES,BOAR_VARIANTS,BS,canJoinAttack,queueMovementDecision,chargeSpeed,chooseVariant,boarCap,stepBoarState}=ForestHunter.ai;
-const {WDEFS,AMMO_COLORS,AMMO_NAMES,createWeapon,weaponFireGate,rollShotDamage,shotSpread,beginReloadState,reloadProgress,stepReloadFrame,deployableLimit,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate,rayCircleDistanceXZ}=ForestHunter.weapons;
+const {createHuntContract,advanceHuntContract,initRuntimeCache,TREE_CELL_SIZE,TREE_MOVEMENT_RADIUS,createTreeSpatialIndex}=ForestHunter.game;
+const {CFG,playerMoveSpeed,pointerLockChangeIntent,createEnvironmentSystem,createUpgradeCatalog,canOfferUpgrade,upgradeCardCount,advanceXpState,SHOP_PRICES,SHOP_AMMO,killPoints,killStreakPoints,killXpReward,killCash,shopOffer,createShopStock,restockShop,stockOffer,shopPurchaseQuote,createShopCart,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,shopReputationDiscount,SHOP_TROPHIES}=ForestHunter.game;
+const {DIFFICULTIES,BOAR_VARIANTS,BS,findBoarRoute,boarStrikeFacesPlayer,canJoinAttack,queueMovementDecision,chargeSpeed,chooseVariant,boarCap,visitSpawnCandidates,rollBoarStats,stepBoarState}=ForestHunter.ai;
+const {WDEFS,AMMO_COLORS,AMMO_NAMES,createWeapon,requiresAim,weaponFireGate,rollShotDamage,shotSpread,beginReloadState,reloadProgress,stepReloadFrame,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate,processPelletContacts,isStalePelletContact,reloadCueNames,rayCircleDistanceXZ,solidCircleStop,insideWall,shopWallStop,convexSupportGapXZ,convexSupportSweepFractionXZ}=ForestHunter.weapons;
 const {createAudioSystem}=ForestHunter.audio;
-const {createDomCache,buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars}=ForestHunter.ui;
+const {createDomCache,buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars,selectNavigatorShop,buildNavigatorModel,createShopGuideState}=ForestHunter.ui;
 const menu=ForestHunter.ui.menu;
 const gameLocale=ForestHunter.ui.gameLocale;
 const gameMessage=gameLocale.message;
@@ -59,14 +60,14 @@ function applyGameLanguage(language){
 let runSeconds=0,runContracts=0,ownedUpgrades=[],lockPending=false,lockTimer=0,previewCamera=null,previewClock=0,lastPreviewFrame=0;
 let unlimitedArsenalActive=false;
 const shops=[],shopWalls=[];let shopInteriorLight=null,shopLightSite=null;
-const SHOP_DOOR_WIDTH=3.10,SHOP_DOOR_ANGLE=-Math.PI/2,SHOP_DOOR_SPEED=2.8;
+const SHOP_DOOR_WIDTH=1.55,SHOP_DOOR_ANGLE=Math.PI/2,SHOP_DOOR_SPEED=2.8;
 const _doorLocalBox=new THREE.Box3(new THREE.Vector3(0,0,-.20),new THREE.Vector3(SHOP_DOOR_WIDTH,3.15,.20));
 let gpsVisual=null,gpsRequested=false,gpsAmount=0,gpsCamp=-1;
-let shopOpen=false,activeShop=null,navigatorTarget=0,shopCategory="all",shopQuery="",shopReceipt="",shopSelectedKey=null,shopQuantities=new Map();
-const shopCart=new Map();let shopCartVersion=0;
+let shopOpen=false,activeShop=null,navigatorTarget=0,shopCategory="all",shopQuery="",shopReceipt="",shopQuantities=new Map();
+const shopCart=createShopCart();
 const shopHistory=[];let shopHistorySequence=0;
 const SHOP_HISTORY_LIMIT=100;
-const SHOP_PRODUCT_RANGE=4.2,_shopProductRay=new THREE.Ray(),_shopProductHit=new THREE.Vector3();
+const SHOP_PRODUCT_RANGE=2.55,_shopProductRay=new THREE.Ray(),_shopProductHit=new THREE.Vector3();
 const SETTINGS = {difficulty:'normal',diff:DIFFICULTIES.normal,quality:'medium',sensitivity:0.002,volume:0.7};
 
 // ===== GLOBALS =====
@@ -101,56 +102,9 @@ const rocketRay = new THREE.Raycaster();
 const rockets = [];
 const ROCKET_RANGE = 70;
 const ROCKET_SPEED = 125;
-const ROCKET_VISUAL_RELOAD = 1.05;
+const RAVEN_VISUAL_RELOAD = 1.94;
 const _knockDir = new THREE.Vector3();
-const CACHE_VERSION = 'v2026-07-27-ultimate-6';
 const SETTINGS_STORAGE_KEY = 'forestHunterSettingsV2';
-const CACHE_NAME = `forest-hunter-${CACHE_VERSION}`;
-const THREE_SRC = document.getElementById('three-src')?.src || 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
-function canUseRuntimeCache(){
-  // Service Worker / Cache API intentionally work only in secure contexts.
-  // file:// is left untouched so the game does not break when opened directly.
-  return location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-}
-async function pruneOldRuntimeCaches(){
-  if(!('caches' in window))return;
-  const names=await caches.keys();
-  await Promise.all(names.map(n=>n.startsWith('forest-hunter-')&&n!==CACHE_NAME?caches.delete(n):false));
-}
-async function cacheGameAssets(force=false){
-  if(!canUseRuntimeCache() || !('caches' in window)){
-    console.warn('Forest Hunter cache: нужен запуск через localhost/HTTPS, file:// не поддерживает Cache API.');
-    return false;
-  }
-  const urls=[location.href.split('#')[0],THREE_SRC];
-  const cache=await caches.open(CACHE_NAME);
-  if(!force){
-    let missing=false;
-    for(const url of urls){
-      if(!(await cache.match(url))){missing=true;break;}
-    }
-    if(!missing){console.info('Forest Hunter cache: уже готов.');return true;}
-  }
-  const attempts=[];
-  for(const url of urls){
-    try{
-      const sameOrigin=new URL(url,location.href).origin===location.origin;
-      const res=await fetch(url,{cache:'reload',mode:sameOrigin?'same-origin':'cors'});
-      if(!res.ok&&res.type!=='opaque')throw new Error(`HTTP ${res.status}`);
-      await cache.put(url,res.clone());
-    }catch(err){
-      attempts.push(`${url}: ${err&&err.message?err.message:err}`);
-    }
-  }
-  await pruneOldRuntimeCaches();
-  if(attempts.length)console.warn('Forest Hunter cache: часть ресурсов не обновилась',attempts);
-  else console.info(force?'Forest Hunter cache: обновлён.':'Forest Hunter cache: создан.');
-  return attempts.length===0;
-}
-function initRuntimeCache(){
-  // В одиночном HTML нет Service Worker, поэтому не перехватываем Ctrl+F5
-  // и не создаём бесполезный Cache API-кэш, который браузер всё равно не использует.
-}
 
 function precacheAssets(){
   // Build heavy weapon models once; gameplay receives cheap clones.
@@ -187,7 +141,13 @@ const UPGRADES=createUpgradeCatalog({
 // ===== AUDIO =====
 const audio=createAudioSystem(()=>SETTINGS.volume);
 function initAudio(){audio.init();}
-function snd(type,level){audio.play(type,level);}
+function snd(type,level,pan){audio.play(type,level,pan);}
+const cueDirection=new THREE.Vector3();
+function sobolSound(cue,point,amount){
+  const delta=cueDirection.copy(point).applyMatrix4(camera.matrixWorldInverse);
+  const d=delta.length();
+  snd(cue,amount/(1+d*.045),THREE.MathUtils.clamp(delta.x/Math.max(.5,d),-.9,.9));
+}
 
 // ===== FX (optimised - reuse meshes) =====
 function makeSmokeTexture(){
@@ -208,16 +168,20 @@ function makeSmokeTexture(){
 }
 
 const MUZZLE_PROFILES={
-  pistol:{size:.33,light:1.55},smg:{size:.37,light:1.65},shotgun:{size:.55,light:2.55},
-  rifle:{size:.49,light:2.20},sniper:{size:.51,light:2.35}
+  bazooka:{size:.88,light:3.5},pistol:{size:.255,light:1.92},smg:{size:.37,light:1.65},shotgun:{size:.55,light:2.55},
+  rifle:{size:.44,light:2.38},sniper:{size:.51,light:2.35}
 };
 
 const FX = {
-  pool:[], tracers:[],
+  pool:[], tracers:[], ruins:[],
+  burst:0, impactCooldown:0, sobolHeat:0, shimmerPoint:new THREE.Vector3(),
   tracerPool:[], flashPool:[], explosionLightPool:[], muzzleMeshPool:[], shellPool:[],
   smokePool:[], muzzleSmokePool:[], rocketModels:[], rocketGlows:[],
   _init(){
-    this.initRocketFX();
+    ForestHunter.assets.withVisualRandom(()=>{
+      this.initRocketFX();
+      this.blast=ForestHunter.assets.createGromEffects(THREE,scene,environment,makeSmokeTexture());
+    });
     this.bulletBlood=ForestHunter.assets.createBulletBlood(THREE,scene,(x,z)=>environment.groundHeight(x,z));
     this.surfaceImpact=ForestHunter.assets.createSurfaceImpacts(THREE,scene,(x,z)=>environment.groundHeight(x,z));
     // Pre-create particle pool
@@ -259,15 +223,39 @@ const FX = {
     }
     const shellGeo=new THREE.CylinderGeometry(0.012,0.012,0.055,6);
     shellGeo.rotateZ(Math.PI/2);
+    const sleeveGeo=new THREE.CylinderGeometry(.016,.016,.051,10);
+    sleeveGeo.rotateZ(Math.PI/2);
+    const sleeveMat=new THREE.MeshStandardMaterial({color:0x9e2619,roughness:.65});
     for(let i=0;i<24;i++){
       const m=new THREE.Mesh(shellGeo,new THREE.MeshStandardMaterial({color:0xb88a38,metalness:.82,roughness:.28}));
+      const sleeve=new THREE.Mesh(sleeveGeo,sleeveMat);
+      sleeve.position.x=.016;sleeve.visible=false;m.add(sleeve);
       m.visible=false;scene.add(m);
-      this.shellPool.push({mesh:m,life:0,vel:new THREE.Vector3(),spin:new THREE.Vector3(),active:false});
+      this.shellPool.push({mesh:m,sleeve,life:0,vel:new THREE.Vector3(),spin:new THREE.Vector3(),active:false});
     }
+  },
+  prepareEffects(renderer,camera){
+    if(this.shadowProfile===renderer.shadowMap.enabled)return;
+    this.shadowProfile=renderer.shadowMap.enabled;
+    // Compile one representative of each effect before play. Borrow references
+    // without reparenting live objects or rendering the whole world again.
+    const warm=new THREE.Scene();
+    warm.fog=scene.fog;
+    scene.traverseVisible(o=>{if(o.isLight)warm.children.push(o);});
+    warm.children.push(this.muzzleMeshPool[0].mesh,this.muzzleSmokePool[0].mesh,
+      this.rocketModels[0],this.rocketGlows[0].mesh,this.smokePool[0].mesh,this.pool[0].mesh);
+    for(const name of ['grom-volume','grom-fire','grom-wave','grom-cloud','grom-fragment','upgrade-spark']){
+      const sample=scene.getObjectByName(name);
+      if(sample)warm.children.push(sample);
+    }
+    warm.children.push(...this.blast.debris);
+    for(const shop of shops)warm.children.push(shop.collapse.root);
+    this.surfaceImpact.prepare(warm);
+    renderer.compile(warm,camera);
   },
   initRocketFX(){
     const smokeMap=makeSmokeTexture();
-    for(let i=0;i<56;i++){
+    for(let i=0;i<94;i++){
       const material=new THREE.SpriteMaterial({map:smokeMap,transparent:true,opacity:0,depthWrite:false});
       const mesh=new THREE.Sprite(material);
       mesh.visible=false;scene.add(mesh);
@@ -289,25 +277,20 @@ const FX = {
       mesh.visible=false;scene.add(mesh);
       this.rocketGlows.push({mesh,life:0});
     }
-    const bodyGeometry=new THREE.CylinderGeometry(.069,.083,.32,10).rotateX(Math.PI/2);
-    const noseGeometry=new THREE.ConeGeometry(.069,.14,10).rotateX(Math.PI/2);
-    const bandGeometry=new THREE.CylinderGeometry(.085,.085,.033,10).rotateX(Math.PI/2);
+    const rocketBody=ForestHunter.assets.createGromFlight(THREE);
+    rocketBody.rotation.y=Math.PI;
+    // The flight node marks the visible tip, just like the held model.
+    rocketBody.position.z=-.205;
     const flameGeometry=new THREE.ConeGeometry(.084,.86,10).rotateX(-Math.PI/2);
-    const bodyMaterial=new THREE.MeshBasicMaterial({color:0x363e2e});
-    const noseMaterial=new THREE.MeshBasicMaterial({color:0x99978a});
-    const bandMaterial=new THREE.MeshBasicMaterial({color:0xb98d43});
     const exhaust=(color,opacity)=>new THREE.MeshBasicMaterial({color,transparent:true,opacity,
       blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false});
     const flameMaterial=exhaust(0xff731c,.54),coreMaterial=exhaust(0xffcf78,.76);
     for(let i=0;i<4;i++){
       const mesh=new THREE.Group();
-      const body=new THREE.Mesh(bodyGeometry,bodyMaterial);
-      const nose=new THREE.Mesh(noseGeometry,noseMaterial);nose.position.z=.23;
-      const band=new THREE.Mesh(bandGeometry,bandMaterial);band.position.z=-.096;
       const flame=new THREE.Mesh(flameGeometry,flameMaterial);flame.position.z=-.57;
       const core=new THREE.Mesh(flameGeometry,coreMaterial);core.position.z=-.38;core.scale.set(.55,.55,.49);
       const plume=new THREE.Group();plume.name='plume';plume.add(flame,core);
-      mesh.add(body,nose,band,plume);
+      plume.position.z=-.20;mesh.add(rocketBody.clone(true),plume);
       mesh.visible=false;scene.add(mesh);this.rocketModels.push(mesh);
     }
   },
@@ -322,57 +305,102 @@ const FX = {
     glow.duration=launch?.070:.24;
     glow.life=glow.duration;
   },
-  smoke(point,dust=false,angle=0,size=1,opacity=1){
+  smoke(point,dust=false,angle=0,size=1,opacity=1,trail=false){
     const p=this.smokePool.find(p=>!p.mesh.visible);if(!p)return;
     const mesh=p.mesh;
     mesh.position.copy(point);
-    mesh.material.rotation=angle;
+    mesh.renderOrder=0;mesh.material.rotation=angle;
     mesh.material.color.setHex(dust?0xb8a084:0xb7b9b1);
     p.opacity=(dust?.64:.52)*opacity;mesh.material.opacity=p.opacity;
     mesh.scale.set((dust?1.12:.62)*size,(dust?.66:.65)*size,1);
-    p.age=0;p.life=dust?.53:.63;
+    p.age=0;p.trail=trail;p.life=trail?1.66-.44*environment.weather().rainAmount():dust?.53:.63;
     if(dust)p.velocity.set(Math.cos(angle)*2.1,.42,Math.sin(angle)*2.1);
     else p.velocity.set(.58+Math.sin(angle)*.37,.54,.19+Math.cos(angle)*.3);
     mesh.visible=true;
+    return p;
+  },
+  shopSmoke(point,time){
+    if(menu.prefs.reduced||camera.getWorldPosition(_shopRayHit).distanceToSquared(point)>10000)return;
+    this.blast.cinder(point,time);
+    const plume=this.smoke(point,false,time,1.42,1.48,true);
+    if(!plume)return;
+    plume.mesh.material.color.setHex(time<14?0x342f2b:0x69625b);
+    plume.mesh.position.y+=1.02;plume.mesh.renderOrder=3;
+    plume.life=2.35;plume.velocity.set(.15,2.1+.36*Math.sin(5*time),.08);
   },
   _get(){return this.pool.find(p=>!p.active)||null;},
   flash(pos,rocket=false,weaponType='pistol',direction=null){
     // Retain the pre-existing visual random draws for deterministic shot sequences.
-    const variant=rocket?0:Math.random(),variation=rocket?0:Math.random();
+    const variant=rocket?0:Math.random(),variation=rocket?.5+.5*Math.sin(P.shotCount*4.1):Math.random();
     if(weaponType==='crossbow')return;
-    const profile=MUZZLE_PROFILES[weaponType]||MUZZLE_PROFILES.pistol;
+    const compact=weaponType==='smg',sobol=weaponType==='pistol';
+    if(sobol)this.sobolHeat=Math.min(1,this.sobolHeat+.32);
+    if(compact)this.burst=Math.min(1,this.burst+.19);
+    const profile=MUZZLE_PROFILES[rocket?'bazooka':weaponType]||MUZZLE_PROFILES.pistol;
     const reduced=menu.prefs.reduced;
     const low=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2;
     const f=this.flashPool.find(f=>!f.active)||this.flashPool[0];
     f.light.position.copy(pos);
-    f.brightness=rocket?3.5:profile.light*(reduced?.19:low?.56:1);
+    const dim=sobol?1-Math.min(1,sunLight.intensity/1.12):0;
+    f.brightness=profile.light*(reduced?.19:low?.56:1)*(1+dim*.48);
     f.light.distance=rocket?12:low?2.3:3.65;
-    f.light.intensity=f.brightness;f.light.visible=true;
+    f.light.intensity=f.brightness;f.light.visible=!rocket;
     f.active=true;f.duration=f.life=rocket?.071:reduced?.029:.049;f.rocket=rocket;
-    if(rocket){this.rocketBurst(pos,true);return;}
+    if(rocket&&!reduced)this.rocketBurst(pos,true);
     const fm=this.muzzleMeshPool.find(x=>!x.active)||this.muzzleMeshPool[0];
     const axis=direction||camera.getWorldDirection(this.flashDirection);
-    const seed=variant*19.0;
+    const seed=rocket?P.shotCount*2.39:variant*19.0;
     const steps=low||reduced?8:SETTINGS.quality==='medium'?12:16;
     const uniforms=fm.mesh.material.uniforms;
     fm.mesh.quaternion.setFromUnitVectors(this.flashAxis,axis);
     const size=profile.size*1.15*(.90+.20*variation)*(reduced?.72:1);
-    const radius=size*(P.aiming?.52:.43);
+    // The short model hides the centre of the plume in the sight picture.
+    const radius=size*(rocket?.71:sobol&&!reduced?.94:weaponType==='sniper'?.29:P.aiming?.52:.43);
     fm.mesh.scale.set(radius,radius,size*(P.aiming?.42:.50));
     fm.mesh.position.copy(pos).addScaledVector(axis,fm.mesh.scale.z);
-    fm.opacity=reduced?.52:1.17;
+    if(sobol&&!reduced)fm.mesh.position.y+=size*.125;
+    fm.opacity=reduced?.52:sobol?1.48+dim*.28:1.17;
+    uniforms.sobol.value=sobol&&!reduced?1:0;
     uniforms.seed.value=seed;uniforms.age.value=0;
     uniforms.steps.value=steps;uniforms.strength.value=fm.opacity;
-    fm.mesh.visible=true;fm.duration=fm.life=reduced?.033:.058;fm.active=true;
+    fm.mesh.visible=true;fm.duration=fm.life=reduced?.033:rocket?.094:sobol?.034+variant*.011:compact?.036+variant*.014:.058;fm.active=true;
     if(!reduced&&(!low||!this.muzzleSmokePool.some(p=>p.mesh.visible))){
       const puff=this.muzzleSmokePool.find(p=>!p.mesh.visible);
       if(puff){
         const smoke=puff.mesh.material.uniforms;
+        smoke.sobol.value=sobol&&!low?1:0;
+        puff.sobol=sobol;
         puff.mesh.quaternion.copy(fm.mesh.quaternion);
         puff.mesh.position.copy(pos).addScaledVector(axis,.055);
         puff.velocity.copy(axis).multiplyScalar(.60);puff.velocity.y+=.32;
         puff.age=0;puff.size=profile.size*(low?.24:.28);
         puff.opacity=low?.44:.68;
+        puff.compact=compact||sobol;
+        puff.duration=.34;
+        if(compact){
+          puff.duration=low?.26:.32+.24*this.burst;
+          puff.opacity*=.57+.34*this.burst;
+          puff.size*=.75+.3*this.burst;
+          puff.velocity.multiplyScalar(.55);
+          puff.velocity.y+=.21+variant*.15;
+          puff.velocity.x+=(variation-.5)*.24;
+        }else if(sobol){
+          const rain=environment.weather().rainAmount();
+          puff.duration=low?.27:.46+.20*this.sobolHeat-.10*rain;
+          puff.opacity*=(.66+.23*this.sobolHeat)*(1-.24*rain);
+          puff.size*=1.13;
+          puff.velocity.multiplyScalar(.52);
+          puff.velocity.y+=.30+variant*.09;
+          puff.velocity.x+=(variation-.5)*.23;
+          // Leave the central reticle clear, even with no wind.
+          puff.velocity.addScaledVector(viewProbePoint.setFromMatrixColumn(camera.matrixWorld,0),.32+.14*variant);
+        }else if(weaponType==='sniper'){
+          puff.opacity*=.6;puff.velocity.x+=.22*(variation-.5);
+          puff.velocity.y+=.21;puff.size*=.77;
+        }else if(weaponType==='rifle'){
+          puff.opacity*=.81;puff.velocity.x+=.18*(variation-.5);
+          puff.velocity.y+=.13+variant*.08;
+        }
         puff.mesh.scale.set(puff.size,puff.size,puff.size*1.25);
         smoke.seed.value=seed;smoke.age.value=0;smoke.strength.value=0;smoke.steps.value=low?8:12;
         puff.mesh.visible=true;
@@ -384,7 +412,10 @@ const FX = {
     const s=this.shellPool.find(x=>!x.active);if(!s)return;
     const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
     const up=new THREE.Vector3(0,1,0);
+    s.compact=weaponType==='smg'||weaponType==='pistol';s.sleeve.visible=weaponType==='shotgun';s.rifle=weaponType==='rifle'||weaponType==='sniper';s.bounced=false;
     s.mesh.position.copy(pos);
+    s.sobol=weaponType==='pistol';
+    s.mesh.scale.setScalar(weaponType==='pistol'?.54:1);
     if(!anchored)s.mesh.position.addScaledVector(right,.09).addScaledVector(up,.03);
     s.vel.copy(right).multiplyScalar(1.7+Math.random()*1.2).addScaledVector(up,1.6+Math.random()*.8);
     s.spin.set((Math.random()-.5)*18,(Math.random()-.5)*18,(Math.random()-.5)*18);
@@ -394,19 +425,26 @@ const FX = {
     const dir=new THREE.Vector3().subVectors(end,start);
     const len=dir.length();if(len<0.12)return;dir.normalize();
     const t=this.tracerPool.find(p=>!p.active);if(!t)return;
-    const speeds={pistol:230,smg:285,shotgun:205,rifle:340,sniper:480,crossbow:95};
-    const colors={pistol:0xffe09a,smg:0xfff2a8,shotgun:0xffc36a,rifle:0xfff7c8,sniper:0xe6f4ff,crossbow:0xd9b2ff};
+    const speeds={pistol:SOBOL_SPEED,smg:BIZON_SPEED,shotgun:PELLET_SPEED,rifle:RIFLE_SPEED,sniper:TAIGA_SPEED};
+    const colors={pistol:0xffe09a,smg:0xfff2a8,shotgun:0xffc36a,rifle:0xfff7c8,sniper:0xe6f4ff};
     t.active=true;t.start.copy(start);t.dir.copy(dir);t.distance=Math.min(len,135);t.travel=0;
-    const lengths={pistol:1.04,smg:.88,shotgun:.64,rifle:1.45,sniper:1.95,crossbow:2.2};
+    const lengths={pistol:.71,smg:.88,shotgun:.64,rifle:1.45,sniper:1.32};
     t.speed=speeds[weaponType]||270;t.trail=lengths[weaponType]||1.1;
-    t.fadeTime=weaponType==='crossbow'?.13:.052;t.life=t.fadeTime;
+    const pellet=weaponType==='shotgun';
+    t.flying=false;t.justHit=false;t.pellet=pellet;
+    t.fadeTime=pellet?.024:.052;t.life=t.fadeTime;
     t.core.material.color.setHex(colors[weaponType]||0xfff1a8);
-    t.glow.material.color.setHex(weaponType==='crossbow'?0xc694ff:0xffa62b);
-    t.core.material.opacity=1;t.glow.material.opacity=.32;
+    t.glow.material.color.setHex(0xffa62b);
+    const sobol=weaponType==='pistol';
+    const light=sobol?Math.min(1,sunLight.intensity/1.12):1;
+    t.core.material.opacity=t.coreAlpha=sobol?.62+.26*light:pellet?.8:1;
+    t.glow.material.opacity=t.glowAlpha=sobol?.28-.15*light:pellet?.13:.32;
     t.mesh.position.copy(start);t.mesh.lookAt(end);
     const shown=Math.min(.09,t.distance);
-    const width=weaponType==='crossbow'?1:.52;
+    const width=weaponType==='pistol'?.24:pellet?.275:weaponType==='smg'?.30:weaponType==='sniper'?.32:.52;
+    if(sobol)t.trail=menu.prefs.reduced?.32:.54;
     t.mesh.scale.set(width,width,shown);t.mesh.position.addScaledVector(dir,shown*.5);t.mesh.visible=true;
+    return t;
   },
   impact(pos,blood,compact=false){
     const color=blood?0x990000:0xffaa33;
@@ -420,7 +458,22 @@ const FX = {
       p.life=compact?.25:.6; p.active=true;
     }
   },
-  explosion(pos,compact=false){
+  upgradeImpact(pos){
+    const rank=menu.prefs.reduced||SETTINGS.quality==='low'||PERF.adaptiveLevel>=2?0:
+      SETTINGS.quality==='medium'||PERF.adaptiveLevel?1:2;
+    if(!this.blast.impact(pos,rank,!shopFootprint(pos.x,pos.z),camera,menu.prefs.reduced))return;
+    if(!this.impactCooldown){
+      sobolSound('upgradeBurst',pos,.82);
+      this.impactCooldown=.075;
+    }
+    const f=this.explosionLightPool.find(f=>!f.active);
+    if(!f)return;
+    const dist=this.shimmerPoint.setFromMatrixPosition(camera.matrixWorld).distanceTo(pos);
+    f.brightness=menu.prefs.reduced?.6:1.6+5*THREE.MathUtils.smoothstep(dist,.9,4);
+    f.rocket=false;f.active=true;f.life=f.duration=.105;
+    f.light.position.copy(pos);f.light.visible=true;f.light.intensity=f.brightness;
+  },
+  explosion(pos,compact=false,rocket=false){
     for(let i=0;i<20;i++){
       const p=this._get(); if(!p)break;
       p.mesh.visible=true; p.mesh.position.copy(pos);
@@ -430,23 +483,48 @@ const FX = {
       p.life=compact?.22+i%3*.055:.9; p.active=true;
     }
     const f=this.explosionLightPool.find(f=>!f.active)||this.explosionLightPool[0];
-    f.light.position.copy(pos); f.light.intensity=18;f.light.visible=true;
-    f.active=true; f.life=0.18;
+    f.brightness=menu.prefs.reduced?3:18;
+    f.rocket=rocket;
+    f.light.position.copy(pos);f.light.intensity=f.brightness;f.light.visible=!rocket;
+    f.active=true; f.life=f.duration=0.18;
   },
   update(dt){
+    this.impactCooldown=Math.max(0,this.impactCooldown-dt);
     this.bulletBlood.update(dt);
     this.surfaceImpact.update(dt,camera);
+    for(let i=this.ruins.length-1;i>=0;i--){
+      const ruins=this.ruins[i];
+      if(!ruins.update(dt)){
+        scene.remove(ruins.root);ruins.dispose();this.ruins.splice(i,1);
+      }
+    }
+    environment.updateFallingTrees(dt);
+    this.blast.update(dt,camera,menu.prefs.reduced);
+    this.sobolHeat=Math.max(0,this.sobolHeat-dt*.59);
+    this.burst=Math.max(0,this.burst-dt*.88);
+    const held=P.weapons[P.curWeapon];
+    if(this.burst>.42&&held?.type==='smg'&&!held.reloading&&!held.visualReloadLeft&&
+       !menu.prefs.reduced&&PERF.adaptiveLevel===0&&['high','ultra'].includes(SETTINGS.quality)){
+      const heat=environment.volumetric().heat;
+      // Use the existing distortion pass, leaving priority to explosions.
+      if(!heat.w){
+        const uv=held.model.getViewAnchor('muzzle',this.shimmerPoint).project(camera);
+        heat.set(.5+.5*uv.x,.54+.5*uv.y,.73+.05*Math.sin(this.burst*27),.083*(this.burst-.42));
+      }
+    }
+    advancePellets(dt);
+    if(!gamePaused&&!gameOver)advanceArrows(dt);
     for(const f of this.flashPool){
       if(!f.active)continue;
       f.life-=dt;
       if(f.life<=0){f.light.intensity=0;f.light.visible=false;f.active=false;}
-      else if(!f.rocket)f.light.intensity=f.brightness*(f.life/f.duration)**1.8;
+      else f.light.intensity=f.brightness*(f.life/f.duration)**1.8;
     }
     for(const f of this.explosionLightPool){
       if(!f.active)continue;
       f.life-=dt;
       if(f.life<=0){f.light.intensity=0;f.light.visible=false;f.active=false;}
-      else f.light.intensity=18*(f.life/0.18);
+      else f.light.intensity=f.brightness*(f.life/f.duration);
     }
     for(const f of this.muzzleMeshPool){
       if(!f.active)continue;
@@ -462,11 +540,16 @@ const FX = {
     for(const p of this.muzzleSmokePool){
       if(!p.mesh.visible)continue;
       p.age+=dt;
-      const progress=p.age/.34;
+      const progress=p.age/p.duration;
       if(progress>=1){p.mesh.visible=false;continue;}
       p.mesh.position.addScaledVector(p.velocity,dt);
+      if(p.compact){
+        const drift=environment.weather().windSpeed()*dt;
+        p.mesh.position.x+=drift*.55;p.mesh.position.z+=drift*.2;
+        p.mesh.position.y+=dt*progress*.27;
+      }
       const size=p.size*(1+1.15*progress);
-      p.mesh.scale.set(size,size,size*1.25);
+      p.mesh.scale.set(size,p.sobol?size*(1.28+1.16*progress):size,size*1.25);
       const rise=THREE.MathUtils.smoothstep(p.age,.004,.046);
       const uniforms=p.mesh.material.uniforms;
       uniforms.age.value=progress;
@@ -480,7 +563,16 @@ const FX = {
       // rather than the old flat world plane. Retire on the crossing step.
       if(s.life<=0||pos.y<environment.groundHeight(pos.x,pos.z)+.02){s.mesh.visible=false;s.active=false;continue;}
       s.vel.y-=9.8*dt;pos.addScaledVector(s.vel,dt);
-      if(pos.y<environment.groundHeight(pos.x,pos.z)+.02){s.mesh.visible=false;s.active=false;continue;}
+      const floor=environment.groundHeight(pos.x,pos.z)+.02;
+      if(pos.y<floor){
+        if((!s.sleeve.visible&&!s.rifle&&!s.compact)||s.bounced){s.mesh.visible=false;s.active=false;continue;}
+        pos.y=floor;s.bounced=true;s.vel.multiplyScalar(.32);s.vel.y=Math.abs(s.vel.y);
+        s.spin.multiplyScalar(.55);
+        if(s.sobol)sobolSound(shopFootprint(pos.x,pos.z)?'sobolFloor':
+          environment.weather().wetnessAmount()>.4?'sobolMud':'sobolDrop',pos,.37);
+        else if(s.compact)snd(shopFootprint(pos.x,pos.z)?'smgFloor':'smgDrop',.34);
+        else snd(s.rifle?'rifleDrop':'egerDrop',.42);
+      }
       s.mesh.rotation.x+=s.spin.x*dt;s.mesh.rotation.y+=s.spin.y*dt;s.mesh.rotation.z+=s.spin.z*dt;
     }
     for(const p of this.pool){
@@ -500,7 +592,12 @@ const FX = {
       if(p.age>=p.life){p.mesh.visible=false;continue;}
       const progress=p.age/p.life;
       p.mesh.position.addScaledVector(p.velocity,dt);
-      p.mesh.scale.multiplyScalar(1+dt*1.65);
+      if(p.trail){
+        const drift=environment.weather().windSpeed();
+        p.mesh.position.x+=dt*drift*.75;p.mesh.position.z+=dt*drift*.28;
+        p.mesh.material.rotation+=dt*.6;
+      }
+      p.mesh.scale.multiplyScalar(1+dt*(p.trail?.91:1.65));
       p.mesh.material.opacity=p.opacity*(1-progress)*(1-progress);
     }
     for(const glow of this.rocketGlows){
@@ -512,14 +609,15 @@ const FX = {
       glow.mesh.material.opacity=(glow.launch?.72:.85)*fade*fade;
     }
     for(const t of this.tracerPool){
-      if(!t.active)continue;
+      if(!t.active||t.flying)continue;
+      if(t.justHit){t.justHit=false;continue;}
       if(t.travel>=t.distance)t.life-=dt;
       t.travel=Math.min(t.distance,t.travel+t.speed*dt);
       const shown=Math.min(t.trail,t.travel);
       t.mesh.position.copy(t.start).addScaledVector(t.dir,t.travel-shown*.5);
       t.mesh.scale.z=shown;
       const fade=Math.max(0,t.life/t.fadeTime);
-      t.core.material.opacity=fade;t.glow.material.opacity=.32*fade;
+      t.core.material.opacity=t.coreAlpha*fade;t.glow.material.opacity=t.glowAlpha*fade;
       if(t.life<=0){t.mesh.visible=false;t.active=false;}
     }
     for(let i=this.tracers.length-1;i>=0;i--){
@@ -607,23 +705,13 @@ function _buildWModel(type){
     const handle=new THREE.Mesh(new THREE.BoxGeometry(0.08,0.055,0.22),steel); handle.position.set(0,0.105,-0.2);
     const sight=new THREE.Mesh(new THREE.BoxGeometry(0.035,0.08,0.08),metal); sight.position.set(0,0.16,-0.44);
     g.add(tube,muzzle,rear,rocket,tip,grip,handle,sight);
-  } else if(type==='trap'){
-    const base=new THREE.Mesh(new THREE.CylinderGeometry(.19,.22,.055,14),steel);base.rotation.x=Math.PI/2;base.position.z=-.12;
-    const jawMat=M(0x6a4c2c,.72,.36);
-    [-1,1].forEach(side=>{const jaw=new THREE.Mesh(new THREE.TorusGeometry(.18,.028,6,14,Math.PI),jawMat);jaw.rotation.set(Math.PI/2,0,side>0?0:Math.PI);jaw.position.set(side*.09,.03,-.18);g.add(jaw);});
-    const handle=new THREE.Mesh(new THREE.BoxGeometry(.1,.16,.18),wood(0x35281d));handle.position.set(0,-.12,.06);g.add(base,handle);
-  } else if(type==='mine'){
-    const body=new THREE.Mesh(new THREE.CylinderGeometry(.2,.24,.12,14),new THREE.MeshStandardMaterial({color:0x354034,metalness:.65,roughness:.42}));body.rotation.x=Math.PI/2;body.position.z=-.13;
-    const cap=new THREE.Mesh(new THREE.CylinderGeometry(.075,.1,.07,10),steel);cap.rotation.x=Math.PI/2;cap.position.z=-.2;
-    const lamp=new THREE.Mesh(new THREE.SphereGeometry(.025,6,5),new THREE.MeshBasicMaterial({color:0xff3322}));lamp.position.set(0,.09,-.23);
-    const grip=new THREE.Mesh(new THREE.BoxGeometry(.1,.17,.16),wood(0x283126));grip.position.set(0,-.13,.04);g.add(body,cap,lamp,grip);
   }
   g.position.set(0.25,-0.3,-0.5);
   return g;
 }
-function wmodel(type,firstPerson=true){
+function wmodel(type,firstPerson=true,variant){
   if(!WEAPON_MODEL_CACHE[type]) WEAPON_MODEL_CACHE[type]=_buildWModel(type);
-  const clone=ForestHunter.assets?.createWeaponVisual?.(THREE,WEAPON_MODEL_CACHE[type],type,firstPerson)||WEAPON_MODEL_CACHE[type].clone(true);
+  const clone=ForestHunter.assets?.createWeaponVisual?.(THREE,WEAPON_MODEL_CACHE[type],type,firstPerson,variant)||WEAPON_MODEL_CACHE[type].clone(true);
   clone.traverse(c=>{ if(c.isMesh){ c.castShadow=false; c.receiveShadow=false; } });
   return clone;
 }
@@ -644,14 +732,28 @@ function acquireOwnedWeapon(type,prepared=null){
     const fresh=prepared||mkWeapon(type),model=existing.model;
     if(P.magBonus>0)fresh.magazine=Math.round(fresh.baseMag*(1+P.magBonus));
     Object.assign(existing,fresh,{model,assistanceOnly:false});
-    existing.rocketVisualReload=0;
+    existing.visualReloadLeft=0;
+    if(hasVisualMagazine(existing))existing.visualShots=0;
   }
   return existing;
 }
 function applyArsenalPreference(){
   const enabled=menu.prefs.unlimitedArsenal;
+  if(enabled&&unlimitedArsenalActive&&!menu.prefs.sobolAutoReload){
+    const sidearm=P.weapons.find(w=>w.type==='pistol');
+    if(sidearm){
+      sidearm.visualShots=0;
+      if(sidearm.emptyReload&&sidearm.visualReloadLeft>0){
+        sidearm.visualReloadLeft=0;
+        if(sidearm===P.weapons[P.curWeapon])updateReloadBar(sidearm);
+      }
+    }
+  }
   if(!gameStarted||gameOver||enabled===unlimitedArsenalActive)return;
   unlimitedArsenalActive=enabled;
+  for(const w of P.weapons)if(hasVisualMagazine(w)){
+    w.visualShots=0;w.visualReloadLeft=0;
+  }
   if(enabled){
     for(const w of P.weapons){
       w.reloading=false;w.reloadLeft=0;w.reloadDuration=0;
@@ -667,6 +769,7 @@ function applyArsenalPreference(){
       camera.remove(w.model);disposeObject3D(w.model,true);return false;
     });
     P.curWeapon=P.weapons.indexOf(current);
+    for(const w of P.weapons)if((w.type==='crossbow'||w.type==='bazooka')&&!w.curAmmo)w.visualReloadLeft=0;
   }
   updateSlots();sceneDirty=true;
 }
@@ -688,10 +791,10 @@ function canBoarAttack(boar){
 }
 const BOSS_SOLID_EXTRA=1.25;
 // Regular spawn uses .8, a conservative margin above every ordinary variant.
-// Ordinary boars fit the 3.10m entrance; retain the oversized boss exclusion.
-// This conservative horizontal core clearance is separate from forest circles.
+// Use lateral body width through the 3.10m entrance, including the alpha.
+// Forest sweeps keep the existing trunk and rock clearance.
 function shopAnimalPad(extra){
-  return extra>=BOSS_SOLID_EXTRA?2.2*2.1*1.04:1.12*(1+Math.max(0,extra-.55));
+  return extra>=BOSS_SOLID_EXTRA?1.18:.68*(1+Math.max(0,extra-.55));
 }
 function boarSolidExtra(boar){
   return boar.isBoss?BOSS_SOLID_EXTRA:0.55+Math.max(0,(boar.variant?.scale||1)-1);
@@ -712,8 +815,7 @@ const BOAR_CONTACT_SHAPES={
   rabid:{s:[1.30,1.29,1.11,.79,.52,.65,.83,.97,1.03],top:1.54}
 };
 function boarContactScale(boar){
-  // The maximum authored boss pulse makes the footprint independent of
-  // visual quality and avoids a breathing collider at a stationary player.
+  // Preserve the established boss clearance independently of breathing and LOD.
   return boar.isBoss?2.1*1.04:(boar.variant?.scale||1);
 }
 function boarContactActive(boar){
@@ -725,12 +827,7 @@ function boarContactGap(boar,pp,yaw){
   const ox=pp.x-p.x,oz=pp.z-p.z;
   if(ox*ox+oz*oz>(1.5*scale)**2||pp.y-CFG.playerHeight>p.y+shape.top*scale+.05)return Infinity;
   const c=Math.cos(yaw),s=Math.sin(yaw),x=ox*c-oz*s,z=ox*s+oz*c;
-  let gap=-Infinity;
-  for(let i=0;i<16;i++){
-    const n=BOAR_CONTACT_NORMALS[i],r=shape.s[Math.min(i,16-i)]*scale;
-    gap=Math.max(gap,x*n[0]+z*n[1]-r);
-  }
-  return gap;
+  return convexSupportGapXZ(x,z,BOAR_CONTACT_NORMALS,shape.s,scale);
 }
 function boarHeadingAllowed(boar,pp,yaw){
   return boarContactGap(boar,pp,yaw)>=Math.min(0,boarContactGap(boar,pp,boar.mesh.rotation.y))-1e-10;
@@ -755,21 +852,7 @@ function boarContactFraction(boar,pp,dx,dz,yaw){
   if(pp.y-CFG.playerHeight>p.y+shape.top*scale+.05+.08*distance)return 1;
   const c=Math.cos(yaw),s=Math.sin(yaw),x=ox*c-oz*s,z=ox*s+oz*c;
   const vx=dx*c-dz*s,vz=dx*s+dz*c;
-  let entry=0,exit=1,maxGap=-Infinity,maxRate=-Infinity;
-  for(let i=0;i<16;i++){
-    const n=BOAR_CONTACT_NORMALS[i],g=x*n[0]+z*n[1]-shape.s[Math.min(i,16-i)]*scale;
-    const rate=vx*n[0]+vz*n[1];
-    if(g>maxGap+1e-10){maxGap=g;maxRate=rate;}
-    else if(g>=maxGap-1e-10){maxGap=Math.max(maxGap,g);maxRate=Math.max(maxRate,rate);}
-    // World-to-local rotation introduces roundoff at exact tangency.
-    // Treat only sub-nanometric signed gaps/rates as parallel contact.
-    if(Math.abs(rate)<=1e-10){if(g>=-1e-10)return 1;}
-    else if(rate<0)entry=Math.max(entry,-g/rate);
-    else exit=Math.min(exit,-g/rate);
-    if(entry>=exit-1e-12)return 1; // No strict interior on this segment.
-  }
-  if(maxGap<0)return maxRate>=-1e-10?1:0;
-  return Math.max(0,entry-1e-4/distance);
+  return convexSupportSweepFractionXZ(x,z,vx,vz,distance,BOAR_CONTACT_NORMALS,shape.s,scale);
 }
 function playerActorSweepFraction(from,dx,dz,above=null){
   let stop=1;
@@ -798,11 +881,7 @@ function playerActorDescent(p,targetY,dt){
     // remains eligible when its root rises; do not lift the player.
     if(h<=top||(h-.05>p.y+1e-9&&b!==P.descentActor))continue;
     const c=Math.cos(b.mesh.rotation.y),s=Math.sin(b.mesh.rotation.y),x=ox*c-oz*s,z=ox*s+oz*c;
-    let gap=-Infinity;
-    for(let i=0;i<16;i++){
-      const n=BOAR_CONTACT_NORMALS[i];
-      gap=Math.max(gap,x*n[0]+z*n[1]-shape.s[Math.min(i,16-i)]*scale);
-    }
+    const gap=convexSupportGapXZ(x,z,BOAR_CONTACT_NORMALS,shape.s,scale);
     if(gap<0){support=b;top=h;}
   }
   if(!support){P.descentActor=null;return false;}
@@ -852,6 +931,7 @@ function moveBoarSafely(boar,dir,distance,chargeContact=null,pp=null){
   // Preserve the established full-step avoidance order. Reject a candidate
   // if any part of its horizontal segment penetrates a solid proxy.
   for(const [c,s] of BOAR_AVOIDANCE){
+    if(chargeContact&&s!==0)break; // A committed rush cannot sidestep a tree.
     const dx=(x*c-z*s)*distance,dz=(x*s+z*c)*distance;
     // Charge contact uses the existing ground-relative attack range, not a
     // new physical radius. Stop at first entry before the center can pass
@@ -864,7 +944,14 @@ function moveBoarSafely(boar,dir,distance,chargeContact=null,pp=null){
     const actorStop=boarContactFraction(boar,pp,-dx*attackStop,-dz*attackStop,yaw);
     const t=attackStop*actorStop,hit=attackStop<1&&actorStop===1;
     if(t===0&&!hit)continue;
-    if(solidSweepFraction(p.x,p.z,dx*t,dz*t,extra)===1){
+    const free=solidSweepFraction(p.x,p.z,dx*t,dz*t,extra);
+    if(chargeContact&&free<1){
+      // Finish the unobstructed part, then brake. No lateral warp or hit behind a solid.
+      p.x+=dx*t*free;p.z+=dz*t*free;
+      boar.mesh.rotation.y=yaw;
+      return false;
+    }
+    if(free===1){
       p.x+=dx*t;p.z+=dz*t;
       if(chargeContact)chargeContact.hit=hit;
       boar.mesh.rotation.y=yaw;
@@ -908,9 +995,24 @@ function keepBoarAtAttackQueueDistance(boar,pp,dt){
   const dir=new THREE.Vector3(dx/len,0,dz/len);
   setBoarContactHeading(boar,pp,Math.atan2(dir.x,dir.z));
   const decision=queueMovementDecision(len,boar.attackRange,boar.queueHoldDist,boar.speed);
-  if(decision.direction===0)return 0;
+  if(decision.direction===0){
+    // Circle at walking pace while another boar has the attack slot.
+    const side=boar.queueHoldDist>3.65?1:-1;
+    const pace=Math.min(1.34,.26*boar.speed);
+    dir.set(dir.z*side,0,-dir.x*side);
+    return moveBoarSafely(boar,dir,pace*dt,null,pp)?pace:0;
+  }
   if(decision.direction<0)dir.multiplyScalar(-1);
   return moveBoarSafely(boar,dir,decision.speed*dt,null,pp)?decision.speed:0;
+}
+
+function steerBoar(boar,pp,dir,dt,rate){
+  const yaw=boar.mesh.rotation.y,error=Math.atan2(dir.x,dir.z)-yaw;
+  const delta=Math.atan2(Math.sin(error),Math.cos(error));
+  setBoarContactHeading(boar,pp,yaw+THREE.MathUtils.clamp(delta,-rate*dt,rate*dt));
+  const next=boar.mesh.rotation.y;
+  dir.set(Math.sin(next),0,Math.cos(next));
+  return Math.max(0,Math.cos(yaw+delta-next));
 }
 
 // ===== BOAR CLASS =====
@@ -923,25 +1025,19 @@ class Boar{
     this.lastHitMeta={};
     this.dead=false; this.dying=false; this.removed=false;
     this.dyingTime=0; this.animTime=0;
-    this.isFlashing=false; this.flashTimer=0; this.flashLit=false;
+    this.isFlashing=false; this.flashTimer=0;
     this.state=BS.IDLE; this.idleT=1+Math.random()*2;
     this.patrolTarget=null; this.chargeT=0;
     this.chargeCooldown=2.8+Math.random()*3.0;
     this.chargeDir=new THREE.Vector3();
     this.alertTimer=0;
-    this.attackCooldown=0;
+    this.foraging=false;this.lastNoise=P.shotCount;this.lookTimer=0;
+    this.travelX=0;this.travelZ=0;this.braking=0;
+    this.hurtCooldown=0;this.hoofCooldown=0;this.breathTimer=this.idleT;this.lungeTime=0;
+    this.attackCooldown=0;this.route=null;this.ram=null;
+    this.track=null;this.ramRecovery=0;
     this.stunTimer=0; this.trappedBy=null; this.deathPose=null; this.deathFragments=null;
-    this.queueHoldDist=3.2+Math.random()*0.9;
-    this.hearRadius=isBoss?115:78;
-
-    const v=this.variant||{hp:1,speed:1,dmg:1,scale:1};
-    this.maxHp = isBoss ? Math.round(2400*lm*SETTINGS.diff.enemyHp) : Math.round(330*lm*v.hp*SETTINGS.diff.enemyHp);
-    this.hp = this.maxHp;
-    // Уровень, вариант и выбранная сложность совместно определяют силу врага.
-    this.speed = isBoss ? Math.min(6.8*lm*SETTINGS.diff.enemySpeed,10.8) : Math.min((3.6+Math.random()*1.0)*lm*v.speed*SETTINGS.diff.enemySpeed,10.5);
-    this.damage = isBoss ? Math.round(30*lm*SETTINGS.diff.enemyDmg) : Math.round(13*lm*v.dmg*SETTINGS.diff.enemyDmg);
-    this.attackRange = isBoss ? 3.5 : 2.55*v.scale;
-    this.alertRadius = isBoss ? 145 : 115;
+    Object.assign(this,rollBoarStats(isBoss,this.variant,lm,SETTINGS.diff,Math.random));
 
     this.mesh=this.buildMesh(isBoss);
     this.mesh.position.copy(pos);
@@ -957,133 +1053,103 @@ class Boar{
 
   syncGroundSupport(){
     const m=this.mesh,p=m.position,yaw=m.rotation.y,s=m.scale.x;
-    p.y=environment.groundHeight(p.x,p.z);
+    p.y=walkSurfaceHeight(p.x,p.z);
     // Fit the supporting plane over the authored four-hoof rest footprint
     // (hip x=+/- .28, contact z=.509/-.361), in the current heading.
     // Root tilt moves the visual skeleton and existing hit proxies together.
     const c=Math.cos(yaw),d=Math.sin(yaw),w=.28*s,front=.509*s,back=-.361*s;
     const rx=w*c,rz=-w*d,fx=front*d,fz=front*c,bx=back*d,bz=back*c;
-    const fl=environment.groundHeight(p.x+fx-rx,p.z+fz-rz);
-    const fr=environment.groundHeight(p.x+fx+rx,p.z+fz+rz);
-    const bl=environment.groundHeight(p.x+bx-rx,p.z+bz-rz);
-    const br=environment.groundHeight(p.x+bx+rx,p.z+bz+rz);
+    const fl=walkSurfaceHeight(p.x+fx-rx,p.z+fz-rz);
+    const fr=walkSurfaceHeight(p.x+fx+rx,p.z+fz+rz);
+    const bl=walkSurfaceHeight(p.x+bx-rx,p.z+bz-rz);
+    const br=walkSurfaceHeight(p.x+bx+rx,p.z+bz+rz);
     m.rotation.x=-Math.atan((fl+fr-bl-br)/(2*(front-back)));
     m.rotation.z=Math.atan((fr+br-fl-bl)/(4*w));
   }
 
   buildMesh(boss=false){
-    const g=new THREE.Group();
-    const skinCol = boss ? 0x5a0a0a : (this.variant?this.variant.skin:0x3d2817);
-    const darkCol = boss ? 0x2a0505 : (this.variant?this.variant.dark:0x1f160f);
-    const glowEmit = boss ? new THREE.Color(0.4,0,0) : new THREE.Color(0,0,0);
-    const mk=(c,e=null)=>new THREE.MeshStandardMaterial({color:c,roughness:0.88,metalness:0,emissive:e||new THREE.Color(0,0,0)});
-    const skin=mk(skinCol,glowEmit);
-    const dark=mk(darkCol);
-    const tusk=new THREE.MeshStandardMaterial({color:0xe8dcc0,roughness:0.28,metalness:0.12});
-    const eye=new THREE.MeshStandardMaterial({color:boss?0xff0000:0xdd2200,emissive:new THREE.Color(boss?0.6:0.2,0,0),roughness:0.2,metalness:0});
-
-    // Body
-    const torso=new THREE.Mesh(new THREE.CylinderGeometry(0.46,0.56,1.2,10),skin.clone());
-    torso.rotation.z=Math.PI/2; torso.position.y=0.76; torso.castShadow=true; g.add(torso);
-    const back=new THREE.Mesh(new THREE.SphereGeometry(0.5,10,8),skin.clone());
-    back.scale.set(1,0.72,1.2); back.position.set(0,0.94,0); back.castShadow=true; g.add(back);
-    const belly=new THREE.Mesh(new THREE.SphereGeometry(0.46,10,8),skin.clone());
-    belly.scale.set(0.88,0.65,1.1); belly.position.set(0,0.54,0.05); g.add(belly);
-
-    // Bristle ridge
-    for(let i=0;i<6;i++){
-      const br=new THREE.Mesh(new THREE.ConeGeometry(0.038,0.22,4),dark.clone());
-      br.position.set(0,1.16,-0.35+i*0.14); br.rotation.x=-0.25; g.add(br);
-    }
-
-    // Head
-    const hg=new THREE.Group();
-    const head=new THREE.Mesh(new THREE.BoxGeometry(0.54,0.54,0.72),skin.clone());
-    head.position.set(0,0.04,0); head.castShadow=true; hg.add(head);
-    const snout=new THREE.Mesh(new THREE.CylinderGeometry(0.14,0.17,0.24,8),dark.clone());
-    snout.rotation.x=Math.PI/2; snout.position.set(0,-0.04,0.47); hg.add(snout);
-    // Nostrils
-    const nGeo=new THREE.SphereGeometry(0.032,5,4);
-    const nl=new THREE.Mesh(nGeo,dark.clone()); nl.position.set(0.055,-0.04,0.58); hg.add(nl);
-    const nr=nl.clone(); nr.position.set(-0.055,-0.04,0.58); hg.add(nr);
-    // Tusks
-    [0.175,-0.175].forEach(tx=>{
-      const t=new THREE.Mesh(new THREE.ConeGeometry(0.036,0.42,6),tusk.clone());
-      t.rotation.x=Math.PI/2.1; t.position.set(tx,-0.18,0.49); hg.add(t);
-    });
-    // Eyes
-    [0.175,-0.175].forEach(ex=>{
-      const e=new THREE.Mesh(new THREE.SphereGeometry(0.068,8,8),eye.clone());
-      e.position.set(ex,0.16,0.37); hg.add(e);
-    });
-    // Ears
-    [0.25,-0.25].forEach(ex=>{
-      const ea=new THREE.Mesh(new THREE.ConeGeometry(0.09,0.24,4),dark.clone());
-      ea.position.set(ex,0.4,-0.04); ea.rotation.z=ex>0?-0.32:0.32; hg.add(ea);
-    });
-    if(boss){
-      // Boss horns
-      [0.2,-0.2].forEach(hx=>{
-        const horn=new THREE.Mesh(new THREE.ConeGeometry(0.055,0.45,6),new THREE.MeshStandardMaterial({color:0x220000,roughness:0.4,metalness:0.3}));
-        horn.position.set(hx,0.52,-0.05); horn.rotation.z=hx>0?-0.35:0.35; hg.add(horn);
-      });
-    }
-    hg.position.set(0,0.88,0.96);
-    hg.userData.hitZone='head';
-    this.head=hg; this.headBaseZ=hg.position.z; g.add(hg);
-
-    // Tail
-    const tail=new THREE.Mesh(new THREE.CylinderGeometry(0.038,0.02,0.44),dark.clone());
-    tail.rotation.x=Math.PI/2.3; tail.position.set(0,0.86,-0.92); g.add(tail);
-
-    // Legs
-    this.legs=[];
-    [[0.28,0.35,0.43],[-0.28,0.35,0.43],[0.28,0.35,-0.44],[-0.28,0.35,-0.44]].forEach(p=>{
-      const lg=new THREE.Group();
-      const up=new THREE.Mesh(new THREE.CylinderGeometry(0.077,0.066,0.34),dark.clone()); up.position.y=-0.17;
-      const lo=new THREE.Mesh(new THREE.CylinderGeometry(0.062,0.046,0.3),dark.clone()); lo.position.y=-0.48;
-      const hoof=new THREE.Mesh(new THREE.BoxGeometry(0.1,0.08,0.1),new THREE.MeshStandardMaterial({color:0x111111,roughness:0.6})); hoof.position.y=-0.66;
-      lg.add(up,lo,hoof); lg.position.set(...p); this.legs.push(lg); g.add(lg);
-    });
-    // Dedicated invisible combat hitboxes close the gaps between decorative body parts.
-    const hitMat=new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,colorWrite:false});
-    const bodyHit=new THREE.Mesh(new THREE.BoxGeometry(1.08,1.18,1.38),hitMat);bodyHit.position.set(0,.74,-.08);bodyHit.userData.hitZone='body';g.add(bodyHit);
-    const headHit=new THREE.Mesh(new THREE.BoxGeometry(.76,.74,.88),hitMat.clone());headHit.position.set(0,.91,.95);headHit.userData.hitZone='head';g.add(headHit);
-    this.visual=ForestHunter.assets?.attachBoarVisual?.(THREE,g,this.head,this.legs,this.variantKey);
-    return g;
+    const {root,head,headBaseZ,legs,visual}=ForestHunter.assets.createBoarMesh(THREE,boss,this.variant,this.variantKey);
+    this.head=head;this.headBaseZ=headBaseZ;this.legs=legs;this.visual=visual;
+    visual?.setTerrain(walkSurfaceHeight);
+    return root;
   }
 
-  startFlash(lightUp=true){
-    if(!this.isFlashing){this.isFlashing=true;this.flashTimer=0.09;}
-    if(lightUp&&!this.flashLit){
-      this.flashLit=true;
-      this.mesh.traverse(c=>{if(c.isMesh&&c.material&&c.material.emissive)c.material.emissive.setHex(0x882200);});
-    }
+  // Retain a short hit signal for the skeleton and legacy hooks without
+  // coloring the whole animal or mutating shared materials.
+  startFlash(){
+    if(!this.isFlashing){this.isFlashing=true;this.flashTimer=.09;}
   }
   updateFlash(dt){
     if(!this.isFlashing)return;
     this.flashTimer-=dt;
-    if(this.flashTimer<=0){
-      this.isFlashing=false;
-      if(!this.flashLit)return;
-      this.flashLit=false;
-      this.mesh.traverse(c=>{if(c.isMesh&&c.material&&c.material.emissive)c.material.emissive.setHex(c.userData.visualOnly?0x000000:this.isBoss?0x440000:0x000000);});
+    if(this.flashTimer<=0)this.isFlashing=false;
+  }
+
+  noticesPlayer(toP,dist,dt){
+    if(!this.foraging)return dist<this.alertRadius;
+    const heard=this.lastNoise!==P.shotCount;
+    this.lastNoise=P.shotCount;
+    if(dist<10||(heard&&dist<this.hearRadius))return true;
+    if(dist<24&&shopSheltered(playerObj.position))return true;
+    if(dist<30&&P.onGround&&actionActive('run')&&
+      (actionActive('up')||actionActive('down')||actionActive('left')||actionActive('right')))return true;
+    this.lookTimer-=dt;
+    if(this.lookTimer>0||dist>27)return false;
+    this.lookTimer=.21;
+    const p=this.mesh.position;
+    return boarStrikeFacesPlayer(toP.x,toP.z,this.mesh.rotation.y)&&
+      solidSweepFraction(p.x,p.z,toP.x,toP.z)===1;
+  }
+
+  hoofBeat(dist,speed,action){
+    if(this.hoofCooldown>0||dist>21||speed<.4)return;
+    const rush=action==='chargeMove',wet=(environment.weather()?.wetnessAmount()||0)>.4;
+    this.hoofCooldown=rush?.118:.095;
+    sobolSound(wet?'hoofWet':'hoof',this.mesh.position,(1-dist/22)*(this.isBoss?1.38:rush?1:.56));
+    if(!wet&&rush&&!menu.prefs.reduced&&PERF.adaptiveLevel<2&&SETTINGS.quality!=='low'){
+      const yaw=this.mesh.rotation.y;
+      const pos=this.mesh.position.clone();
+      pos.x-=.47*Math.sin(yaw);pos.z-=.47*Math.cos(yaw);pos.y=environment.groundHeight(pos.x,pos.z)+.065;
+      const puff=FX.smoke(pos,true,-yaw-Math.PI/2,.27,.39);
+      puff?.velocity.multiplyScalar(.47);
     }
   }
 
   update(dt,pp){
     if(this.removed)return;
-    if(this.deathPose?.settled){this.visual?.updateHitMarks(dt);return;}
+    if(this.stain){
+      const f=THREE.MathUtils.smoothstep(this.dyingTime+dt,this.deathFragments?.08:.36,1.67);
+      this.stain.material.opacity=.96*f;
+      if(f>=1)this.stain=null;
+    }
+    if(this.deathPose?.settled){this.dyingTime+=dt;this.visual?.updateHitMarks(dt);return;}
+    if(!this.dying){
+      this.ramRecovery=Math.max(0,this.ramRecovery-dt);
+      if(this.trappedBy||this.stunTimer>0||menu.prefs.stopBoars){
+        this.ram=null;this.track=null;this.route=null;
+      }
+      this.travelX=this.travelZ=0;
+      this.lungeTime=Math.max(0,this.lungeTime-dt);
+      if(this.head)this.head.position.z=this.headBaseZ+.18*this.lungeTime/.16;
+      this.hoofCooldown=Math.max(0,this.hoofCooldown-dt);
+      this.hurtCooldown=Math.max(0,this.hurtCooldown-dt);
+    }
     const dist=Math.sqrt(supportDistanceSq(this.mesh.position,pp,relativeHeight(this.mesh.position),relativeHeight(pp)));
     if(this.trappedBy&&!this.dying){
-      this.state=BS.IDLE;this.chargeT=0;
+      this.state=BS.IDLE;this.chargeT=this.braking=0;
       this.updateFlash(dt);
-      // Freeze locomotion and attack pose while the trap holds the animal.
-      this.visual?.update(dt,0,'stun',false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,true);
+      const hold=this.trappedBy.contact;
+      if(hold){
+        const prev=hold.time;hold.time+=dt;
+        const breath=hold.boss?.53:.31;
+        if(prev<breath&&hold.time>=breath)sobolSound('sledBreath',this.mesh.position,.83);
+      }
+      this.visual?.update(dt,0,'held',false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced,0,hold);
       this.syncGroundSupport();return;
     }
     // Hunt assistance: stop living animals without interrupting damage or death.
     if(menu.prefs.stopBoars&&!this.dying){
+      this.braking=0;
       if(this.state===BS.CHARGE||this.state===BS.ATTACK){
         this.state=BS.CHASE;this.chargeT=0;
         this.attackCooldown=Math.max(this.attackCooldown,.34);
@@ -1110,19 +1176,24 @@ class Boar{
 
     const toP=new THREE.Vector3().subVectors(pp,this.mesh.position); toP.y=0;
     const toLen=toP.length();
-    let moveSpeed=0;
-
+    const root=this.mesh,startX=root.position.x,startZ=root.position.z,prevState=this.state;
+    let moveSpeed=0,struck=false;
+    const cooling=this.braking>0&&this.state===BS.CHASE;
     const patrolDistance=this.patrolTarget
       ? Math.hypot(this.patrolTarget.x-this.mesh.position.x,this.patrolTarget.z-this.mesh.position.z)
       : Infinity;
-    const approach=shopPursuitWaypoint(this,pp,dist);
+    const intercept=trackBoarTarget(this,pp,toLen,dt);
+    const approach=pursuitWaypoint(this,pp,dist,dt);
+    if(!approach?.ram)this.ram=null;
     if(approach&&this.state===BS.CHARGE){this.state=BS.CHASE;this.chargeT=0;}
     const decision=stepBoarState({
       state:this.state,idleT:this.idleT,alertTimer:this.alertTimer,
       chargeCooldown:approach?Math.max(this.chargeCooldown,dt+.2):this.chargeCooldown,chargeT:this.chargeT,attackCooldown:this.attackCooldown,
       isBoss:this.isBoss,attackRange:this.attackRange,alertRadius:this.alertRadius
     },{
-      distance:approach?Math.max(dist,this.attackRange+1.1):dist,canAttack:canBoarAttack(this,pp),
+      distance:approach?Math.max(dist,this.attackRange+1.1):dist,canAttack:!cooling&&!this.ramRecovery&&canBoarAttack(this,pp),
+      foraging:this.foraging,aware:this.noticesPlayer(toP,dist,dt),
+      facing:boarStrikeFacesPlayer(toP.x,toP.z,root.rotation.y,this.isBoss),
       hasPatrolTarget:Boolean(this.patrolTarget),patrolDistance
     },dt,Math.random);
 
@@ -1133,7 +1204,15 @@ class Boar{
     this.chargeT=decision.chargeT;
     this.attackCooldown=decision.attackCooldown;
 
+    if(this.state===BS.CHASE||this.state===BS.ATTACK||this.state===BS.CHARGE)this.foraging=false;
+    if(this.state===BS.ALERT&&prevState!==BS.ALERT){
+      decision.action='alert';
+      sobolSound('grunt',root.position,.94);
+    }
+    if(decision.captureChargeDirection||this.state===BS.ATTACK&&prevState!==BS.ATTACK)
+      sobolSound(this.isBoss?'boarBoss':'boarRush',root.position,1);
     if(decision.newPatrolOffset){
+      this.route=null;
       this.patrolTarget=this.mesh.position.clone().add(new THREE.Vector3(decision.newPatrolOffset.x,0,decision.newPatrolOffset.z));
     }
     if(decision.alertPulse){
@@ -1143,24 +1222,74 @@ class Boar{
         }
       });
     }
-    if(decision.captureChargeDirection&&toLen>0.01)this.chargeDir.copy(toP).normalize();
 
-    if(decision.action==='queue'){
-      moveSpeed=keepBoarAtAttackQueueDistance(this,pp,dt);
-    }else if(decision.action==='patrol'&&this.patrolTarget){
-      const toPat=new THREE.Vector3().subVectors(this.patrolTarget,this.mesh.position);toPat.y=0;
-      if(toPat.lengthSq()>0.0001){
-        toPat.normalize();
-        setBoarContactHeading(this,pp,Math.atan2(toPat.x,toPat.z));
-        moveSpeed=moveBoarSafely(this,toPat,this.speed*0.32*dt,null,pp)?this.speed*0.32:0;
+    if(this.ramRecovery>0){
+      decision.action='brake';
+    }else if(cooling){
+      this.braking=Math.max(0,this.braking-dt);
+      decision.action='brake';
+      const remaining=chargeSpeed(this.speed,this.variantKey)*this.braking*1.72*dt;
+      if(remaining>0&&!moveBoarSafely(this,this.chargeDir,remaining,{radius:0},pp))this.braking=0;
+    }else if(approach&&this.state===BS.CHASE){
+      if(approach.backstep){
+        const dz=approach.side*Math.min(approach.backstep,dt*2.7);
+        root.position.z+=dz*boarWorldContactFraction(this,pp,0,dz,boarSolidExtra(this));
+        decision.action='brake';
+      }else if(approach.ram){
+        decision.action=ramShopDoor(this,approach,dt,pp);
+        struck=decision.action==='ram';
+      }else{
+        const dir=new THREE.Vector3(approach.x-startX,0,approach.z-startZ);
+        const length=dir.length();
+        decision.action=length<.035?'idle':'chase';
+        if(length>=.035){
+          const aligned=steerBoar(this,pp,dir,dt,this.isBoss?4.1:6.4);
+          if(aligned>.995){
+            const step=Math.min(this.speed*dt,length)/length;
+            const dx=(approach.x-startX)*step,dz=(approach.z-startZ)*step;
+            const free=boarWorldContactFraction(this,pp,dx,dz,boarSolidExtra(this));
+            root.position.x+=dx*free;root.position.z+=dz*free;
+          }
+        }
       }
+    }else if(decision.action==='queue'){
+      keepBoarAtAttackQueueDistance(this,pp,dt);
+    }else if(decision.action==='patrol'&&this.patrolTarget){
+      const waypoint=routeBoar(this,this.patrolTarget,dt,false);
+      const dir=new THREE.Vector3(waypoint.x-startX,0,waypoint.z-startZ);
+      const pace=Math.min(1.74,this.speed*.32)*steerBoar(this,pp,dir,dt,2.4);
+      moveBoarSafely(this,dir,pace*dt,null,pp);
     }else if(decision.action==='chase'&&toLen>0.01){
-      const pursuit=approach?new THREE.Vector3(approach.x-this.mesh.position.x,0,approach.z-this.mesh.position.z):toP;
-      const remaining=pursuit.length();pursuit.normalize();
-      setBoarContactHeading(this,pp,Math.atan2(pursuit.x,pursuit.z));
-      moveSpeed=moveBoarSafely(this,pursuit,Math.min(this.speed*dt,remaining),null,pp)?this.speed:0;
-    }else if(decision.action==='chargeWindup'){
-      if(toLen>0.01){this.chargeDir.copy(toP).normalize();setBoarContactHeading(this,pp,Math.atan2(this.chargeDir.x,this.chargeDir.z));}
+      const pursuit=intercept||toP;
+      const remaining=pursuit.length();
+      const pace=this.speed*steerBoar(this,pp,pursuit,dt,this.isBoss?3.9:6.4);
+      moveBoarSafely(this,pursuit,Math.min(pace*dt,remaining),null,pp);
+    }else if(decision.action==='turn'||decision.action==='alert'){
+      if(toLen>.01){
+        const yaw=root.rotation.y;
+        const aligned=steerBoar(this,pp,toP,dt,this.isBoss?3.7:5.8);
+        if(yaw===root.rotation.y&&aligned<.99){
+          // A player touching the flank can block the turn. Make room without
+          // turning through them, even if a solid prevents a direct backstep.
+          const awayX=(startX-pp.x)/toLen,awayZ=(startZ-pp.z)/toLen;
+          for(const [c,s] of BOAR_AVOIDANCE){
+            const dx=(awayX*c-awayZ*s)*dt*1.65,dz=(awayZ*c+awayX*s)*dt*1.65;
+            const t=boarWorldContactFraction(this,pp,dx,dz,boarSolidExtra(this));
+            if(t>0){root.position.x+=dx*t;root.position.z+=dz*t;break;}
+          }
+        }
+      }
+    }else if(decision.action==='chargeWindup'||decision.captureChargeDirection){
+      if(toLen>.01){
+        // Keep the intended line during windup. When the player steps clear
+        // of a blocked turn, the actor may finally face that line.
+        if(this.chargeT>.73){
+          this.chargeDir.copy(intercept||toP).normalize();
+          setBoarContactHeading(this,pp,Math.atan2(this.chargeDir.x,this.chargeDir.z));
+          this.chargeDir.set(Math.sin(root.rotation.y),0,Math.cos(root.rotation.y));
+        }
+      }
+      decision.action='chargeWindup';
     }else if(decision.action==='chargeMove'){
       const chSpd=chargeSpeed(this.speed,this.variantKey);
       // Resolve an already-reached target before translating. Otherwise
@@ -1170,26 +1299,40 @@ class Boar{
       const dy=relativeHeight(pp)-relativeHeight(this.mesh.position);
       const contact={x:pp.x,z:pp.z,radius:Math.sqrt(Math.max(0,this.attackRange*this.attackRange-dy*dy)),hit:dist<this.attackRange};
       if(!contact.hit){
-        if(moveBoarSafely(this,this.chargeDir,chSpd*dt,contact,pp))moveSpeed=chSpd;
-        else {this.state=BS.CHASE;this.chargeT=0;this.chargeCooldown=Math.max(this.chargeCooldown,1.2);}
+        if(!moveBoarSafely(this,this.chargeDir,chSpd*dt,contact,pp)){
+          this.state=BS.CHASE;this.chargeT=0;this.chargeCooldown=Math.max(this.chargeCooldown,1.2);
+          this.braking=.16;
+        }
       }
       if(contact.hit){
-        playerTakeDmg(this.damage*2.1,this.mesh.position,true);
-        if(!shopBlocksAttack(this.mesh.position,pp))playerKnockback(this.mesh.position,this.isBoss?9.0:6.8,this.isBoss?17:12.5);
+        struck=boarStrikeFacesPlayer(pp.x-root.position.x,pp.z-root.position.z,Math.atan2(this.chargeDir.x,this.chargeDir.z),this.isBoss)
+          &&boarStrikeClear(root.position,pp);
+        if(struck){
+          playerTakeDmg(this.damage*2.1,root.position,true);
+          playerKnockback(root.position,this.isBoss?9.0:6.8,this.isBoss?17:12.5);
+        }else this.braking=.25;
         this.state=BS.CHASE;
         this.chargeT=0;
       }
-      if(decision.chargeExpired)this.state=BS.CHASE;
+      if(decision.chargeExpired&&!struck)this.braking=.26;
     }
-
-    if(decision.attack){
-      playerTakeDmg(this.damage,this.mesh.position,true);
-      if(!shopBlocksAttack(this.mesh.position,pp))playerKnockback(this.mesh.position,this.isBoss?7.0:5.0,this.isBoss?15:10.5);
-      if(this.head){
-        const baseZ=Number.isFinite(this.headBaseZ)?this.headBaseZ:0.96;
-        this.head.position.z=baseZ+0.18;
-        setTimeout(()=>{if(this.head&&!this.dead)this.head.position.z=baseZ;},160);
-      }
+    if(decision.attack&&boarStrikeClear(root.position,pp)){
+      playerTakeDmg(this.damage,root.position,true);
+      playerKnockback(root.position,this.isBoss?7.0:5.0,this.isBoss?15:10.5);
+      struck=true;
+    }
+    if(struck||decision.action==='miss'){
+      this.lungeTime=.16;
+      if(this.head)this.head.position.z=this.headBaseZ+.18;
+    }
+    if(dt>0){
+      this.travelX=(root.position.x-startX)/dt;this.travelZ=(root.position.z-startZ)/dt;
+      moveSpeed=Math.hypot(this.travelX,this.travelZ);
+    }
+    if(this.state===BS.IDLE&&decision.action==='none')decision.action='forage';
+    if(this.foraging&&dist<24){
+      this.breathTimer-=dt;
+      if(this.breathTimer<=0){this.breathTimer=4.3+this.queueHoldDist;sobolSound('boarSniff',root.position,.57);}
     }
 
     // Leg animation
@@ -1200,16 +1343,16 @@ class Boar{
       this.legs[2].rotation.x=Math.sin(this.animTime+Math.PI)*0.55;
       this.legs[3].rotation.x=Math.sin(this.animTime)*0.55;
     }
-    this.visual?.update(dt,moveSpeed,decision.action,decision.attack,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced);
     separateBoars(this,pp);
-    // Boss pulse
+    this.syncGroundSupport();
+    const feet=this.visual?.feet;
+    const frontL=feet?.[0].lift,frontR=feet?.[1].lift;
+    this.visual?.update(dt,moveSpeed,decision.action,struck||decision.action==='miss',this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced);
+    if(feet&&(frontL>0&&!feet[0].lift||frontR>0&&!feet[1].lift))this.hoofBeat(dist,moveSpeed,decision.action);
     if(this.isBoss){
-      const pulse=1+Math.sin(performance.now()*0.005)*0.04;
-      this.mesh.scale.set(2.1*pulse,2.1*pulse,2.1*pulse);
       const bfx=document.getElementById('boss-vfx');
       bfx.style.opacity=(0.12+Math.sin(performance.now()*0.004)*0.06).toString();
     }
-    this.syncGroundSupport();
   }
 
   takeDmg(amt,pt,meta={},shot=null){
@@ -1218,8 +1361,16 @@ class Boar{
     this.hp=Math.max(0,this.hp-amt);
     const cause=this.lastHitMeta.weaponType;
     const bullet=shot&&FX.bulletBlood.supports(cause);
-    this.startFlash(!bullet);
-    if(!this.trappedBy)this.state=BS.CHASE;
+    this.startFlash();
+    this.braking=0;this.foraging=false;
+    if(pt&&this.visual){
+      const local=this.mesh.worldToLocal(pt.clone());
+      this.visual.flinch(local,bullet?Math.min(1,.48+amt/280):1.23);
+    }
+    if(this.hp>0&&amt>25&&this.hurtCooldown===0){
+      sobolSound('boarHurt',this.mesh.position,.79);this.hurtCooldown=.33;
+    }
+    if(!this.trappedBy){this.state=BS.CHASE;this.chargeT=0;}
     this.chargeCooldown=Math.min(this.chargeCooldown,0.55);
     boars.forEach(b=>{
       if(b!==this&&!b.dead&&!b.dying&&!b.removed&&!b.trappedBy&&horizontalDistanceSq(b.mesh.position,this.mesh.position)<this.hearRadius*this.hearRadius){
@@ -1229,8 +1380,8 @@ class Boar{
     });
     if(bullet){
       const light=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
-      FX.bulletBlood.emit(this,shot.hit,shot.ray,cause,P.shotCount,light);
-    }else if(pt)FX.impact(pt,true,cause==='bazooka'||cause==='mine');
+      FX.bulletBlood.emit(this,shot.hit,shot.ray,cause,shot.id??P.shotCount,light);
+    }else if(pt&&cause!=='crossbow'&&cause!=='explosive')FX.impact(pt,true,cause==='bazooka'||cause==='mine');
     if(this.isBoss){
       const pct=this.hp/this.maxHp*100;
       document.getElementById('boss-hp-fill').style.width=pct+'%';
@@ -1239,31 +1390,47 @@ class Boar{
   }
 
   die(hitPoint){
-    if(this.trappedBy)removeDeployable(this.trappedBy);
+    if(this.trappedBy){this.travelX=this.travelZ=0;removeDeployable(this.trappedBy);}
     _boarMeshes=_boarMeshes.filter(m=>m.userData.boar!==this);
     if(this.radarDot)this.radarDot.visible=false;
     this.updateFlash(1);
     const awarded=registerKill(this);
-    snd('die');
+    sobolSound('die',this.mesh.position,.95);
     if(P.vampHeal>0)P.hp=Math.min(P.maxHp,P.hp+P.vampHeal);
 
-    // XP зависит от типа противника и сложности.
-    const xpReward=this.isBoss?500:(this.variant?this.variant.xp:80);
+    const xpReward=killXpReward(this);
     grantXP(xpReward,!this.isBoss);
     updateHUD();
 
-    // Terrain-conforming blood stain; its transparent texture has no visible quad.
-    const bd=createDeathBlood(this.mesh.position,this.isBoss);
-    scene.add(bd);
+    const landing=this.mesh.position.clone();
     const cause=this.lastHitMeta.weaponType;
     if(cause==='bazooka'||cause==='mine'||cause==='barrel'){
       this.deathFragments=ForestHunter.assets.withVisualRandom(()=>createDeathFragments(this,hitPoint));
-      if(this.deathFragments)this.mesh.visible=false;
+      if(this.deathFragments){
+        this.mesh.visible=false;
+        if(cause==='bazooka'&&this.lastHitMeta.rocketDirection)
+          FX.blast.ignitePieces(this.deathFragments.pieces);
+      }
     }
     if(!this.deathFragments){
-      const side=this.visual?.markedSide()||(Math.sin(this.mesh.position.x*17+this.mesh.position.z*31)>=0?1:-1);
-      this.deathPose={x:this.mesh.rotation.x,z:this.mesh.rotation.z,side,settled:false};
+      const side=this.arrowSide||this.visual?.markedSide()||(Math.sin(this.mesh.position.x*17+this.mesh.position.z*31)>=0?1:-1);
+      // Freeze the last actual velocity. Only retain a short part of it on impact.
+      const speed=Math.hypot(this.travelX,this.travelZ);
+      const slide=menu.prefs.reduced?0:Math.min(.105,1.08/Math.max(1,speed));
+      const dx=this.travelX*slide,dz=this.travelZ*slide;
+      const stop=slide&&speed?solidSweepFraction(landing.x,landing.z,dx,dz,boarSolidExtra(this)):0;
+      const place=reserveBoarLanding(this,landing,side,dx*stop,dz*stop);
+      const {driftX,driftZ}=place;
+      this.deathPose={x:this.mesh.rotation.x,z:this.mesh.rotation.z,...place,settled:false,
+        startX:landing.x,startZ:landing.z,bend:0};
+      landing.x+=driftX;landing.z+=driftZ;
+      // The hips roll off the standing pivot onto the lower flank.
+      landing.x-=Math.cos(place.yaw+place.turn)*place.side*.49*this.mesh.scale.x;
+      landing.z+=Math.sin(place.yaw+place.turn)*place.side*.49*this.mesh.scale.x;
     }
+    const bd=this.stain=createDeathBlood(landing,this.isBoss);
+    bd.material.opacity=0;
+    scene.add(bd);
 
     if(this.isBoss){
       bossActive=false; bossBoar=null;
@@ -1275,9 +1442,12 @@ class Boar{
     setTimeout(()=>{
       if(!this.removed){
         this.removed=true;
+        releaseBodySupport(this);
+        forgetArrows(this.mesh);
         scene.remove(this.mesh);
         disposeObject3D(this.mesh,true);
         if(this.deathFragments){
+          FX.blast.forgetPieces(this.deathFragments.pieces);
           scene.remove(this.deathFragments.group);
           disposeObject3D(this.deathFragments.group,true);
         }
@@ -1291,24 +1461,221 @@ class Boar{
 }
 
 
+// Reserve the projected space of the resting flank before the fall starts.
+// Earlier falls own their space even when two animals die in the same frame.
+function reserveBoarLanding(b,origin,side,dx,dz){
+  const scale=b.mesh.scale.x,yaw=b.mesh.rotation.y,c=Math.cos(yaw),s=Math.sin(yaw);
+  const across={x:c,z:-s},along={x:s,z:c};
+  const nearby=boars.filter(o=>o!==b&&!o.removed&&o.mesh.visible&&o.deathPose?.space&&
+    horizontalDistanceSq(o.mesh.position,origin)<(6+3*scale)**2);
+  const axes=[across,along];
+  const project=(a,n)=>a.x*n.x+a.z*n.z;
+  const radius=(a,n)=>Math.abs(project(a.axes[0],n))*a.width+Math.abs(project(a.axes[1],n))*a.length;
+  const overlap=(a,o)=>Math.max(0,Math.min(...a.axes.concat(o.axes).map(n=>
+    radius(a,n)+radius(o,n)-Math.abs((a.x-o.x)*n.x+(a.z-o.z)*n.z))));
+  const wallAxes=[{x:1,z:0},{x:0,z:1}];
+  const walls=shopWalls.filter(w=>w.walk&&w.box.distanceToPoint(origin)<scale*4).map(({box:{min,max}})=>({
+    x:(min.x+max.x)/2,z:(min.z+max.z)/2,width:(max.x-min.x)/2,length:(max.z-min.z)/2,axes:wallAxes}));
+  for(const shop of shops){
+    if(shop.door.broken||!onShopDeck(shop,origin.x,origin.z,scale*4))continue;
+    for(const hand of [1,-1]){
+      const angle=shop.door.angle*hand,u=Math.cos(angle),v=Math.sin(angle);
+      walls.push({x:shop.x+hand*(.775*u-1.55),z:shop.z+arsenalPlan.front-hand*.775*v,
+        width:.775,length:.11,axes:[{x:u,z:-v},{x:v,z:u}]});
+    }
+  }
+  const trunks=_treeColliders.filter(t=>horizontalDistanceSq(t,origin)<(scale*4+1)**2);
+  let best=null,penalty=Infinity;
+  function tryPose(sign,vx,vz,turn=0){
+    const c=Math.cos(yaw+turn),s=Math.sin(yaw+turn);
+    const space={axes:turn?[{x:c,z:-s},{x:s,z:c}]:axes,width:.84*scale,length:1.55*scale,
+      x:origin.x+vx+(.16*s-.78*sign*c)*scale,z:origin.z+vz+(.16*c+.78*sign*s)*scale};
+    let cost=0;
+    for(const w of walls)cost+=4*overlap(space,w);
+    for(const tree of trunks){
+      const tx=tree.x-space.x,tz=tree.z-space.z;
+      const gap=Math.hypot(Math.max(0,Math.abs(tx*c-tz*s)-space.width),Math.max(0,Math.abs(tx*s+tz*c)-space.length));
+      cost+=Math.max(0,.57-gap);
+    }
+    // Prefer open floor. In a crowd put the ribs above a broad flank
+    // instead of minimising overlap and balancing on the tip of a hoof.
+    let height=0,offset=Infinity;
+    for(const o of nearby){
+      const base=o.deathPose.space;
+      const depth=overlap(space,base);
+      if(depth<=0)continue;
+      const h=base.height,dx=space.x-base.x,dz=space.z-base.z;
+      const across=Math.abs(dx*base.axes[0].x+dz*base.axes[0].z)/o.mesh.scale.x;
+      const along=Math.abs(dx*base.axes[1].x+dz*base.axes[1].z)/o.mesh.scale.x;
+      const d=Math.abs(along-.37)+Math.abs(across-.13);
+      // Seek a saddle just off the crest. Let a loaded flank roll towards
+      // lower ground instead of repeating a vertical stack of identical poses.
+      const support=h*Math.min(1,depth/(.87*scale));
+      if(support>height){height=support;offset=d;}
+      else if(support===height)offset=Math.min(offset,d);
+    }
+    space.height=height+.82*scale;
+    cost=cost*12+(height?1+height+offset+.11*Math.hypot(vx-dx,vz-dz):0);
+    if(cost<penalty){penalty=cost;best={space,side:sign,driftX:vx,driftZ:vz,turn,yaw};}
+    return cost===0;
+  }
+  if(tryPose(side,dx,dz)||tryPose(-side,dx,dz))return best;
+  // Lose momentum or slide clear. Never move a previously settled animal.
+  for(let i=0;i<=10;i++)for(let j=0;j<(i?12:1);j++){
+    const a=yaw+j*Math.PI/6,vx=Math.cos(a)*i*.19*scale,vz=Math.sin(a)*i*.19*scale;
+    if(solidSweepFraction(origin.x,origin.z,vx,vz,boarSolidExtra(b))<1)continue;
+    if(tryPose(side,vx,vz)||tryPose(-side,vx,vz))return best;
+  }
+  // A blocked shoulder can turn the animal as it rolls down the pile.
+  const turns=best.space.height>1.65*scale?[-.55,.55,-1.47,1.47]:[-.55,.55];
+  for(const turn of turns)for(let i=1;i<=5;i++)for(let j=0;j<12;j++){
+    const a=yaw+j*Math.PI/6,vx=Math.cos(a)*i*.38*scale,vz=Math.sin(a)*i*.38*scale;
+    if(solidSweepFraction(origin.x,origin.z,vx,vz,boarSolidExtra(b))<1)continue;
+    if(tryPose(side,vx,vz,turn)||tryPose(-side,vx,vz,turn))return best;
+  }
+  best.supports=nearby.filter(o=>overlap(best.space,o.deathPose.space)>0);
+  return best;
+}
+function releaseBodySupport(body){
+  if(!body.deathPose)return;
+  // Re-seat dependants when the lower body expires. Dependencies
+  // point only to earlier deaths, so this pass cannot form cycles.
+  const lifted=new Set([body]);
+  for(let pass=0;pass<boars.length;pass++){
+    const count=lifted.size;
+    for(const o of boars){
+      const pose=o.deathPose;
+      if(!pose?.supports||lifted.has(o)||!pose.supports.some(base=>lifted.has(base)))continue;
+      lifted.add(o);
+      pose.supports=pose.supports.filter(base=>!base.removed);
+      pose.settled=false;pose.surface=pose.roof=pose.balance=null;
+      pose.reseat=true;
+    }
+    if(count===lifted.size)break;
+  }
+  body.deathPose.roof=body.deathPose.surface=body.deathPose.supports=null;
+}
+// Sample the posed triangles on a common grid. A vertex at the tip of
+// an ear must not support empty space in neighbouring columns.
+function bodyContacts(mesh,world,contact){
+  const indices=mesh.geometry.index.array,res=64,step=contact.fine?1:4;
+  let gap=Infinity;
+  for(let i=0;i<indices.length;i+=3){
+    const a=indices[i]*3,b=indices[i+1]*3,c=indices[i+2]*3;
+    const x=world[a]*res,z=world[a+2]*res,y=world[a+1];
+    const u=world[b]*res,v=world[b+2]*res,r=world[c]*res,s=world[c+2]*res;
+    const det=(u-x)*(s-z)-(v-z)*(r-x);
+    if(Math.abs(det)<1e-8)continue;
+    const endX=Math.max(x,u,r),endZ=Math.max(z,v,s);
+    const startX=Math.ceil(Math.min(x,u,r)/step)*step,startZ=Math.ceil(Math.min(z,v,s)/step)*step;
+    for(let gx=startX;gx<=endX;gx+=step)for(let gz=startZ;gz<=endZ;gz+=step){
+      const p=((gx-x)*(s-z)-(gz-z)*(r-x))/det,q=((gz-z)*(u-x)-(gx-x)*(v-z))/det;
+      if(p<0||q<0||p+q>1)continue;
+      const key=gx*65536+gz,h=y+p*(world[b+1]-y)+q*(world[c+1]-y);
+      if(contact.roof){
+        if(h>(contact.roof.get(key)??-Infinity))contact.roof.set(key,h);
+      }else{
+        const base=contact.surface.get(key);
+        if(base===undefined)continue;
+        gap=Math.min(gap,h-base);
+        contact.measure?.(gx/res,gz/res,h-base);
+      }
+    }
+  }
+  return gap;
+}
+
+// Fit the centre of mass, spine and neck to the support under the actual
+// skin. A coarse pressure map is enough for the angles. The final height
+// is always solved again on the full mesh.
+function pileContact(boar,surface){
+  const m=boar.mesh,scale=m.scale.x,side=boar.deathPose.side;
+  const c=Math.cos(m.rotation.y),s=Math.sin(m.rotation.y);
+  const cells=new Map();
+  function measure(x,z,gap){
+    const dx=(x-m.position.x)/scale,dz=(z-m.position.z)/scale;
+    const f=dx*s+dz*c,w=dx*c-dz*s+.84*side;
+    const key=Math.round(f*10)*128+Math.round(w*10);
+    const d=gap/scale;
+    if(d<(cells.get(key)?.d??Infinity))cells.set(key,{f,w,d,arch:Math.abs(f),neck:Math.max(0,f-.79)});
+  }
+  return {surface,measure,cells};
+}
+
+function balanceBody(pose,cells,relax){
+  const samples=Array.from(cells.values());
+  const old=pose.balance??[0,0,0,0],angles=old.slice();
+  // Minimise gravitational potential with limited joint travel. The
+  // shoulders and hips can sag independently of the heavier rib cage.
+  function energy(){
+    const [pitch,bank,arch,neck]=angles;
+    let rise=-Infinity;
+    for(const p of samples){
+      const h=(pitch-old[0])*p.f-(bank-old[1])*p.w+(arch-old[2])*p.arch+(neck-old[3])*p.neck-p.d;
+      if(h>rise)rise=h;
+    }
+    return rise-.08*pitch-.45*arch-.095*neck+.10*pitch*pitch+.2*bank*bank+.36*arch*arch+.058*neck*neck;
+  }
+  const limits=[[-.46,.46],[-.34,.34],[-.13,.33],[-.4,.86]];
+  for(const step of [.24,.12,.06,.03,.015]){
+    for(const j of [3,0,1,2,3]){
+      const prev=angles[j];
+      let best=energy(),value=prev;
+      for(const sign of [-1,1]){
+        angles[j]=THREE.MathUtils.clamp(prev+sign*step,limits[j][0]*relax,limits[j][1]*relax);
+        const e=energy();
+        if(e<best){best=e;value=angles[j];}
+      }
+      angles[j]=value;
+    }
+  }
+  pose.balance=angles;
+}
+
+function restingBodySurface(supports){
+  const heights=new Map();
+  for(const other of supports){
+    if(other.removed)continue;
+    const pose=other.deathPose;
+    const roof=pose.roof||new Map();
+    if(!pose.roof){
+      corpseSurfaceGap(other,{roof,fine:pose.settled});
+      pose.roof=roof;
+    }
+    for(const [key,y] of roof)heights.set(key,Math.max(heights.get(key)??-Infinity,y));
+  }
+  return heights;
+}
+
 /** Visual-only death support: use posed vertices, not the actor's standing pivot. */
-function deathSurfaceGap(mesh,positions=mesh.geometry.attributes.position){
+function deathSurfaceGap(mesh,positions=mesh.geometry.attributes.position,contact=null){
   mesh.updateWorldMatrix(true,false);
   const a=positions,p=new THREE.Vector3();
+  const world=(contact?.roof||contact?.surface)?new Float32Array(a.count*3):null;
   let gap=Infinity;
+  if(contact)contact.head=contact.trunk=Infinity;
   for(let i=0;i<a.count;i++){
     p.fromBufferAttribute(a,i);
     const morph=mesh.geometry.morphAttributes.position?.[0],influence=mesh.morphTargetInfluences?.[0]||0;
     if(morph&&influence)p.set(p.x+morph.getX(i)*influence,p.y+morph.getY(i)*influence,p.z+morph.getZ(i)*influence);
     if(mesh.isSkinnedMesh)mesh.boneTransform(i,p);
     p.applyMatrix4(mesh.matrixWorld);
-    gap=Math.min(gap,p.y-environment.groundHeight(p.x,p.z));
+    if(world)p.toArray(world,i*3);
+    if(contact?.roof)continue;
+    const d=p.y-walkSurfaceHeight(p.x,p.z);
+    contact?.measure?.(p.x,p.z,d);
+    gap=Math.min(gap,d);
+    if(contact){
+      if(a.getZ(i)>1.08)contact.head=Math.min(contact.head,d);
+      else if(a.getZ(i)<.72)contact.trunk=Math.min(contact.trunk,d);
+    }
   }
+  if(world)gap=Math.min(gap,bodyContacts(mesh,world,contact));
   return gap;
 }
-function corpseSurfaceGap(boar){
+function corpseSurfaceGap(boar,contact=null){
   boar.mesh.updateMatrixWorld(true);
-  if(boar.visual?.mesh)return deathSurfaceGap(boar.visual.mesh);
+  if(boar.visual?.mesh)return deathSurfaceGap(boar.visual.mesh,undefined,contact);
   let gap=Infinity;
   boar.mesh.traverse(m=>{if(m.isMesh&&m.visible&&m.material.colorWrite!==false)gap=Math.min(gap,deathSurfaceGap(m));});
   return gap;
@@ -1317,14 +1684,85 @@ function updateCorpsePose(boar,dt,dist){
   const m=boar.mesh;
   const pose=boar.deathPose??(boar.deathPose={x:m.rotation.x,z:m.rotation.z,side:1,settled:false});
   if(pose.settled)return;
+  pose.roof=null;
   boar.visual?.update(dt,0,'death',false,false,true,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced,pose.side);
   const t=Math.min(1,boar.dyingTime/.72),e=t*t*(3-2*t);
-  // Retain the longitudinal terrain pitch and roll over the support plane.
-  m.rotation.x=pose.x;
-  m.rotation.z=pose.z+pose.side*Math.PI/2*e;
-  const gap=corpseSurfaceGap(boar);
+  if(pose.startX!==undefined){
+    const slide=1-(1-Math.min(1,t*1.52))**3;
+    m.rotation.y=pose.yaw+pose.turn*e;
+    m.position.x=pose.startX+pose.driftX*slide;
+    m.position.z=pose.startZ+pose.driftZ*slide;
+  }
+  const motion=menu.prefs.reduced?0:1;
+  const pitch=boar.isBoss?.062:.117;
+  m.rotation.x=pose.x+motion*pitch*Math.sin(t*Math.PI)*(1-t);
+  const settle=t>.66?Math.sin((t-.66)/.34*Math.PI)*.045:0;
+  m.rotation.z=pose.z+pose.side*(Math.PI/2*e+settle*motion);
+  // Once the flank rolls down, gravity acts along the neck's lateral
+  // axis. Seat the cheek independently, keeping the ribs on the same soil.
+  const neck=boar.visual?.bones[1];
+  let contact={};
+  if(pose.supports?.length&&neck){
+    const surface=pose.surface??restingBodySurface(pose.supports);
+    if(pose.supports.every(o=>o.deathPose.settled))pose.surface=surface;
+    contact=t>.5?pileContact(boar,surface):{surface};
+    contact.fine=t===1&&!!pose.surface;
+    if(!pose.joints)ForestHunter.assets.withVisualRandom(()=>{pose.joints=boar.visual.enableRestJoints();});
+  }else if(pose.joints){
+    pose.joints.front.rotation.y=pose.joints.rear.rotation.y=0;
+    pose.balance=null;
+  }
+  if(neck&&t>.38){
+    pose.bend??=0;
+    neck.rotation.y=-pose.side*pose.bend;
+  }
+  const drape=contact.surface&&t>.5;
+  const roll=m.rotation.z,tilt=m.rotation.x;
+  function applyBalance(){
+    const [pitch,bank,arch,bend]=pose.balance;
+    m.rotation.x=tilt+pitch;m.rotation.z=roll+bank;
+    pose.joints.front.rotation.y=-pose.side*arch;
+    pose.joints.rear.rotation.y=pose.side*arch;
+    neck.rotation.y=-pose.side*bend;
+    contact.cells.clear();
+  }
+  if(drape){
+    // The upper pair of legs hangs over the edge rather than sticking out.
+    const drop=pose.side*THREE.MathUtils.smoothstep(t,.5,1);
+    for(const i of pose.side>0?[2,6]:[4,8]){
+      boar.visual.bones[i].rotation.z-=.46*drop;
+      boar.visual.bones[i+1].rotation.z-=.18*drop;
+    }
+    if(pose.balance)applyBalance();
+  }
+  let gap=corpseSurfaceGap(boar,contact);
+  if(drape){
+    const relax=THREE.MathUtils.smoothstep(t,.5,1);
+    for(let i=0;i<(contact.fine?3:1);i++){
+      balanceBody(pose,contact.cells,relax);
+      applyBalance();
+      gap=corpseSurfaceGap(boar,contact);
+    }
+  }else if(neck&&t>.38&&Number.isFinite(contact.head+contact.trunk)){
+    const relax=THREE.MathUtils.smoothstep(t,.38,.96);
+    for(let i=0;i<(t===1?4:1);i++){
+      const delta=(contact.head-contact.trunk-.003)/(.69*m.scale.x);
+      if(Math.abs(delta)<.0025)break;
+      pose.bend=THREE.MathUtils.clamp(pose.bend+delta*relax,0,.68*relax);
+      neck.rotation.y=-pose.side*pose.bend;
+      gap=corpseSurfaceGap(boar,contact);
+    }
+  }
   if(Number.isFinite(gap))m.position.y+=.018-gap;
-  pose.settled=t===1;
+  pose.settled=t===1&&(!contact.surface||!!pose.surface);
+  if(pose.settled){
+    pose.surface=null;
+    if(pose.reseat){
+      const p=m.position;
+      pose.space.height=Math.max(.82*m.scale.x,p.y-walkSurfaceHeight(p.x,p.z)+.4*m.scale.x);
+      pose.reseat=false;
+    }
+  }
 }
 /** Partition the displayed pose into rigid pieces without switching its LOD. */
 function createDeathFragments(boar,hitPoint){
@@ -1343,7 +1781,7 @@ function createDeathFragments(boar,hitPoint){
     local.x+=.021*Math.sin(y*12+z*8);
     local.y+=.028*Math.sin(x*11+z*14);
     local.z+=.047*Math.sin(x*15+y*9)+.024*Math.sin(y*19-z*4);
-    points.push({local,world,normal:new THREE.Vector3(),fur:furMask.getX(i),
+    points.push({local,world,rest:new THREE.Vector3(x,y,z),normal:new THREE.Vector3(),fur:furMask.getX(i),
       col:new THREE.Vector3().fromBufferAttribute(color,i)});
   }
   // Accumulate smooth normals on the posed surface before splitting its triangles.
@@ -1355,16 +1793,18 @@ function createDeathFragments(boar,hitPoint){
   }
   for(const point of points)point.normal.normalize();
   // The paired, tilted planes share boundaries; the asymmetry varies the silhouettes.
-  const middle=[[2,1,-.86,-.24],[2,-1,.62,.27]],upper=[1,1,.43,.12],lower=[1,-1,.43,.12];
-  const regions=[[[2,1,.62,.27]],[[2,-1,-.86,-.24]],
-    [...middle,upper,[2,1,-.08,.38]],[...middle,upper,[2,-1,-.08,.38]],
-    ...[-1,1].flatMap(x=>[-1,1].map(z=>[...middle,lower,[0,x,0],[2,z,-.08,.38]]))];
-  const buckets=regions.map(planes=>({planes,pos:[],col:[],normals:[],fur:[],
+  const front=.69+.09*Math.random(),rear=-.72-.07*Math.random(),split=-.12+.14*Math.random();
+  const slope=.19+Math.random()*.15;
+  const middle=[[2,1,rear,-.21],[2,-1,front,slope]],upper=[1,1,.43,.12],lower=[1,-1,.43,.12];
+  const regions=[[[2,1,front,slope]],[[2,-1,rear,-.21]],
+    [...middle,upper,[2,1,split,.27]],[...middle,upper,[2,-1,split,.27]],
+    ...[-1,1].flatMap(x=>[-1,1].map(z=>[...middle,lower,[0,x,0],[2,z,split,.27]]))];
+  const buckets=regions.map(planes=>({planes,pos:[],rest:[],col:[],normals:[],fur:[],
     cuts:planes.map(()=>[]),bounds:new THREE.Box3(),support:new Set()}));
   const signed=(v,[axis,sign,limit,lean=0])=>
     sign*(v.local.getComponent(axis)-limit-lean*v.local.getComponent((axis+1)%3));
   const mix=(v,w,t)=>({
-    local:v.local.clone().lerp(w.local,t),world:v.world.clone().lerp(w.world,t),
+    local:v.local.clone().lerp(w.local,t),rest:v.rest.clone().lerp(w.rest,t),world:v.world.clone().lerp(w.world,t),
     col:v.col.clone().lerp(w.col,t),normal:v.normal.clone().lerp(w.normal,t).normalize(),
     fur:THREE.MathUtils.lerp(v.fur,w.fur,t)
   });
@@ -1379,6 +1819,7 @@ function createDeathFragments(boar,hitPoint){
   }
   const push=(bucket,v)=>{
     bucket.pos.push(v.world.x,v.world.y,v.world.z);
+    bucket.rest.push(v.rest.x,v.rest.y,v.rest.z);
     bucket.col.push(v.col.x,v.col.y,v.col.z);
     bucket.normals.push(v.normal.x,v.normal.y,v.normal.z);
     bucket.fur.push(v.fur);
@@ -1413,7 +1854,7 @@ function createDeathFragments(boar,hitPoint){
         shade:.77+.19*ridge};
     });
     const cap=(p,shade)=>{
-      bucket.pos.push(p.x,p.y,p.z);
+      bucket.pos.push(p.x,p.y,p.z);bucket.rest.push(0,0,0);
       bucket.col.push(.125*shade,.048*shade,.034*shade);
       bucket.fur.push(0);
       bucket.support.add(p);
@@ -1429,7 +1870,7 @@ function createDeathFragments(boar,hitPoint){
   const group=new THREE.Group();group.name='boar-death-fragments';
   const detailedCoat=visual.pose.lod==='near'&&SETTINGS.quality!=='low'&&PERF.adaptiveLevel<2;
   const mat=ForestHunter.assets.createBoarCoatMaterial(THREE,{value:detailedCoat?1:0});
-  mat.side=THREE.DoubleSide;
+  mat.side=THREE.DoubleSide;mat.defines.BOAR_PIECE=1;
   const pieces=[],origin=boar.mesh.position,blast=hitPoint||origin;
   const {weaponType,rocketDirection}=boar.lastHitMeta;
   const fromMine=weaponType==='mine';
@@ -1442,6 +1883,7 @@ function createDeathFragments(boar,hitPoint){
     geo.setAttribute('position',new THREE.Float32BufferAttribute(b.pos,3));
     geo.setAttribute('color',new THREE.Float32BufferAttribute(b.col,3));
     geo.setAttribute('furMask',new THREE.Float32BufferAttribute(b.fur,1));
+    geo.setAttribute('boarRest',new THREE.Float32BufferAttribute(b.rest,3));
     geo.computeBoundingBox();
     const center=geo.boundingBox.getCenter(new THREE.Vector3());
     const support=[];
@@ -1466,7 +1908,7 @@ function createDeathFragments(boar,hitPoint){
       // Spread along the side of the impact as well, so neighboring sections separate.
       const offset=((center.x-origin.x)*across.x+(center.z-origin.z)*across.z)/boar.mesh.scale.x;
       velocity.addScaledVector(across,THREE.MathUtils.clamp(offset,-1.2,1.2)*2.35);
-      velocity.y=1.65+lightness*3.3+rocketDirection.y*.7;
+      velocity.y=2.21+lightness*3.7+rocketDirection.y*.7;
     }else{
       velocity.multiplyScalar(2.7+lightness*2.9).setY(2.6+lightness*3.1);
     }
@@ -1484,7 +1926,7 @@ function fragmentRestRotation(piece,x,z){
   const {mesh,supportPositions}=piece;
   const radius=mesh.geometry.boundingSphere.radius;
   const step=Math.max(.12,radius*.35);
-  const height=environment.groundHeight;
+  const height=walkSurfaceHeight;
   const groundUp=new THREE.Vector3(
     height(x-step,z)-height(x+step,z),2*step,height(x,z-step)-height(x,z+step)
   ).normalize();
@@ -1493,21 +1935,45 @@ function fragmentRestRotation(piece,x,z){
   const best=incomingUp.clone();
   let bestScore=Infinity;
 
-  // Lower the center and prefer a low profile. This tips off small protrusions
-  // that happen to hit first, while favoring a short roll between similar poses.
+  // A corner can sit low but still leave the mass suspended. Favor broad
+  // contact over just the lowest point. Weight projected triangle areas,
+  // so the many tiny bristles do not overshadow the larger surfaces.
+  const vertices=mesh.geometry.attributes.position.array;
+  const patches=[];
+  for(let i=0;i<vertices.length;i+=9){
+    const ax=vertices[i],ay=vertices[i+1],az=vertices[i+2];
+    const ux=vertices[i+3]-ax,uy=vertices[i+4]-ay,uz=vertices[i+5]-az;
+    const vx=vertices[i+6]-ax,vy=vertices[i+7]-ay,vz=vertices[i+8]-az;
+    const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;
+    if(x*x+y*y+z*z<1e-9)continue;
+    patches.push(x,y,z,ax+(ux+vx)/3,ay+(uy+vy)/3,az+(uz+vz)/3);
+  }
   function consider(up){
     let bottom=Infinity,top=-Infinity;
     for(let i=0;i<points.length;i+=3){
       const projection=points[i]*up.x+points[i+1]*up.y+points[i+2]*up.z;
       bottom=Math.min(bottom,projection);top=Math.max(top,projection);
     }
-    const score=-bottom+.24*(top-bottom)+radius*.06*(1-up.dot(incomingUp));
+    let baseArea=0,total=0;
+    for(let i=0;i<patches.length;i+=6){
+      const area=Math.abs(patches[i]*up.x+patches[i+1]*up.y+patches[i+2]*up.z);
+      const h=patches[i+3]*up.x+patches[i+4]*up.y+patches[i+5]*up.z-bottom;
+      total+=area;
+      baseArea+=area*Math.max(0,1-(h/(.19*radius))**3);
+    }
+    const contact=baseArea/Math.max(1e-8,total);
+    const score=-bottom+.23*(top-bottom)+radius*(.046*(1-up.dot(incomingUp))-2.12*contact);
     if(score<bestScore){bestScore=score;best.copy(up);}
   }
   consider(best);
   const sample=new THREE.Vector3();
   for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)for(let k=-1;k<=1;k++){
     if(i||j||k)consider(sample.set(i,j,k).normalize());
+  }
+  // Include non-axial directions on irregular, slanted cuts.
+  for(let i=0;i<36;i++){
+    const h=(i+.5)/18-1,r=Math.sqrt(1-h*h),angle=i*2.399963;
+    consider(sample.set(r*Math.cos(angle),h,r*Math.sin(angle)));
   }
   const base=new THREE.Vector3(),side=new THREE.Vector3(),forward=new THREE.Vector3();
   for(const angle of [.36,.18,.09,.045,.0225]){
@@ -1540,17 +2006,26 @@ function updateDeathFragments(effect,dt){
       if(t===1){p.settling=null;p.settled=true;}
       continue;
     }
-    p.velocity.y-=17*dt;m.position.addScaledVector(p.velocity,dt);
+    // Clip the horizontal flight before a solid, including a long frame.
+    const dx=p.velocity.x*dt,dz=p.velocity.z*dt;
+    const stop=solidSweepFraction(m.position.x,m.position.z,dx,dz,.085*p.size);
+    m.position.x+=dx*stop;m.position.z+=dz*stop;
+    if(stop<1){
+      p.velocity.x*=-.19;p.velocity.z*=-.19;p.spin.multiplyScalar(.67);
+    }
+    p.velocity.y-=17*dt;m.position.y+=p.velocity.y*dt;
     m.rotation.x+=p.spin.x*dt;m.rotation.y+=p.spin.y*dt;m.rotation.z+=p.spin.z*dt;
     const r=m.geometry.boundingSphere.radius;
-    if(m.position.y-environment.groundHeight(m.position.x,m.position.z)>r+1)continue;
+    if(m.position.y-walkSurfaceHeight(m.position.x,m.position.z)>r+1)continue;
     const gap=deathSurfaceGap(m,p.supportPositions);
     if(gap>.018)continue;
     m.position.y+=.018-gap;
     if(p.velocity.y<0){
       p.bounces++;
       if(p.bounces>=2||Math.abs(p.velocity.y)<1.35){
-        const x=m.position.x,z=m.position.z,dx=p.velocity.x*.05,dz=p.velocity.z*.05;
+        const x=m.position.x,z=m.position.z;
+        const drift=.05*solidSweepFraction(x,z,p.velocity.x*.05,p.velocity.z*.05,.085*p.size);
+        const dx=p.velocity.x*drift,dz=p.velocity.z*drift;
         p.settling={elapsed:0,x,z,dx,dz,start:m.quaternion.clone(),
           target:fragmentRestRotation(p,x+dx,z+dz)};
       }else{
@@ -1605,10 +2080,10 @@ function createDeathBlood(pos,isBoss){
   const geo=new THREE.PlaneGeometry(size,size,20,20);
   geo.rotateX(-Math.PI/2);
   const vertices=geo.attributes.position;
-  const base=environment.groundHeight(pos.x,pos.z);
+  const base=walkSurfaceHeight(pos.x,pos.z);
   for(let i=0;i<vertices.count;i++){
     const x=pos.x+vertices.getX(i),z=pos.z+vertices.getZ(i);
-    vertices.setY(i,environment.groundHeight(x,z)-base+.028);
+    vertices.setY(i,walkSurfaceHeight(x,z)-base+.028);
   }
   vertices.needsUpdate=true;
   const mat=new THREE.MeshBasicMaterial({map,transparent:true,opacity:.96,depthWrite:false,alphaTest:.015,
@@ -1696,7 +2171,10 @@ class Pickup{
   build(){
     const g=new THREE.Group();
     if(this.type==='weapon'){
-      const m=wmodel(this.sub,false); m.rotation.set(0,Math.PI/2,Math.PI/2); m.scale.set(1.6,1.6,1.6);
+      const m=wmodel(this.sub,false);
+      if(this.sub==='trap')m.rotation.set(.36,0,0);
+      else m.rotation.set(0,Math.PI/2,Math.PI/2);
+      m.scale.set(1.6,1.6,1.6);
       // Match the transformed model base to the top of its existing pickup pad.
       // Bounds are evaluated once at construction, not during animation.
       const bounds=new THREE.Box3().setFromObject(m);
@@ -1805,8 +2283,21 @@ function shoot(){
   if((w?.deployable||w?.type==='bazooka')&&shopFootprint(playerObj.position.x,playerObj.position.z)){shootOnce=false;return;}
   const now=performance.now();
   const unlimitedAmmo=unlimitedArsenalActive;
-  const fireGate=weaponFireGate(w,{shootOnce,now,unlimitedAmmo});
-  if(fireGate==='blocked')return;
+  const fireGate=weaponFireGate(w,{shootOnce,now,unlimitedAmmo,aiming:P.aiming});
+  if(fireGate==='aimRequired'){
+    shooting=false;shootOnce=false;
+    showMsg(gameMessage('aimRequired'),2600);
+    return;
+  }
+  if(fireGate==='blocked'){
+    if(requiresAim(w))shootOnce=false;
+    return;
+  }
+  if(hasVisualMagazine(w)&&w.visualReloadLeft>0){
+    // Infinite assistance is cosmetic. A valid shot can interrupt it.
+    w.visualReloadLeft=0;
+    w.model?.updateViewVisual?.({dt:0,progress:0,aiming:P.aiming,reduced:menu.prefs.reduced,zoom:w.zoom});
+  }
   if(fireGate==='empty'){shootOnce=false;w.lastShot=now;snd('empty');if(w.totalAmmo>0)startReload(w,true);return;}
 
   // Traps and mines are placed in front of the player instead of firing a ray.
@@ -1820,9 +2311,11 @@ function shoot(){
   }
 
   shootOnce=false;
+  w.model?.endInspect?.();
   w.lastShot=now;if(!unlimitedAmmo)w.curAmmo--;
   const rocketShot=w.type==='bazooka';
-  snd(rocketShot?'rocketLaunch':w.type);
+  const indoors=(w.type==='pistol'||w.type==='smg'||w.type==='rifle'||w.type==='sniper')&&shopFootprint(playerObj.position.x,playerObj.position.z);
+  snd(rocketShot?'rocketLaunch':indoors?w.type+'Room':w.type);
 
   // Resolve this shot from the current aim, before visual recoil changes the camera.
   playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);
@@ -1839,6 +2332,7 @@ function shoot(){
   if(w.model&&!rocketShot){
     if(!menu.prefs.reduced)w.model.position.z+=w.type==='shotgun'||w.type==='sniper'?0.055:0.025;
     w.model.kickViewVisual?.();
+    if(w.type==='crossbow'&&(unlimitedAmmo||w.curAmmo>0))w.visualReloadLeft=RAVEN_VISUAL_RELOAD;
   }
 
   const recoilAmt=w.type==='bazooka'?0.035:w.type==='sniper'?0.02:w.type==='shotgun'?0.022:0.01;
@@ -1857,23 +2351,35 @@ function shoot(){
 
   const spread=shotSpread(w.spread,P.aiming);
   const origin=rc.ray.origin.clone();
-  const fire=(dir,dmgMult=1,visual=true)=>{
-    const d=dir.clone();d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
-    doHit(new THREE.Raycaster(origin.clone(),d),dmg*dmgMult,mpos,isCrit,{weaponType:w.type,visualTracer:visual});
+  // Delayed impacts in a single volley share their own scoring state across weapon switches.
+  const volley=w.type==='crossbow'||hasVisualMagazine(w)?{headshot:false,id:P.shotCount}:null;
+  if(hasVisualMagazine(w))volley.offset=mpos.clone().sub(origin);
+  const fire=()=>{
+    const d=rc.ray.direction.clone();d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
+    doHit(new THREE.Raycaster(origin.clone(),d),dmg,mpos,isCrit,{weaponType:w.type,visualTracer:true,volley});
   };
 
   if(w.type==='shotgun'){
-    for(let i=0;i<8;i++)fire(rc.ray.direction.clone(),1,i<4);
+    for(let i=0;i<8;i++){
+      const d=rc.ray.direction.clone();
+      d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
+      launchPellet(new THREE.Ray(origin,d),mpos,dmg,isCrit,volley);
+    }
   } else if(rocketShot){
     const d=rc.ray.direction.clone();d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
     launchRocket(new THREE.Raycaster(origin,d),mpos,dmg,isCrit,w.blastRadius,w.blastDmg,w.model);
     w.model?.kickViewVisual?.();
-    if(unlimitedAmmo||w.curAmmo>0)w.rocketVisualReload=ROCKET_VISUAL_RELOAD;
+    w.readyPending=true;
+    if(unlimitedAmmo||w.curAmmo>0)w.visualReloadLeft=visualDuration(w);
   } else {
-    fire(rc.ray.direction.clone());
+    fire();
     if(P.multiShot>0&&Math.random()<P.multiShot){
-      for(let i=0;i<2;i++){const d2=rc.ray.direction.clone();d2.x+=(Math.random()-.5)*0.08;d2.y+=(Math.random()-.5)*0.08;d2.normalize();doHit(new THREE.Raycaster(origin.clone(),d2),dmg*0.5,mpos,false,{weaponType:w.type,visualTracer:true});}
+      for(let i=0;i<2;i++){const d2=rc.ray.direction.clone();d2.x+=(Math.random()-.5)*0.08;d2.y+=(Math.random()-.5)*0.08;d2.normalize();doHit(new THREE.Raycaster(origin.clone(),d2),dmg*0.5,mpos,false,{weaponType:w.type,visualTracer:true,volley});}
     }
+  }
+  if(unlimitedAmmo&&hasVisualMagazine(w)&&(w.type!=='pistol'||menu.prefs.sobolAutoReload)){
+    w.visualShots=(w.visualShots||0)+1;
+    if(w.visualShots>=w.magazine)startReload(w,true);
   }
   // The empty magazine starts reloading immediately after the final projectile is created.
   if(!unlimitedAmmo&&w.curAmmo<=0&&w.totalAmmo>0)startReload(w,true);
@@ -1894,7 +2400,7 @@ function nearestPropHit(rc){
   }
   return null;
 }
-function damageProp(prop,amount,point,legacyImpact=true){
+function damageProp(prop,amount,point,legacyImpact=true,rocket=false){
   if(!prop||prop.exploded)return;
   prop.hp-=amount;
   if(legacyImpact)prop.mesh.traverse(o=>{
@@ -1904,18 +2410,20 @@ function damageProp(prop,amount,point,legacyImpact=true){
     }
   });
   if(legacyImpact)FX.impact(point||prop.position,false);
-  if(prop.hp<=0)explodeBarrel(prop);
+  if(prop.hp<=0)explodeBarrel(prop,rocket);
 }
-function explodeBarrel(prop){
+function explodeBarrel(prop,rocket=false){
   if(!prop||prop.exploded)return;
   prop.exploded=true;
   FX.surfaceImpact.forget(prop.mesh);
+  forgetArrows(prop.mesh);
   const pos=prop.position.clone();
   _propMeshes=_propMeshes.filter(m=>m.userData.prop!==prop);
   shootableProps=shootableProps.filter(p=>p!==prop);
   scene.remove(prop.mesh);
   disposeObject3D(prop.mesh,true);
-  FX.explosion(pos);
+  FX.explosion(pos,false,rocket);
+  FX.blast.burst(pos,false,menu.prefs.reduced||SETTINGS.quality==='low'?0:1,false,true);
   snd('bazooka');
   addFeed(gameMessage('barrelExploded'));
   boars.forEach(b=>{
@@ -1926,14 +2434,29 @@ function explodeBarrel(prop){
   const pd=Math.sqrt(supportDistanceSq(playerObj.position,pos,relativeHeight(playerObj.position),pos.y));
   if(pd<7)playerTakeDmg(Math.max(5,58*(1-pd/7)),pos);
 }
-function traceShot(rc,range,solidObstacles=false,surfaceImpact=false){
-  const obstacle=firstObstacleHit(rc.ray,range,surfaceImpact);
+function syncShotTargets(){
+  for(const b of boars)if(!b.dead&&!b.removed)b.mesh.updateMatrixWorld(true);
+}
+// Exact scene contacts for open shelters and small props. Their broad movement
+// colliders must not fill gaps between posts or block a view under the roof.
+const breakableProps=[];
+function traceShot(rc,range,solidObstacles=false,surfaceImpact=false,worldReady=false,rocket=false){
+  let obstacle=firstObstacleHit(rc.ray,range,surfaceImpact,rocket);
+  if(rocket){
+    const hit=rc.intersectObjects(breakableProps,true)[0];
+    if(hit&&hit.distance<=range&&hit.distance<(obstacle?.distance??Infinity)){
+      let root=hit.object;
+      while(root.parent&&root.parent!==scene)root=root.parent;
+      const receiver=root.isInstancedMesh?{mesh:root,index:hit.instanceId,kind:'stone'}:{group:root};
+      obstacle={kind:'structure',receiver,distance:hit.distance,point:hit.point,exact:hit};
+    }
+  }
   const propHit=nearestPropHit(rc);
 
   let liveHit=null;
   if(_boarMeshes.length){
     // Keep fast moving enemies and their dedicated hitboxes on the current frame.
-    for(const b of boars)if(!b.dead&&!b.removed)b.mesh.updateMatrixWorld(true);
+    if(!worldReady)syncShotTargets();
     const hits=rc.intersectObjects(_boarMeshes,false);
     for(const h of hits){
       let boar=h.object.userData.boar;
@@ -1953,8 +2476,101 @@ function traceShot(rc,range,solidObstacles=false,surfaceImpact=false){
   return {first,obstacle,propHit,liveHit};
 }
 
+// The camera ray owns contact. A short blend joins the visible streak to
+// that ray, so the view-model offset never shifts damage or moves a decal.
+const SOBOL_SPEED=230,PELLET_SPEED=205,BIZON_SPEED=285,RIFLE_SPEED=340,TAIGA_SPEED=480,PELLET_RANGE=130;
+const pellets=[];
+const pelletStep=new THREE.Raycaster(),pelletTip=new THREE.Vector3();
+function launchPellet(ray,start,damage,critical,volley,type='shotgun',visible=true,range=PELLET_RANGE){
+  const speed=type==='pistol'?SOBOL_SPEED:type==='smg'?BIZON_SPEED:type==='rifle'?RIFLE_SPEED:type==='sniper'?TAIGA_SPEED:PELLET_SPEED;
+  const tracer=visible?FX.tracer(start,ray.at(range,pelletTip),type):null;
+  if(tracer)tracer.flying=true;
+  pellets.push({type,speed,range,ray,start,damage,critical,volley,tracer,distance:0,tip:start.clone()});
+}
+// Compare contact times across moving projectiles. If an earlier contact removes a target,
+// recheck the remaining sweep before awarding the next hit.
+function sweepPellet(p,dt){
+  const step=Math.min(p.speed*dt,p.range-p.distance);
+  p.ray.at(p.distance,pelletStep.ray.origin);
+  pelletStep.ray.direction.copy(p.ray.direction);
+  pelletStep.far=step;
+  const result=traceShot(pelletStep,step,true,true,true);
+  const corpse=FX.bulletBlood.hitCorpse(boars,pelletStep.ray,result.first.distance);
+  const travel=corpse?.distance??result.first.distance;
+  return {p,result,corpse,travel,time:travel/p.speed};
+}
+function advancePellets(dt){
+  if(!pellets.length||dt<=0||gamePaused||gameOver)return;
+  syncShotTargets();
+  let surfaces=false;
+  processPelletContacts(pellets,{
+    sweep:p=>sweepPellet(p,dt),
+    isStale:isStalePelletContact,
+    apply:({p,result,corpse,travel})=>{
+      const t=p.tracer;
+      const target=result.first.type==='boar'?result.liveHit.boar:null;
+      const hit=!!corpse||result.first.type!=='none';
+      p.distance+=travel;
+      p.ray.at(p.distance,pelletTip);
+      if(corpse){
+        corpse.distance=p.distance;
+        pelletTip.copy(corpse.point);
+        const light=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
+        FX.bulletBlood.emit(corpse.boar,corpse,p.ray,p.type,p.volley.id,light,true);
+      }else if(hit){
+        if(result.first.type==='obstacle'||result.first.type==='prop')surfaces=true;
+        if(target)result.liveHit.hit.distance=p.distance;
+        if(result.obstacle)result.obstacle.distance=p.distance;
+        const point=resolveShot(result,p.ray,p.damage,p.start,p.critical,{
+          weaponType:p.type,visualTracer:false,volley:p.volley
+        });
+        if(point)pelletTip.copy(point);
+      }else{
+        const k=1-THREE.MathUtils.smoothstep(p.distance,0,6);
+        pelletTip.addScaledVector(p.volley.offset,k);
+      }
+      const done=hit||p.distance>=p.range-1e-8;
+      if(p.type==='pistol'&&t&&!done&&!menu.prefs.reduced&&PERF.adaptiveLevel===0&&
+          (SETTINGS.quality==='high'||SETTINGS.quality==='ultra')){
+        const heat=environment.volumetric().heat;
+        if(!heat.w){
+          const uv=FX.shimmerPoint.copy(pelletTip).project(camera);
+          if(uv.z>0&&uv.z<1)heat.set(.5+.5*uv.x,.5+.5*uv.y,.71+.05*Math.sin(p.distance),.024);
+        }
+      }
+      if(t){
+        t.dir.subVectors(pelletTip,p.tip);
+        const length=t.dir.length(),shown=Math.min(t.trail,length);
+        t.dir.normalize();
+        t.mesh.position.copy(pelletTip).addScaledVector(t.dir,-shown*.5);
+        if(shown>0)t.mesh.lookAt(pelletTip);
+        t.mesh.scale.z=shown;
+        if(done){
+          t.flying=false;t.travel=t.distance=p.distance;t.justHit=true;
+          t.start.copy(pelletTip).addScaledVector(t.dir,-p.distance);
+          t.trail=shown;
+        }
+      }
+      p.tip.copy(pelletTip);
+      if(done)pellets.splice(pellets.indexOf(p),1);
+    },
+    shouldStop:()=>gameOver||gamePaused
+  });
+  if(surfaces)FX.surfaceImpact.update(0,camera);
+}
+
 function doHit(rc,dmg,startPos,crit,opts={}){
   const range=opts.range||130;
+  if(opts.weaponType==='pistol'||opts.weaponType==='smg'||opts.weaponType==='rifle'||opts.weaponType==='sniper'){
+    // All projectiles of a bonus shot retain the original volley across slot changes.
+    const volley=opts.volley??{headshot:false,id:P.shotCount,offset:startPos.clone().sub(rc.ray.origin)};
+    launchPellet(rc.ray,startPos,dmg,crit,volley,opts.weaponType,opts.visualTracer!==false,range);
+    return;
+  }
+  if(opts.weaponType==='crossbow'){
+    launchArrow(rc.ray,startPos,dmg,crit,range,opts.volley);
+    return;
+  }
   const result=traceShot(rc,range,false,FX.bulletBlood.supports(opts.weaponType));
   if(FX.bulletBlood.supports(opts.weaponType)){
     const stop=Math.min(result.first.distance,result.obstacle?.distance??range);
@@ -1976,33 +2592,52 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
   const reduced=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
   if(first.type==='obstacle'){
     const point=obstacle.point;
-    const contact=bullet&&(obstacle.groundContact?{hit:obstacle.groundContact,kind:'ground'}:
-      FX.surfaceImpact.find(ray,obstacle.receiver,obstacle.distance,opts.range||130));
+    const destroyed=hasBlast&&opts.weaponType==='bazooka'&&destroyScenery(obstacle,ray.direction);
+    const contact=destroyed||obstacle.receiver?.ruin||(!bullet&&!hasBlast)?null:(obstacle.groundContact?{hit:obstacle.groundContact,kind:'ground'}:
+      FX.surfaceImpact.find(ray,obstacle.receiver?.section||obstacle.receiver,obstacle.distance,opts.range||130));
     if(opts.visualTracer!==false)FX.tracer(startPos,contact?.hit.point||point,opts.weaponType);
-    if(bullet){
-      FX.surfaceImpact.emit(contact,ray.direction,camera,{reduced,
-        wet:environment.weather()?.wetnessAmount()>.40,owner:obstacle.receiver?.moving?obstacle.receiver.group:null});
+    if(bullet||hasBlast){
+      const kind=FX.surfaceImpact.emit(contact,ray.direction,camera,{reduced,blast:hasBlast,
+        compact:opts.weaponType==='smg'||opts.weaponType==='pistol',sobol:opts.weaponType==='pistol',pellet:opts.weaponType==='shotgun',
+        wet:environment.weather()?.wetnessAmount()>.40,owner:impactOwner(obstacle.receiver),followMesh:!!obstacle.receiver?.moving});
+      if((opts.weaponType==='smg'||opts.weaponType==='pistol')&&kind){
+        if(!reduced&&(kind==='ground'||kind==='mud'))environment.weather().brush(contact.hit.point);
+        const cue=kind==='metal'?'smgPing':kind==='glass'?'smgGlass':kind==='stone'?'smgStone':
+          kind==='wood'||kind==='bark'?'smgWood':'smgEarth';
+        if(opts.weaponType==='pistol'){
+          if(!reduced&&kind==='mud')environment.weather().ripple(contact.hit.point);
+          const sound=kind==='mud'?'sobolMud':kind==='bark'?'sobolBark':kind==='fabric'?'sobolCloth':cue;
+          sobolSound(sound,contact.hit.point,.52);
+        }else snd(cue,.52/(1+obstacle.distance*.045));
+      }
+    }else if(opts.weaponType==='crossbow'){
+      if(!reduced)FX.smoke(point,true,0,.24,.42);
     }else FX.impact(point,false);
     if(hasBlast)explode(point,opts.explosionRadius,opts.explosionDmg*0.8,opts.weaponType);
-    return;
+    return contact?.hit.point||point;
   }
   if(first.type==='prop'){
     const {hit,prop}=propHit;
     if(opts.visualTracer!==false)FX.tracer(startPos,hit.point,opts.weaponType);
-    if(bullet)FX.surfaceImpact.emit({hit},ray.direction,camera,{reduced,owner:prop.mesh});
-    damageProp(prop,dmg,hit.point,!bullet);
+    if(bullet||hasBlast)FX.surfaceImpact.emit({hit},ray.direction,camera,{reduced,blast:hasBlast,
+      compact:opts.weaponType==='smg'||opts.weaponType==='pistol',sobol:opts.weaponType==='pistol',pellet:opts.weaponType==='shotgun',owner:prop.mesh});
+    if(opts.weaponType==='pistol')sobolSound('smgPing',hit.point,.52);
+    else if(opts.weaponType==='smg')snd('smgPing',.52/(1+ray.origin.distanceTo(hit.point)*.045));
+    damageProp(prop,dmg,hit.point,!bullet,hasBlast&&opts.weaponType==='bazooka');
+    if(hasBlast&&prop.exploded)FX.blast.wreck(hit.point,'barrel');
     if(hasBlast)explode(hit.point,opts.explosionRadius,opts.explosionDmg*0.75,opts.weaponType);
     return;
   }
   if(first.type==='boar'){
     const {hit:h,boar}=liveHit;
     const headshot=userDataUp(h.object,'hitZone')==='head'&&!hasBlast;
-    const dealt=dmg*(headshot?1.8:1);
+    const dealt=hasBlast&&opts.weaponType==='bazooka'?boar.hp:dmg*(headshot?1.8:1);
     const rocketDirection=hasBlast&&opts.weaponType==='bazooka'?ray.direction.clone():null;
     if(opts.visualTracer!==false)FX.tracer(startPos,h.point,opts.weaponType);
-    boar.takeDmg(dealt,h.point,{headshot,weaponType:opts.weaponType||'unknown',rocketDirection},{hit:h,ray});
-    if(headshot&&lastHeadshotShot!==P.shotCount){
-      lastHeadshotShot=P.shotCount;
+    boar.takeDmg(dealt,h.point,{headshot,weaponType:opts.weaponType||'unknown',rocketDirection},{hit:h,ray,id:opts.volley?.id});
+    if(headshot&&(opts.volley?!opts.volley.headshot:lastHeadshotShot!==P.shotCount)){
+      if(opts.volley)opts.volley.headshot=true;
+      else lastHeadshotShot=P.shotCount;
       P.headshots++;
       updateContract('headshot');
       addFeed(gameMessage('headshotFeed'));
@@ -2018,8 +2653,119 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
   if(opts.visualTracer!==false)FX.tracer(startPos,ray.at(first.distance,new THREE.Vector3()),opts.weaponType);
 }
 
+// Arrow meshes live outside actor hierarchies. They never enter hit tests, flash
+// materials, corpse support bounds or disposal of shared first-person buffers.
+const arrows=[];
+const arrowDirection=new THREE.Vector3(),arrowTip=new THREE.Vector3();
+const arrowForward=new THREE.Vector3(0,0,-1);
+function releaseArrow(a){
+  scene.remove(a.mesh);
+  arrows.splice(arrows.indexOf(a),1);
+}
+function forgetArrows(root){
+  for(let i=arrows.length-1;i>=0;i--)if(arrows[i].root===root)releaseArrow(arrows[i]);
+}
+function placeArrow(a,tip,direction,depth){
+  // Origin of the Raven artwork is behind the tip, in the same game units as the view model.
+  a.mesh.position.copy(tip).addScaledVector(direction,depth-.306*a.mesh.scale.z);
+  a.mesh.quaternion.setFromUnitVectors(arrowForward,direction);
+}
+function launchArrow(ray,start,damage,critical,range,shot={}){
+  const mesh=P.weapons[P.curWeapon].model.getObjectByName('ravenBolt').clone();
+  // Keep the red vanes readable once the artwork leaves the close-up camera.
+  mesh.scale.set(1.55,1.55,1.16);
+  mesh.visible=true;mesh.name='flyingArrow';scene.add(mesh);
+  const a={mesh,start:start.clone(),ray:ray.clone(),distance:0,range,damage,critical,shot,stuck:false};
+  placeArrow(a,start,ray.direction,0);
+  arrows.push(a);
+}
+function embedArrow(a,point,anchor,root,kind){
+  const animal=kind==='boar';
+  a.stuck=true;a.mesh.name='embeddedArrow';a.age=0;
+  a.anchor=anchor;a.root=root;a.animal=animal;
+  a.point=point.clone();a.axis=a.ray.direction.clone();
+  if(anchor){
+    anchor.updateWorldMatrix(true,false);
+    anchor.worldToLocal(a.point);
+    a.axis.transformDirection(new THREE.Matrix4().copy(anchor.matrixWorld).invert());
+  }
+  snd(animal?'ravenSoft':'ravenTap',Math.min(1,10/Math.max(1,a.distance)));
+  updateEmbeddedArrow(a,0);
+}
+function updateEmbeddedArrow(a,dt){
+  a.age+=dt;
+  if((a.root&&(!a.root.parent||!a.root.visible))||(!a.animal&&a.age>90)){
+    releaseArrow(a);return;
+  }
+  arrowTip.copy(a.point);arrowDirection.copy(a.axis);
+  if(a.anchor){
+    a.anchor.updateWorldMatrix(true,false);
+    arrowTip.applyMatrix4(a.anchor.matrixWorld);
+    arrowDirection.transformDirection(a.anchor.matrixWorld);
+  }
+  if(a.age<.38&&!menu.prefs.reduced){
+    arrowDirection.y+=.072*Math.sin(a.age*72)*Math.exp(-a.age*13);
+    arrowDirection.normalize();
+  }
+  placeArrow(a,arrowTip,arrowDirection,a.animal?.092:.055);
+}
+const arrowRay=new THREE.Raycaster();
+const arrowFrame=[];
+function advanceArrows(dt){
+  if(!arrows.length)return;
+  // An exploding prop can remove several attachments during this frame.
+  arrowFrame.push(...arrows);
+  for(const a of arrowFrame){
+    if(!a.mesh.parent)continue;
+    if(a.stuck){updateEmbeddedArrow(a,dt);continue;}
+    const step=Math.min(95*dt,a.range-a.distance);
+    if(step<=0)continue;
+    a.ray.at(a.distance,arrowRay.ray.origin);
+    arrowRay.ray.direction.copy(a.ray.direction);
+    arrowRay.far=step;
+    const result=traceShot(arrowRay,step,true,true);
+    const {first,obstacle,liveHit,propHit}=result;
+    const corpse=FX.bulletBlood.hitCorpse(boars,arrowRay.ray,first.distance,true);
+    a.distance+=corpse?.distance??first.distance;
+    if(!corpse&&first.type==='none'){
+      if(a.distance>=a.range){releaseArrow(a);continue;}
+      // Blend out the view-model offset while the scene ray travels to the next frame.
+      const blend=1-THREE.MathUtils.smoothstep(a.distance,0,5);
+      a.ray.at(a.distance,arrowTip).lerp(arrowDirection.copy(a.start).addScaledVector(a.ray.direction,a.distance),blend);
+      placeArrow(a,arrowTip,a.ray.direction,0);
+      continue;
+    }
+    if(corpse||first.type==='boar'){
+      const boar=corpse?.boar||liveHit.boar;
+      const contact=corpse||FX.bulletBlood.arrowContact(boar,liveHit.hit,a.ray);
+      embedArrow(a,contact.point,contact.anchor||boar.mesh,boar.mesh,'boar');
+      if(corpse)continue;
+      // Simulation can move or spawn an actor before the renderer updates matrixWorld.
+  boar.mesh.updateWorldMatrix(true,false);
+  const local=boar.mesh.worldToLocal(contact.point.clone());
+      if(Math.abs(local.x)>.12)boar.arrowSide=Math.sign(local.x);
+      liveHit.hit.point.copy(contact.point);
+    }else if(first.type==='prop'){
+      embedArrow(a,propHit.hit.point,propHit.prop.mesh,propHit.prop.mesh,'prop');
+    }else{
+      if(obstacle.receiver?.ruin){releaseArrow(a);continue;}
+      const moving=obstacle.receiver?.moving?obstacle.receiver.group:null;
+      const surface=obstacle.groundContact||FX.surfaceImpact.find(a.ray,obstacle.receiver?.section||obstacle.receiver,a.distance,a.range)?.hit;
+      if(surface)obstacle.point.copy(surface.point);
+      embedArrow(a,obstacle.point,moving,impactOwner(obstacle.receiver),obstacle.kind);
+    }
+    resolveShot(result,a.ray,a.damage,a.start,a.critical,{weaponType:'crossbow',visualTracer:false,volley:a.shot});
+  }
+  arrowFrame.length=0;
+  while(arrows.length>28){
+    const old=arrows.find(b=>b.stuck&&!b.animal)||arrows.find(b=>b.stuck);
+    if(!old)break;
+    releaseArrow(old);
+  }
+}
+
 function launchRocket(aim,muzzle,damage,critical,radius,blastDamage,model){
-  const {first}=traceShot(aim,ROCKET_RANGE,true);
+  const {first}=traceShot(aim,ROCKET_RANGE,true,false,false,true);
   const target=aim.ray.at(first.distance,new THREE.Vector3());
   // Use the distant viewing direction for contacts closer than the view model.
   const spaceForMuzzle=first.distance>=2.2;
@@ -2042,13 +2788,61 @@ function launchRocket(aim,muzzle,damage,critical,radius,blastDamage,model){
     plume.scale.set(1,1,.22);
   }
   if(start===muzzle){
-    FX.flash(start,true);
+    FX.flash(start,true,'bazooka',direction);
+    if(!menu.prefs.reduced)FX.blast.kick(start,direction);
     if(!menu.prefs.reduced)FX.smoke(start.clone().addScaledVector(direction,.19),false,.55,.67,.67);
   }
-  rockets.push({position:start.clone(),direction,mesh,plume,remaining:ROCKET_RANGE,smokeIn:.64,
+  rockets.push({position:start.clone(),direction,mesh,plume,remaining:ROCKET_RANGE,smokeIn:.64,nextHum:2,
     damage,critical,options:{weaponType:'bazooka',visualTracer:false,explosionRadius:radius,explosionDmg:blastDamage}});
 }
 
+function impactOwner(receiver){
+  return receiver?.site?.mesh||receiver?.group||receiver||null;
+}
+function destroyScenery(obstacle,direction){
+  const r=obstacle.receiver;
+  if(!r)return false;
+  if(r.ruin){r.ruin.strike(obstacle.point);return true;}
+  const site=r.site;
+  let kind,owner=impactOwner(r),centre=obstacle.point;
+  if(site){
+    const i=shops.indexOf(site);if(i<0)return false;
+    if(site.warned)clearKeeperWarning();
+    shops.splice(i,1);
+    for(let j=shopWalls.length-1;j>=0;j--)if(shopWalls[j].impact.site===site)shopWalls.splice(j,1);
+    scene.remove(site.mesh);
+    audio.setIndoor(false);
+    site.collapse.start(site.door,obstacle.point,menu.prefs.reduced,shopWalls,FX);
+    scene.add(site.collapse.root);FX.ruins.push(site.collapse);
+    if(shopLightSite===site){shopLightSite=null;shopInteriorLight.visible=false;}
+    if(navigatorTarget===site.id)navigatorTarget=0;
+    if(!shops.length)gpsCamp=0;
+    updateNavigator();updateShopInteraction();
+    kind='building';centre=site.mesh.position;
+  }else if(obstacle.kind==='tree'){
+    const i=_treeColliders.findIndex(c=>c.impact===r);if(i<0)return false;
+    const tree=_treeColliders[i];
+    if(!environment.fellTree(tree,obstacle.point,direction,FX.blast,isBlocked)){
+      const {x,z}=_treeColliders.splice(i,1)[0];
+      _treeGrid.remove(x,z);
+    }
+    kind='tree';
+  }else if(obstacle.exact){
+    const index=structureBoxes.findIndex(c=>r.group?c.impact?.group===r.group:
+      c.impact?.mesh===r.mesh&&c.impact.index===r.index);
+    if(index>=0)owner=impactOwner(structureBoxes.splice(index,1)[0].impact);
+    if(r.group){
+      const i=breakableProps.indexOf(r.group);if(i<0)return false;
+      breakableProps.splice(i,1);scene.remove(r.group);
+      kind=r.group.name.slice('forest-prop-'.length);centre=r.group.position;
+    }else{
+      environment.removeInstance(r.mesh,r.index);kind='stone';
+    }
+  }else return false;
+  FX.surfaceImpact.forget(owner);forgetArrows(owner);
+  if(!site&&kind!=='tree')FX.blast.wreck(centre,kind);
+  return true;
+}
 function advanceRockets(dt){
   for(let i=rockets.length-1;i>=0;i--){
     const rocket=rockets[i];
@@ -2056,21 +2850,27 @@ function advanceRockets(dt){
     if(step<=0)continue;
     rocketRay.set(rocket.position,rocket.direction);
     rocketRay.far=step;
-    const hit=traceShot(rocketRay,step,true);
+    const hit=traceShot(rocketRay,step,true,true,false,true);
     const distance=hit.first.distance;
     const lightFX=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
-    const spacing=lightFX?2.8:1.65;
+    const spacing=lightFX?2.8:SETTINGS.quality==='medium'?1.26:.88;
     for(;rocket.smokeIn<distance;rocket.smokeIn+=spacing){
       const point=rocketRay.ray.at(rocket.smokeIn,new THREE.Vector3());
       const travel=ROCKET_RANGE-rocket.remaining+rocket.smokeIn;
-      FX.smoke(point,false,travel*2.39,.52+Math.min(1,travel/28)*.52,lightFX?.71:.85);
+      FX.smoke(point,false,travel*2.39,.66+Math.min(1,travel/28)*.78,lightFX?.45:.74,true);
     }
     rocket.smokeIn-=distance;
     rocket.position.addScaledVector(rocket.direction,distance);
     rocket.remaining-=distance;
     if(hit.first.type==='none'&&rocket.remaining>0){
       rocket.mesh?.position.copy(rocket.position);
-      if(rocket.plume)rocket.plume.scale.z=Math.min(1,.22+(ROCKET_RANGE-rocket.remaining)*.35);
+      const travel=ROCKET_RANGE-rocket.remaining;
+      if(rocket.plume)rocket.plume.scale.z=Math.min(1,.22+travel*.35)*(lightFX?1:1+.18*Math.sin(travel*1.7));
+      if(travel>=rocket.nextHum){
+        const pan=camera.worldToLocal(rocket.position.clone()).normalize().x;
+        audio.play('gromFlight',.65*(rocket.remaining/ROCKET_RANGE),pan);
+        rocket.nextHum+=15;
+      }
       continue;
     }
     if(rocket.mesh)rocket.mesh.visible=false;
@@ -2081,11 +2881,22 @@ function advanceRockets(dt){
     const puff=rocket.position.clone();
     puff.y+=.23;
     if(!menu.prefs.reduced)FX.rocketBurst(puff);
-    const count=lightFX?3:6;
-    for(let j=0;j<count;j++){
-      const angle=j*Math.PI*2/count;
-      FX.smoke(puff,ground,angle,ground?1.14:1.34,.83);
+    const rank=lightFX?0:SETTINGS.quality==='ultra'?3:SETTINGS.quality==='high'?2:1;
+    const tree=hit.first.type==='obstacle'&&hit.obstacle.kind==='tree';
+    // Shop and animal fires are anchored to their moving fragments.
+    let fire=null;
+    if(ground)fire=rocket.position;
+    else if(!tree&&hit.first.type!=='boar'&&!hit.obstacle?.receiver?.site&&!hit.obstacle?.receiver?.ruin){
+      puff.y=environment.groundHeight(puff.x,puff.z)+1;
+      const down=new THREE.Ray(puff,new THREE.Vector3(0,-1,0));
+      const hitGround=environment.groundHitDistance(down,2,true);
+      if(hitGround){
+        fire=hitGround.point;
+        FX.surfaceImpact.emit({hit:hitGround,kind:'ground'},down.direction,camera,
+          {blast:true,reduced:true,wet:environment.weather().wetnessAmount()>.40});
+      }
     }
+    FX.blast.burst(rocket.position,ground,rank,tree,false,fire);
     snd('rocketImpact',.30+.70*(rocket.remaining/ROCKET_RANGE));
     if(gameOver||gamePaused)break;
   }
@@ -2099,31 +2910,56 @@ function explode(pos,radius=2.5,baseDmg=80,weaponType='explosive',directTarget=n
         {weaponType,rocketDirection:b===directTarget?rocketDirection:null});
     }
   });
-  FX.explosion(pos,Boolean(rocketDirection));
+  if(weaponType==='explosive')FX.upgradeImpact(pos);
+  else FX.explosion(pos,Boolean(rocketDirection),weaponType==='bazooka');
 }
 
 // ===== RELOAD =====
 function updateReloadBar(w){
   if(!DOM.reloadWrap||!DOM.reloadFill)return;
-  const visible=Boolean(w?.reloading),pct=visible?reloadProgress(w):0;
+  document.body.classList.toggle('sobol-reload',w?.type==='pistol'&&!!(w.reloading||w.visualReloadLeft>0));
+  const swapping=w?.type==='bazooka'&&w.visualReloadLeft>0;
+  const visible=Boolean((w?.reloading&&!w.deployable)||swapping),pct=swapping?100*(1-w.visualReloadLeft/visualDuration(w)):visible?reloadProgress(w):0;
   if(HUD_LAST.reloadVisible!==visible){DOM.reloadWrap.style.display=visible?'flex':'none';HUD_LAST.reloadVisible=visible;}
   if(HUD_LAST.reloadPct!==pct){DOM.reloadFill.style.transition='none';DOM.reloadFill.style.width=pct+'%';HUD_LAST.reloadPct=pct;}
+}
+function hasVisualMagazine(w){
+  return w?.type==='pistol'||w?.type==='smg'||w?.type==='shotgun'||w?.type==='rifle'||w?.type==='sniper';
+}
+function visualDuration(w){
+  return w.type==='crossbow'?RAVEN_VISUAL_RELOAD:w.type==='bazooka'?1/w.rof:w.visualDuration;
 }
 function updateReloads(dt){
   let changed=false;
   P.weapons.forEach(w=>{
+    const raven=w.type==='crossbow';
+    const magazine=hasVisualMagazine(w),grom=w.type==='bazooka';
+    const before=w.reloading?reloadProgress(w):(magazine||grom)&&w.visualReloadLeft>0?100*(1-w.visualReloadLeft/visualDuration(w)):100;
     const state=stepReloadFrame(w,dt);
-    if(state.completed){
-      changed=true;
-      if(w===P.weapons[P.curWeapon]){
-        if(w.type==='bazooka')snd('rocketReady');
-        else if(w.type==='smg')snd('smgSeat');
+    if(raven&&before<82&&(state.completed||reloadProgress(w)>=82)&&w===P.weapons[P.curWeapon])
+      snd('ravenSeat');
+    if(state.completed)changed=true;
+    if(w.visualReloadLeft>0){
+      w.visualReloadLeft=Math.max(0,w.visualReloadLeft-dt);
+      if(w===P.weapons[P.curWeapon]&&(unlimitedArsenalActive||w.curAmmo>0)){
+        const seat=.18*RAVEN_VISUAL_RELOAD;
+        if(raven&&w.visualReloadLeft<=seat&&w.visualReloadLeft+dt>seat)snd('ravenSeat');
       }
     }
-    if(w.rocketVisualReload>0){
-      w.rocketVisualReload=Math.max(0,w.rocketVisualReload-dt);
-      if(w.rocketVisualReload===0&&w===P.weapons[P.curWeapon]&&(unlimitedArsenalActive||w.curAmmo>0))
-        snd('rocketReady');
+    if(grom){
+      const selected=w===P.weapons[P.curWeapon];
+      if(selected&&before<100){
+        const after=w.reloading?reloadProgress(w):w.visualReloadLeft>0?100*(1-w.visualReloadLeft/visualDuration(w)):100;
+        for(const cue of reloadCueNames(w.type,before,after))snd(cue);
+      }
+      if(w.readyPending&&!w.reloading&&!w.visualReloadLeft&&performance.now()-w.lastShot>=1000/w.rof){
+        w.readyPending=false;
+        if(selected&&(unlimitedArsenalActive||w.curAmmo>0))snd('rocketReady');
+      }
+    }
+    if(magazine&&before<100&&w===P.weapons[P.curWeapon]){
+      const after=w.reloading?reloadProgress(w):w.visualReloadLeft>0?100*(1-w.visualReloadLeft/visualDuration(w)):100;
+      for(const cue of reloadCueNames(w.type,before,after,w.emptyReload))snd(cue);
     }
   });
   const cur=P.weapons[P.curWeapon];
@@ -2131,116 +2967,412 @@ function updateReloads(dt){
   if(changed)updateHUD();
 }
 function startReload(w,automatic=false){
-  if(unlimitedArsenalActive||!beginReloadState(w,P.reloadMult))return false;
-  if(w.rocketVisualReload)w.rocketVisualReload=0;
-  if(automatic&&w===P.weapons[P.curWeapon])addFeed(gameMessage('autoReload'),900);
+  if(unlimitedArsenalActive){
+    if(!hasVisualMagazine(w)||w.visualReloadLeft>0)return false;
+    w.visualShots=0;w.visualDuration=Math.max(.05,w.reload*P.reloadMult);
+    w.visualReloadLeft=w.visualDuration;w.emptyReload=automatic;
+    w.model?.endInspect?.();snd(w.type==='pistol'?'sobolLeather':'egerCloth');return true;
+  }
+  if(!beginReloadState(w,P.reloadMult))return false;
+  if(w.type==='bazooka'){w.readyPending=true;w.model?.endInspect?.();}
+  if(hasVisualMagazine(w)){
+    w.emptyReload=w.curAmmo===0;w.model?.endInspect?.();snd(w.type==='pistol'?'sobolLeather':'egerCloth');
+  }
+  if(w.visualReloadLeft)w.visualReloadLeft=0;
+  if(automatic&&!w.deployable&&w===P.weapons[P.curWeapon])addFeed(gameMessage('autoReload'),900);
   updateReloadBar(P.weapons[P.curWeapon]);updateHUD();return true;
 }
 function reload(){stowGps(true);startReload(P.weapons[P.curWeapon],false);}
 
 // ===== TRAPS AND MINES =====
 function countDeployables(type){let count=0;for(const d of deployables)if(d.type===type&&!d.removed)count++;return count;}
-function buildDeployableMesh(type){
-  const g=new THREE.Group();
-  if(type==='trap'){
-    const metal=new THREE.MeshStandardMaterial({color:0x6c5843,metalness:.72,roughness:.38});
-    const base=new THREE.Mesh(new THREE.CylinderGeometry(.42,.46,.08,16),metal);base.position.y=.06;g.add(base);
-    [-1,1].forEach(side=>{
-      const jaw=new THREE.Mesh(new THREE.TorusGeometry(.38,.055,7,18,Math.PI),metal);
-      jaw.rotation.x=Math.PI/2;jaw.rotation.z=side>0?0:Math.PI;jaw.position.set(side*.17,.15,0);g.add(jaw);
-      for(let i=0;i<5;i++){const tooth=new THREE.Mesh(new THREE.ConeGeometry(.035,.16,5),metal);tooth.position.set(side*(.05+i*.065),.22,-.22+Math.abs(2-i)*.035);tooth.rotation.z=side>0?-.28:.28;g.add(tooth);}
-    });
-    const plate=new THREE.Mesh(new THREE.CylinderGeometry(.17,.2,.035,14),new THREE.MeshStandardMaterial({color:0x8b6a3d,metalness:.55,roughness:.45}));plate.position.y=.13;g.add(plate);
-  }else{
-    const body=new THREE.Mesh(new THREE.CylinderGeometry(.42,.5,.18,16),new THREE.MeshStandardMaterial({color:0x39453a,metalness:.68,roughness:.42}));body.position.y=.1;g.add(body);
-    const cap=new THREE.Mesh(new THREE.CylinderGeometry(.16,.24,.11,12),new THREE.MeshStandardMaterial({color:0x596257,metalness:.72,roughness:.34}));cap.position.y=.24;g.add(cap);
-    const lamp=new THREE.Mesh(new THREE.SphereGeometry(.045,8,6),new THREE.MeshBasicMaterial({color:0xff2a1a}));lamp.position.set(0,.33,0);lamp.userData.indicator=true;g.add(lamp);
-    for(let i=0;i<8;i++){const a=i/8*Math.PI*2;const spike=new THREE.Mesh(new THREE.ConeGeometry(.035,.24,5),new THREE.MeshStandardMaterial({color:0x4d554d,metalness:.7,roughness:.38}));spike.position.set(Math.cos(a)*.45,.1,Math.sin(a)*.45);spike.rotation.z=Math.PI/2;spike.rotation.y=-a;g.add(spike);}
+// The preview and the accepted click use this same point and occupancy test.
+const sledForward=new THREE.Vector3(),sledPoint=new THREE.Vector3();
+const sledHint=document.getElementById('sled-hint');
+let sledPreview=null,sledHold=null,sledSerial=0;
+let krotPreview=null,krotSerial=0,krotField=null;
+function getKrotField(){return krotField??=ForestHunter.assets.krotField(THREE,scene);}
+const settlingSleds=[];
+// The three lobes extend .676 from the centre at field scale. Include tilt and edge clearance.
+const KROT_CLEARANCE=.72;
+function sledPlacement(type=P.weapons[P.curWeapon]?.type){
+  camera.getWorldDirection(sledForward);sledForward.y=0;
+  if(sledForward.lengthSq()<.01)sledForward.set(0,0,-1).applyQuaternion(playerObj.quaternion);
+  const from=playerObj.position;
+  sledPoint.copy(from).addScaledVector(sledForward.normalize(),2.35);
+  const {x,z}=sledPoint;
+  sledPoint.y=environment.groundHeight(x,z)+.012;
+  if(shopFootprint(from.x,from.z)||shopFootprint(x,z))return 'sledShop';
+  const mine=type==='mine';
+  if(isBlocked(sledPoint,mine?KROT_CLEARANCE:.45)||solidSweepFraction(from.x,from.z,x-from.x,z-from.z)<1)return 'sledBlocked';
+  if(mine&&environment.overlapsScenery(sledPoint,KROT_CLEARANCE,.28))return 'sledBlocked';
+  if(deployables.some(d=>!d.removed&&horizontalDistanceSq(d.mesh.position,sledPoint)<2.25))return 'sledSpace';
+  return '';
+}
+function fitSled(mesh,point,type='trap'){
+  const {x,z}=point,h=environment.groundHeight,r=.36;
+  const up=new THREE.Vector3(h(x-r,z)-h(x+r,z),2*r,h(x,z-r)-h(x,z+r)).normalize();
+  mesh.position.copy(point);
+  if(type==='mine'){
+    // A crease between terrain triangles can rise above the tangent under a corner.
+    // Keep the original resting height on planar ground and lift only by the shortfall.
+    let y=point.y+.008;
+    for(let i=0;i<24;i++){
+      const angle=i*Math.PI/12,dx=.68*Math.cos(angle),dz=.68*Math.sin(angle);
+      const slope=(up.x*dx+up.z*dz)/up.y;
+      y=Math.max(y,h(x+dx,z+dz)+slope+.008,h(x+dx/2,z+dz/2)+slope/2+.008);
+    }
+    mesh.position.y=y;
   }
-  return g;
+  mesh.quaternion.setFromUnitVectors(THREE.Object3D.DefaultUp,up);
+  mesh.rotateY(playerObj.rotation.y);
+}
+function makeSledGuide(){
+  const ring=new THREE.Group(),paint=new THREE.MeshBasicMaterial({color:0xfab74e,transparent:true,
+    opacity:.88,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+  for(let i=0;i<4;i++){
+    const arc=new THREE.Mesh(new THREE.RingGeometry(.505,.532,14,1,i*Math.PI/2-.35,.7),paint);
+    arc.rotation.x=-Math.PI/2;ring.add(arc);
+  }
+  for(const angle of [-.785,.785]){
+    const slash=new THREE.Mesh(new THREE.BoxGeometry(.61,.009,.038),paint);
+    slash.rotation.y=angle;ring.add(slash);
+  }
+  scene.add(ring);return ring;
+}
+function clearSledFocus(){
+  sledHold=null;
+  if(sledHint)sledHint.hidden=true;
+  if(sledPreview)sledPreview.visible=false;
+  if(krotPreview)krotPreview.visible=false;
+}
+const sledEye=new THREE.Vector3(),sledLook=new THREE.Vector3(),sledTo=new THREE.Vector3();
+function focusedSled(type='trap'){
+  if(!deployables.length||gpsRequested||gpsAmount>.1)return null;
+  camera.getWorldPosition(sledEye);camera.getWorldDirection(sledLook);
+  let nearest=null,best=.55**2;
+  for(const d of deployables){
+    if(d.type!==type||d.removed||d.age<d.armTime)continue;
+    const pos=d.mesh.position;
+    sledTo.copy(pos).sub(sledEye);sledTo.y+=.10;
+    const depth=sledTo.dot(sledLook),r2=sledTo.lengthSq();
+    if(depth<=0||r2>3.45**2)continue;
+    const off=r2-depth*depth;
+    if(off>=best||solidSweepFraction(sledEye.x,sledEye.z,sledTo.x,sledTo.z)<1)continue;
+    best=off;nearest=d;
+  }
+  return nearest;
+}
+function beginSledReturn(){
+  const d=focusedSled();
+  if(d&&!d.triggered)sledHold={d,elapsed:0};
+}
+function updateSledFocus(dt){
+  const w=P.weapons[P.curWeapon],mine=w?.type==='mine',selected=mine||w?.type==='trap';
+  if(sledPreview)sledPreview.visible=false;
+  if(krotPreview)krotPreview.visible=false;
+  if(!selected&&!deployables.length&&!sledHold&&!sledPreview?.visible&&sledHint?.hidden)return;
+  if((!selected&&!deployables.length)||gamePaused||gameOver||shopOpen||gpsRequested||shopInteraction()){
+    clearSledFocus();return;
+  }
+  const d=focusedSled();
+  const fieldItem=d?null:focusedSled('mine');
+  if(sledHold&&(d!==sledHold.d||d.triggered))sledHold=null;
+  let label='',blocked=false;
+  if(d){
+    if(sledHold){
+      sledHold.elapsed+=dt;
+      if(sledHold.elapsed>=.6-1e-8){
+        // This runs AFTER contact and expiry. A free placement never creates inventory.
+        ForestHunter.weapons.returnSled(P.weapons.find(item=>item.type==='trap'),d.paid);
+        removeDeployable(d);clearSledFocus();snd('sobolLeather',.7);
+        addFeed(gameMessage('sledTaken',{id:d.id}));return;
+      }
+      const pct=Math.floor(sledHold.elapsed/.6*100);
+      sledHint.style.setProperty('--held',pct+'%');
+      label=gameText('sledBusy',{id:d.id,pct});
+    }else if(d.triggered)label=gameText(d.caughtBoar.isBoss?'sledBoss':'sledBoar',{id:d.id});
+    else label=gameText(unlimitedArsenalActive&&d.paid===false?'sledPermanent':'sledReady',{id:d.id,key:shopInteractKey().replace('Key',''),seconds:Math.ceil(CFG.deployableLifetime-d.age)});
+  }else if(fieldItem){
+    label=gameText('mineReady',{id:fieldItem.id});
+  }else if(selected&&!w.reloading&&!w.model.userData.pose.inspect&&((mine?w.krotAge:w.sledAge)??2)>.72){
+    const reason=sledPlacement(w.type);
+    const empty=!unlimitedArsenalActive&&!w.curAmmo&&!w.totalAmmo;
+    blocked=!!reason||empty;
+    if(blocked&&camera.rotation.x<-.19)label=gameText(empty?(mine?'mineEmpty':'sledEmpty'):reason);
+    if(!empty&&camera.rotation.x<-.09){
+      if(mine&&!blocked){
+        krotPreview??=getKrotField().guide();
+        fitSled(krotPreview,sledPoint,'mine');krotPreview.position.y+=.02;krotPreview.visible=true;
+      }else{
+        if(!sledPreview)sledPreview=makeSledGuide();
+        fitSled(sledPreview,sledPoint);sledPreview.position.y+=.028;sledPreview.visible=true;
+        sledPreview.children[0].material.color.setHex(blocked?0xff653b:0xffbe52);
+        sledPreview.children[4].visible=sledPreview.children[5].visible=blocked;
+      }
+    }
+  }
+  sledHint.hidden=!label;
+  if(label){
+    if(sledHint.textContent!==label)sledHint.textContent=label;
+    sledHint.classList.toggle('blocked',blocked);sledHint.classList.toggle('busy',!!sledHold);
+  }
+}
+function createSledMesh(){
+  const root=new THREE.Group(),item=ForestHunter.assets.createSled(THREE);
+  item.name='sledModel';item.scale.setScalar(2.85);
+  const shade=new THREE.Mesh(new THREE.CircleGeometry(.476,36),new THREE.MeshBasicMaterial({
+    color:0x160f08,opacity:.32,transparent:true,depthWrite:false}));
+  shade.rotation.x=-Math.PI/2;
+  const leaves=new THREE.Group();
+  for(let i=0;i<6;i++){
+    const leaf=new THREE.Mesh(new THREE.OctahedronGeometry(1),new THREE.MeshLambertMaterial({color:i%2?0x76511c:0x524521}));
+    leaf.scale.set(.051,.006,.02);leaves.add(leaf);
+  }
+  leaves.visible=false;root.add(item,shade,leaves,ForestHunter.assets.distantSled(THREE));
+  return root;
+}
+function animateSled(d){
+  const [item,shade,leaves]=d.mesh.children,age=d.age,held=d.contact;
+  const reduced=menu.prefs.reduced;
+  item.visible=age>=.12;
+  shade.visible=age>=.28;
+  if(age<.12)return;
+  const t=THREE.MathUtils.smoothstep(age,.12,.32);
+  if(!d.landing&&d.from&&t<1){
+    const source=d.from;
+    source.updateWorldMatrix(true,false);d.mesh.updateMatrixWorld(true);
+    d.landing=new THREE.Matrix4().copy(d.mesh.matrixWorld).invert().multiply(source.matrixWorld);
+    d.start=new THREE.Vector3();d.orient=new THREE.Quaternion();
+    d.landing.decompose(d.start,d.orient,new THREE.Vector3());
+    d.from=null;
+  }
+  if(d.start&&t<1&&!reduced){
+    item.position.copy(d.start).multiplyScalar(1-t);
+    item.position.y+=.11*Math.sin(t*Math.PI);
+    item.quaternion.copy(d.orient).slerp(sledNeutral,t);item.scale.setScalar(1+1.85*t);
+  }else{
+    item.position.set(0,0,0);item.quaternion.identity();item.scale.setScalar(2.85);
+  }
+  if(!d.landed&&age>=.30){
+    d.landed=true;d.from=null;
+    const p=d.mesh.position;d.restoreGrass=environment.pressGrass(p.x,p.z);
+    sobolSound(d.wet>.4?'sledWet':'sledLand',p,.85);
+  }
+  const time=held?held.time:age-.30;
+  leaves.visible=!reduced&&time>=0&&time<.43;
+  if(leaves.visible)leaves.children.forEach((leaf,i)=>{
+    const u=time/.43,a=i*2.39,r=.28+u*(.24+i*.04);
+    leaf.position.set(r*Math.cos(a),.02+(held?.84:.43)*u*(1-u),r*Math.sin(a));
+    leaf.rotation.set(u*5,a+u*3,u*8);
+  });
+  const fold=held ? .84*(reduced?1:THREE.MathUtils.smoothstep(time,0,.108)) : .105*(1-t);
+  ForestHunter.assets.sledPose(item,fold,d.wet||0);
+}
+const sledNeutral=new THREE.Quaternion();
+function finishSleds(dt){
+  for(let i=settlingSleds.length-1;i>=0;i--){
+    const entry=settlingSleds[i],t=Math.min(1,(entry.time+=dt)/.34);
+    entry.mesh.position.y-=dt*t*1.35;
+    ForestHunter.assets.sledPose(entry.mesh.children[0],.84*(1-t),entry.wet||0);
+    if(t===1){scene.remove(entry.mesh);disposeObject3D(entry.mesh,true);settlingSleds.splice(i,1);}
+  }
+}
+function placeSled(){
+  const reason=sledPlacement('trap');
+  if(reason){showMsg(gameMessage(reason),1200);return false;}
+  const mesh=createSledMesh(),w=P.weapons[P.curWeapon];
+  const id=++sledSerial;
+  fitSled(mesh,sledPoint);
+  const d={type:'trap',id,mesh,age:0,armTime:.4,removed:false,triggered:false,paid:!unlimitedArsenalActive,
+    wet:environment.weather()?.wetnessAmount()||0,from:w.type==='trap'?w.model.sledBody:null};
+  animateSled(d);scene.add(mesh);deployables.push(d);
+  if(w.type==='trap'){w.sledAge=0;w.sledAt=runSeconds;w.model.endInspect?.();}
+  clearSledFocus();snd('sobolLeather',.52);addFeed(gameMessage('trapPlaced'));updateHUD();return true;
+}
+// Capture each supported step in actor space before and after the simulation tick.
+function sampleSledFeet(b,before){
+  const pos=b.mesh.position,yaw=b.mesh.rotation.y,s=b.mesh.scale.x;
+  const c=Math.cos(yaw)*s,sn=Math.sin(yaw)*s;
+  const feet=b.sledFeet??=Array.from({length:4},(_,index)=>({index}));
+  for(const foot of feet){
+    const i=foot.index,pose=b.visual?.feet?.[i];
+    const x=pose?.x??(i%2?-.28:.28),z=pose?.z??(i<2?.509:-.361);
+    foot.x=pos.x+c*x+sn*z;foot.z=pos.z+c*z-sn*x;foot.lift=pose?.lift||0;
+    if(before||foot.px===undefined){foot.px=foot.x;foot.pz=foot.z;foot.prevLift=foot.lift;}
+  }
+  return feet;
+}
+function catchPose(boar,d,index){
+  // Simulation can move or spawn an actor before the renderer updates matrixWorld.
+  boar.mesh.updateWorldMatrix(true,false);
+  const local=boar.mesh.worldToLocal(d.mesh.getWorldPosition(new THREE.Vector3()));
+  const side=index%2?-1:1;
+  const clamp=THREE.MathUtils.clamp;
+  const offset=local.z-(index<2?.509:-.361);
+  const reach=clamp(local.x-side*.28,-.16,.16);
+  return {index,side,time:0,boss:boar.isBoss,step:clamp(offset,-.195,.195),
+    reach,lift:clamp(local.y+.094/boar.mesh.scale.x,.026,.13)};
+}
+function buildDeployableMesh(type){
+  return type==='trap'?createSledMesh():getKrotField().build();
 }
 function removeDeployable(d){
   if(!d||d.removed)return;d.removed=true;
   if(d.caughtBoar){if(d.caughtBoar.trappedBy===d)d.caughtBoar.trappedBy=null;d.caughtBoar=null;}
-  scene.remove(d.mesh);disposeObject3D(d.mesh,true);deployables=deployables.filter(x=>x!==d);updateHUD();
+  d.restoreGrass?.();
+  if(d.contact&&!menu.prefs.reduced){
+    d.mesh.children[2].visible=false;
+    settlingSleds.push({mesh:d.mesh,time:0,wet:d.wet});
+  }else{scene.remove(d.mesh);disposeObject3D(d.mesh,true);}
+  if(sledHold?.d===d)clearSledFocus();
+  deployables=deployables.filter(x=>x!==d);updateHUD();
 }
 function placeDeployable(type){
-  const max=deployableLimit(type,CFG);
-  if(countDeployables(type)>=max){showMsg(gameMessage(type==='trap'?'trapLimit':'mineLimit'),1500);return false;}
-  const forward=new THREE.Vector3();camera.getWorldDirection(forward);forward.y=0;if(forward.lengthSq()<.01)forward.set(0,0,-1);forward.normalize();
-  const pos=playerObj.position.clone().addScaledVector(forward,2.35);pos.y=environment.groundHeight(pos.x,pos.z)+.02;
-  if(shopFootprint(pos.x,pos.z)||isBlocked(pos,.45)||deployables.some(d=>!d.removed&&horizontalDistanceSq(d.mesh.position,pos)<2.25)){showMsg(gameMessage('deployBlocked'),1300);return false;}
-  const mesh=buildDeployableMesh(type);mesh.position.copy(pos);mesh.rotation.y=playerObj.rotation.y;scene.add(mesh);
-  const d={type,mesh,age:0,armTime:type==='mine'?1.05:.4,removed:false,triggered:false};deployables.push(d);
-  snd('pickup');addFeed(gameMessage(type==='trap'?'trapPlaced':'minePlaced'));updateHUD();return true;
+  if(type==='trap')return placeSled();
+  const reason=sledPlacement(type);
+  if(reason){
+    if(sledHint.hidden||sledHint.textContent!==gameText(reason))showMsg(gameMessage(reason),1300);
+    return false;
+  }
+  const w=P.weapons[P.curWeapon],mesh=buildDeployableMesh(type);
+  fitSled(mesh,sledPoint,type);
+  const d={type,id:++krotSerial,mesh,age:0,armTime:1.05,removed:false,triggered:false,
+    from:w.type==='mine'?w.model.krotBody:null};
+  if(d.from){w.model.endInspect?.();w.krotAt=runSeconds;w.krotAge=0;}
+  getKrotField().animate(d,0,menu.prefs.reduced);
+  scene.add(mesh);deployables.push(d);clearSledFocus();
+  snd('sobolLeather',.62);addFeed(gameMessage('minePlaced',{id:d.id}));updateHUD();return true;
 }
-function triggerDeployable(d,boar){
+function triggerDeployable(d,boar,index=0){
   if(!d||d.triggered||d.removed||!boar||boar.dead||boar.removed||(d.type==='trap'&&boar.trappedBy))return;d.triggered=true;
   if(d.type==='trap'){
     d.caughtBoar=boar;boar.trappedBy=d;boar.state=BS.IDLE;boar.chargeT=0;
-    // A sprung trap remains occupied until the captured animal dies.
-    for(const jaw of d.mesh.children){if(jaw.geometry?.type==='TorusGeometry'){jaw.rotation.x=Math.PI*.22;jaw.position.y=.23;}}
-    snd('pickup');addFeed(gameMessage(boar.isBoss?'bossTrapped':'boarTrapped'));updateHUD();
+    d.contact=catchPose(boar,d,index);
+    d.mesh.children[3].visible=false;
+    animateSled(d);
+    if(sledHold?.d===d)clearSledFocus();
+    sobolSound('sledCatch',d.mesh.position,1);
+    addFeed(gameMessage(boar.isBoss?'sledBoss':'sledBoar',{id:d.id}));updateHUD();
   }else{
-    const pos=d.mesh.position.clone();removeDeployable(d);FX.explosion(pos,true);snd('bazooka');
-    const dust=pos.clone();
-    dust.y+=.16;
-    const count=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced?3:6;
-    for(let i=0;i<count;i++)FX.smoke(dust,true,i*Math.PI*2/count,1.5);
-    boars.forEach(b=>{if(b.dead||b.dying||b.removed)return;const dist=Math.sqrt(supportDistanceSq(b.mesh.position,pos,relativeHeight(b.mesh.position),.02));if(dist<WDEFS.mine.blastRadius)b.takeDmg(blastFalloff(WDEFS.mine.dmg,dist,WDEFS.mine.blastRadius)*P.dmgMult,pos,{weaponType:'mine'});});
-    addFeed(gameMessage('mineTriggered'));
+    const pos=d.mesh.position.clone(),wet=(environment.weather()?.wetnessAmount()||0)>.4;
+    const reduced=menu.prefs.reduced,light=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2;
+    getKrotField().scatter(d.mesh,true,wet,light,reduced);
+    removeDeployable(d);FX.explosion(pos,true);sobolSound('krotPulse',pos,1.08);
+    const dust=pos.clone();dust.y+=.16;
+    const count=reduced?1:wet?2:light?3:6;
+    for(let i=0;i<count;i++)FX.smoke(dust,true,i*Math.PI*2/count,wet?.72:1.5);
+    let hits=0,kills=0;
+    for(const b of boars){
+      if(b.dead||b.dying||b.removed)continue;
+      const dist=Math.sqrt(supportDistanceSq(b.mesh.position,pos,relativeHeight(b.mesh.position),.02));
+      if(dist>=WDEFS.mine.blastRadius)continue;
+      hits++;
+      b.takeDmg(blastFalloff(WDEFS.mine.dmg,dist,WDEFS.mine.blastRadius)*P.dmgMult,pos,{weaponType:'mine'});
+      if(b.dead)kills++;
+      else if(!reduced&&!b.trappedBy)b.visual?.krotReaction(1-dist/WDEFS.mine.blastRadius);
+    }
+    addFeed(gameMessage('mineTriggered',{id:d.id,hits,kills}));
   }
 }
+const krotCandidates=[];
 function updateDeployables(dt){
-  for(let i=deployables.length-1;i>=0;i--){
-    const d=deployables[i];if(d.removed)continue;
-    if(d.caughtBoar&&!d.caughtBoar.dead&&!d.caughtBoar.removed)continue;
-    const state=advanceDeployableState(d,dt,CFG.deployableLifetime);
+  finishSleds(dt);
+  krotField?.tick(dt,disposeObject3D);
+  if(krotField||P.weapons[P.curWeapon]?.type==='mine')ForestHunter.assets.krotWet?.(environment.weather()?.wetnessAmount()||0);
+  // removeDeployable replaces the array. A blast can also release older occupied traps.
+  const current=deployables;
+  for(let i=current.length-1;i>=0;i--){
+    const d=current[i];if(d.removed)continue;
+    if(d.type==='trap'){
+      // Distant models leave the render queue, never the simulation.
+      const range=horizontalDistanceSq(d.mesh.position,playerObj.position);
+      d.mesh.visible=range<85*85;
+      if(d.age>=.9){
+        const [item,shade,,far]=d.mesh.children;
+        far.visible=!d.triggered&&range>14*14;
+        item.visible=shade.visible=!far.visible;
+      }
+    }
+    if(d.caughtBoar&&!d.caughtBoar.dead&&!d.caughtBoar.removed){
+      if(d.lastAnimated===undefined||d.lastAnimated<.6)animateSled(d);
+      d.lastAnimated=d.contact.time;continue;
+    }
+    const state=advanceDeployableState(d,dt,CFG.deployableLifetime,unlimitedArsenalActive);
     d.age=state.age;
+    if(d.type==='trap'&&(!d.landed||d.age<.9))animateSled(d);
     if(d.type==='mine'){
-      const lamp=d.mesh.children.find(c=>c.userData.indicator);
-      if(lamp)lamp.visible=d.age<d.armTime?Math.floor(d.age*8)%2===0:true;
+      const field=getKrotField();
+      // The assistance-only model can leave the camera during a pause.
+      if(d.from&&!d.start&&d.from!==P.weapons[P.curWeapon]?.model.krotBody)d.from=null;
+      field.animate(d,horizontalDistanceSq(d.mesh.position,playerObj.position),menu.prefs.reduced);
+      if(!d.landed&&d.age>=.405){
+        d.landed=true;
+        const p=d.mesh.position,wet=(environment.weather()?.wetnessAmount()||0)>.4;
+        d.restoreGrass=environment.pressGrass(p.x,p.z);
+        field.scatter(d.mesh,false,wet,false,menu.prefs.reduced);
+        sobolSound(wet?'krotMud':'krotSet',p,.92);
+      }
     }
     if(state.expired){removeDeployable(d);continue;}
     if(!state.armed)continue;
-    const distances=[];
+    krotCandidates.length=0;
+    let closest=null;
     for(let bi=0;bi<boars.length;bi++){
       const b=boars[bi];
       if(b.dead||b.dying||b.removed||(d.type==='trap'&&b.trappedBy))continue;
-      distances.push({index:bi,distanceSq:supportDistanceSq(b.mesh.position,d.mesh.position,relativeHeight(b.mesh.position),.02)});
+      if(d.type==='trap'){
+        const {x,z}=d.mesh.position;
+        // Broad phase only. Contact requires a supported hoof on the visible footprint.
+        if(horizontalDistanceSq(b.mesh.position,d.mesh.position)>25)continue;
+        const feet=sampleSledFeet(b,false);
+        const hit=ForestHunter.weapons.sledContact(feet,x,z,b.mesh.scale.x);
+        if(hit&&(!closest||hit.distanceSq<closest.distanceSq))closest={...hit,boar:b};
+        continue;
+      }
+      // A hoof must cross the field item, even if a long frame spans the whole step.
+      const point=d.mesh.position;
+      if(horizontalDistanceSq(b.mesh.position,point)>25)continue;
+      const step=ForestHunter.weapons.sledContact(sampleSledFeet(b,false),point.x,point.z,b.mesh.scale.x,.46);
+      if(step)krotCandidates.push({index:bi,distanceSq:step.distanceSq});
     }
-    const target=selectDeployableTarget(distances,state.radius);
+    if(d.type==='trap'){
+      if(closest)triggerDeployable(d,closest.boar,closest.index);
+      continue;
+    }
+    if(!krotCandidates.length)continue;
+    const target=selectDeployableTarget(krotCandidates,state.radius);
     if(target.targetIndex>=0)triggerDeployable(d,boars[target.targetIndex]);
   }
 }
 
 // ===== PLAYER =====
 // ===== TREE SPATIAL GRID =====
-const _CELL=10;
-const TREE_MOVEMENT_RADIUS=1.6;
-const _treeGrid=new Map();
+const _CELL=TREE_CELL_SIZE;
+const _treeGrid=createTreeSpatialIndex();
 const _treeColliders=[];
 function _regTree(x,z,mesh,index){
-  const k=(Math.floor(x/_CELL)+1000)*2001+(Math.floor(z/_CELL)+1000);
-  let a=_treeGrid.get(k); if(!a){a=[];_treeGrid.set(k,a);} a.push(x,z);
+  _treeGrid.add(x,z);
   const transform=new THREE.Matrix4();mesh.getMatrixAt(index,transform);
   transform.elements[13]+=environment.groundHeight(x,z);
-  _treeColliders.push({x,z,r:0.62,h:8,impact:{mesh,transform,kind:'bark'}});
+  _treeColliders.push({x,z,r:0.62,h:8,impact:{mesh,transform,index,kind:'bark'}});
 }
 function isBlocked(pos,extraRadius=0){
   const px=pos.x,pz=pos.z;
   const cx=Math.floor(px/_CELL),cz=Math.floor(pz/_CELL);
   const treeR=TREE_MOVEMENT_RADIUS+extraRadius;
   for(let dx=-1;dx<=1;dx++){for(let dz=-1;dz<=1;dz++){
-    const a=_treeGrid.get((cx+dx+1000)*2001+(cz+dz+1000));
+    const a=_treeGrid.get(cx+dx,cz+dz);
     if(a){for(let i=0;i<a.length;i+=2){const ddx=px-a[i],ddz=pz-a[i+1];if(ddx*ddx+ddz*ddz<treeR*treeR)return true;}}
   }}
   for(const s of structureBoxes){const dx=px-s.x,dz=pz-s.z;const r=s.r+extraRadius;if(dx*dx+dz*dz<r*r)return true;}
   const shopPad=extraRadius>0?shopAnimalPad(extraRadius):.25;
   for(const wall of shopWalls){if(wall.walk&&insideWall(px,pz,wall.box,shopPad))return true;}
   for(const s of shops){
-    if(extraRadius>=BOSS_SOLID_EXTRA&&insideWall(px,pz,s.animalBarrier,shopPad))return true;
-    const [x,z]=doorLocal(s,px,pz);if(insideWall(x,z,_doorLocalBox,shopPad))return true;
+    if(s.door.broken)continue;
+    for(const side of [1,-1]){
+      const [x,z]=doorLocal(s,px,pz,s.door.angle,side);if(insideWall(x,z,_doorLocalBox,shopPad))return true;
+    }
   }
   return false;
 }
@@ -2255,30 +3387,30 @@ function findSafeSpawn(center,minDist,maxDist,attempts=24,extraRadius=0.8){
     );
     // Clamping at the map edge can collapse the intended spawn ring.
     const d2=horizontalDistanceSq(center,p);
-    if(d2<minSq||d2>maxSq||isBlocked(p,extraRadius)||shops.some(s=>Math.abs(p.x-s.x)<6&&Math.abs(p.z-s.z)<8))return false;
+    if(d2<minSq||d2>maxSq||isBlocked(p,extraRadius)||shops.some(s=>Math.abs(p.x-s.x)<9&&Math.abs(p.z-s.z)<9))return false;
     return !boars.some(b=>!b.dead&&!b.removed&&horizontalDistanceSq(b.mesh.position,p)<36);
   }
-  for(let i=0;i<attempts;i++){
-    const angle=Math.random()*Math.PI*2;
-    const dist=minDist+Math.random()*(maxDist-minDist);
-    if(candidate(angle,dist))return p;
-  }
-  // Keep the search finite and validate every fallback against the same
-  // clearance, spawn ring and occupancy contract. No extra RNG consumption.
-  for(const dist of [minDist,(minDist+maxDist)*0.5,maxDist]){
-    for(let i=0;i<32;i++){
-      if(candidate(i*Math.PI/16,dist))return p;
-    }
-  }
-  return null;
+  return visitSpawnCandidates(minDist,maxDist,attempts,Math.random,candidate)?p:null;
 }
-function firstObstacleHit(ray,maxDist,visual=false){
+function firstObstacleHit(ray,maxDist,visual=false,rocket=false){
   let best=maxDist+1,bestKind='none',shopSolid=false,receiver=null;
   for(const c of _treeColliders){
+    if(rocket){
+      // A trunk can stand on terrain below zero. Test the actual mesh only
+      // when the swept segment passes near this tree, including short frames.
+      const horizontal=ray.direction.x**2+ray.direction.z**2;
+      const along=horizontal<1e-8?0:Math.max(0,Math.min(best,maxDist,
+        ((c.x-ray.origin.x)*ray.direction.x+(c.z-ray.origin.z)*ray.direction.z)/horizontal));
+      const x=ray.origin.x+along*ray.direction.x-c.x,z=ray.origin.z+along*ray.direction.z-c.z;
+      if(x*x+z*z>1.44)continue;
+      const hit=FX.surfaceImpact.find(ray,c.impact.section||c.impact,along,Math.min(maxDist,best),maxDist);
+      if(hit&&hit.hit.distance<best){best=hit.hit.distance;bestKind='tree';receiver=c.impact;}
+      continue;
+    }
     const t=rayCircleDistanceXZ(ray,c,c.r,maxDist,c.h);
     if(t!==null&&t<best){best=t;bestKind='tree';receiver=c.impact;}
   }
-  for(const s of structureBoxes){
+  if(!rocket)for(const s of structureBoxes){
     const t=rayCircleDistanceXZ(ray,s,s.r,maxDist,s.h||5);
     if(t!==null&&t<best){best=t;bestKind='structure';receiver=s.impact;}
   }
@@ -2287,10 +3419,24 @@ function firstObstacleHit(ray,maxDist,visual=false){
     if(hit){const t=hit.distanceTo(ray.origin);if(t<best){best=t;bestKind='structure';shopSolid=true;receiver=wall.impact;}}
   }
   for(const s of shops){
-    const [x,z]=doorLocal(s,ray.origin.x,ray.origin.z),[dx,dz]=doorVector(s.door.angle,ray.direction.x,ray.direction.z);
-    const localRay=new THREE.Ray(new THREE.Vector3(x,ray.origin.y-s.base,z),new THREE.Vector3(dx,ray.direction.y,dz));
-    const hit=localRay.intersectBox(_doorLocalBox,_shopRayHit);
-    if(hit){const t=hit.distanceTo(localRay.origin);if(t<best){best=t;bestKind='structure';shopSolid=true;receiver=visual?{group:s.door.pivot,moving:true}:null;}}
+    if(rocket&&ray.intersectsBox(s.roofBounds)){
+      const contact=FX.surfaceImpact.find(ray,s.roof,0,Math.min(best,maxDist),maxDist);
+      if(contact&&contact.hit.distance<best){
+        best=contact.hit.distance;bestKind='structure';shopSolid=true;receiver=s.roof;
+      }
+    }
+    if(s.door.broken)continue;
+    for(const side of [1,-1]){
+      const [x,z]=doorLocal(s,ray.origin.x,ray.origin.z,s.door.angle,side);
+      const [dx,dz]=doorVector(s.door.angle,ray.direction.x*side,ray.direction.z);
+      const localRay=new THREE.Ray(new THREE.Vector3(x,ray.origin.y-s.base,z),new THREE.Vector3(dx,ray.direction.y,dz));
+      const hit=localRay.intersectBox(_doorLocalBox,_shopRayHit);
+      if(hit){const t=hit.distanceTo(localRay.origin);if(t<best){best=t;bestKind='structure';shopSolid=true;receiver=visual?{group:side>0?s.door.pivot:s.door.right,moving:true,site:s}:null;}}
+    }
+  }
+  if(rocket)for(const ruin of FX.ruins){
+    const t=ruin.roofContact(ray,Math.min(best,maxDist));
+    if(t!==null){best=t;bestKind='structure';shopSolid=true;receiver={ruin};}
   }
   const ground=environment.groundHitDistance(ray,Math.min(best,maxDist),visual);
   const groundT=visual?ground?.distance??null:ground;
@@ -2315,36 +3461,7 @@ function disposeObject3D(root,disposeGeometry=false){
 }
 // Earliest penetrating circle contact for a horizontal segment. Tangency
 // is legal; an existing overlap may recover, but must never deepen.
-function solidCircleStop(x,z,dx,dz,a,skin,cx,cz,r,stop){
-  const ox=x-cx,oz=z-cz;
-  const c=ox*ox+oz*oz-r*r,b=ox*dx+oz*dz;
-  if(c<=0)return b<0?0:stop;
-  if(b>=0)return stop;
-  const disc=b*b-a*c;
-  if(disc<=0)return stop;
-  const t=c/(-b+Math.sqrt(disc));
-  return t<stop?Math.max(0,t-skin):stop;
-}
 const _shopRayHit=new THREE.Vector3();
-function insideWall(x,z,box,pad){
-  return x>box.min.x-pad&&x<box.max.x+pad&&z>box.min.z-pad&&z<box.max.z+pad;
-}
-function shopWallStop(x,z,dx,dz,box,pad,skin,stop){
-  const minX=box.min.x-pad,maxX=box.max.x+pad,minZ=box.min.z-pad,maxZ=box.max.z+pad;
-  if(insideWall(x,z,box,pad)){
-    const distances=[x-minX,maxX-x,z-minZ,maxZ-z];
-    const nearest=Math.min(...distances);
-    return distances.some((d,i)=>d<=nearest+1e-8&&[-dx,dx,-dz,dz][i]>0)?stop:0;
-  }
-  let enter=0,exit=stop;
-  for(const [p,d,min,max] of [[x,dx,minX,maxX],[z,dz,minZ,maxZ]]){
-    if(Math.abs(d)<1e-12){if(p<=min||p>=max)return stop;continue;}
-    const a=(min-p)/d,b=(max-p)/d;
-    enter=Math.max(enter,Math.min(a,b));exit=Math.min(exit,Math.max(a,b));
-    if(exit<=enter)return stop;
-  }
-  return enter<stop?Math.max(0,enter-skin):stop;
-}
 // Shared horizontal movement contract. The tree grid bounds the swept
 // region; structure proxies retain their registered radii. No scene scans.
 function solidSweepFraction(x,z,dx,dz,extra=0){
@@ -2366,7 +3483,7 @@ function solidSweepFraction(x,z,dx,dz,extra=0){
   const minCZ=Math.floor((Math.min(z,endZ)-treeR)/_CELL);
   const maxCZ=Math.floor((Math.max(z,endZ)+treeR)/_CELL);
   for(let cx=minCX;cx<=maxCX;cx++)for(let cz=minCZ;cz<=maxCZ;cz++){
-    const trees=_treeGrid.get((cx+1000)*2001+(cz+1000));
+    const trees=_treeGrid.get(cx,cz);
     if(trees)for(let i=0;i<trees.length;i+=2){
       stop=solidCircleStop(x,z,dx,dz,a,skin,trees[i],trees[i+1],treeR,stop);
       if(stop===0)return 0;
@@ -2377,16 +3494,24 @@ function solidSweepFraction(x,z,dx,dz,extra=0){
     if(stop===0)return 0;
   }
   const shopPad=extra>0?shopAnimalPad(extra):.25;
+  // Most search edges are far from the store. Only intersect plausible boxes.
+  const minX=Math.min(x,endX)-shopPad,maxX=Math.max(x,endX)+shopPad;
+  const minZ=Math.min(z,endZ)-shopPad,maxZ=Math.max(z,endZ)+shopPad;
   for(const wall of shopWalls){
     if(!wall.walk)continue;
+    const {min,max}=wall.box;
+    if(min.x>maxX||max.x<minX||min.z>maxZ||max.z<minZ)continue;
     stop=shopWallStop(x,z,dx,dz,wall.box,shopPad,skin,stop);
     if(stop===0)return 0;
   }
   for(const s of shops){
-    // Only the oversized boss retains the full-building exclusion.
-    if(extra>=BOSS_SOLID_EXTRA)stop=shopWallStop(x,z,dx,dz,s.animalBarrier,shopPad,skin,stop);
-    const [lx,lz]=doorLocal(s,x,z),[ldx,ldz]=doorVector(s.door.angle,dx,dz);
-    stop=shopWallStop(lx,lz,ldx,ldz,_doorLocalBox,shopPad,skin,stop);
+    if(s.door.broken)continue;
+    const front=s.z+arsenalPlan.front,reach=SHOP_DOOR_WIDTH+.21+shopPad;
+    if(minX>s.x+reach||maxX<s.x-reach||minZ>front+reach||maxZ<front-reach)continue;
+    for(const side of [1,-1]){
+      const [lx,lz]=doorLocal(s,x,z,s.door.angle,side),[ldx,ldz]=doorVector(s.door.angle,dx*side,dz);
+      stop=shopWallStop(lx,lz,ldx,ldz,_doorLocalBox,shopPad,skin,stop);
+    }
     if(stop===0)return 0;
   }
   return stop;
@@ -2441,6 +3566,7 @@ function playerTakeDmg(amt,fromPos=null,animal=false){
   if(P.armor>0)amt=Math.round(amt*(1-P.armor));
   amt=Math.max(1,Number.isFinite(amt)?amt:1);
   P.hp=Math.max(0,P.hp-amt);
+  if(!menu.prefs.reduced)P.weapons[P.curWeapon]?.model?.reactViewHit?.();
   snd('hit');
   const vig=document.getElementById('dmg-vfx');
   vig.style.opacity=1; setTimeout(()=>{vig.style.opacity=0;},200);
@@ -2506,9 +3632,23 @@ function updateDeathCinematic(dt){
 function switchWeapon(idx){
   if(idx<0||idx>=P.weapons.length||idx===P.curWeapon)return;
   stowGps(true);
-  P.weapons[P.curWeapon].model.visible=false;
+  clearSledFocus();
+  const previous=P.weapons[P.curWeapon],w=P.weapons[idx];
+  previous.model.endInspect?.();
+  previous.model.resetOptic?.();
+  // Never start a world animation from an item that has just left the camera.
+  const pending=deployables[deployables.length-1];
+  if(previous.deployable&&pending?.type===previous.type&&!pending.landed){
+    pending.from=pending.start=null;
+    if(pending.type==='trap')animateSled(pending);
+    else getKrotField().animate(pending,0,menu.prefs.reduced);
+  }
+  previous.model.visible=false;
   P.curWeapon=idx;
-  const w=P.weapons[idx];
+  // Do not carry a held burst across a change of slot.
+  if(w.type==='bazooka'||previous.type==='bazooka'||(w.auto&&requiresAim(w))||(previous.auto&&requiresAim(previous))){
+    shooting=false;shootOnce=false;
+  }
   w.model.visible=true;
   setAimState(aimHeld);
   // Use the active game frame only, so equip freezes in a stable pause.
@@ -2516,14 +3656,14 @@ function switchWeapon(idx){
   if(menu.prefs.reduced||w.model.userData.viewmodel)w.model.position.copy(target);
   else w.model.position.set(0.5,-0.58,-0.55);
   w.model.equipViewVisual?.();
+  if(w.type==='bazooka')snd('gromEquip');
   updateHUD();
 }
 function updatePlayer(dt){
   if(!gameStarted||gamePaused||gameOver)return;
   if(P.damageGrace>0)P.damageGrace=Math.max(0,P.damageGrace-dt);
   const isRun=actionActive('run');
-  let spd=P.aiming?(CFG.walkSpeed+P.spdBonus)*0.33:(isRun?CFG.runSpeed+P.spdBonus:CFG.walkSpeed+P.spdBonus);
-  if(P.adrenaline&&P.hp<P.maxHp*0.3)spd*=1.5;
+  const spd=playerMoveSpeed(P,CFG,isRun);
 
   const dir=new THREE.Vector3(); camera.getWorldDirection(dir); dir.y=0; if(dir.length()>0)dir.normalize();
   const right=new THREE.Vector3().crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();
@@ -2572,6 +3712,27 @@ function updatePlayer(dt){
   if(P.regen>0&&P.hp<P.maxHp)P.hp=Math.min(P.maxHp,P.hp+P.regen*dt);
 }
 
+const viewProbe=new THREE.Ray(),viewProbePoint=new THREE.Vector3();
+// Nearby scenery only affects the view pose. The spatial grid stores pairs of x,z.
+function sobolClearance(ray){
+  const {x,z}=ray.origin,cx=Math.floor(x/_CELL),cz=Math.floor(z/_CELL);
+  let distance=2;
+  for(let i=cx-1;i<=cx+1;i++)for(let j=cz-1;j<=cz+1;j++){
+    const trees=_treeGrid.get(i,j);
+    if(!trees)continue;
+    for(let k=0;k<trees.length;k+=2){
+      const dx=trees[k]-x,dz=trees[k+1]-z;
+      const along=dx*ray.direction.x+dz*ray.direction.z;
+      if(along>0&&dx*dx+dz*dz-along*along<.69)distance=Math.min(distance,along-.62);
+    }
+  }
+  for(const rock of structureBoxes){
+    if(rock.impact?.kind!=='stone'||Math.abs(rock.x-x)>rock.r+2||Math.abs(rock.z-z)>rock.r+2)continue;
+    const hit=rayCircleDistanceXZ(ray,rock,rock.r,2,rock.h);
+    if(hit!==null)distance=Math.min(distance,hit);
+  }
+  return 1-THREE.MathUtils.smoothstep(distance,.46,1.94);
+}
 function updateViewMotion(dt){
   if(!camera||!gameStarted)return;
   const moving=['up','down','left','right'].some(actionActive);
@@ -2581,7 +3742,7 @@ function updateViewMotion(dt){
   const targetX=moving&&P.onGround?Math.sin(viewBobTime)*amp:0;
   const targetY=moving&&P.onGround?Math.abs(Math.cos(viewBobTime))*amp*.75:0;
   viewBobX+=(targetX-viewBobX)*Math.min(1,dt*10);viewBobY+=(targetY-viewBobY)*Math.min(1,dt*10);
-  camera.position.x=viewBobX;camera.position.y=viewBobY;
+  camera.position.x=viewBobX;camera.position.y=viewBobY+FX.blast.shake();
   const w=P.weapons[P.curWeapon];
   if(w&&w.model){
     const base=w.model.userData.readyPos||(w.model.userData.readyPos=new THREE.Vector3(.25,-.3,-.5));
@@ -2589,12 +3750,39 @@ function updateViewMotion(dt){
     w.model.position.y+=(base.y-viewBobY*.45-w.model.position.y)*Math.min(1,dt*14);
     w.model.position.z+=(base.z-w.model.position.z)*Math.min(1,dt*18);
     const motion=menu.prefs.reduced?0:1;
-    w.model.rotation.z+=((viewBobX*1.5+weaponSwayX)*motion-w.model.rotation.z)*Math.min(1,dt*10);
+    const grom=w.type==='bazooka';
+    if(w.type==='smg'||w.type==='pistol'){
+      const near=motion&&!P.aiming&&nearbyViewShops().length>0;
+      let amount=0;
+      if(near||(w.type==='pistol'&&motion&&!P.aiming)){
+        camera.getWorldPosition(viewProbe.origin);
+        camera.getWorldDirection(viewProbe.direction);
+        if(w.type==='pistol')amount=sobolClearance(viewProbe);
+      }
+      if(near){
+        for(const wall of shopWalls){
+          if(!wall.box)continue;
+          const point=viewProbe.intersectBox(wall.box,viewProbePoint);
+          if(point)amount=Math.max(amount,1-THREE.MathUtils.smoothstep(point.distanceTo(viewProbe.origin),.38,1.34));
+        }
+      }
+      w.wall=((w.wall||0)+(amount-(w.wall||0))*Math.min(1,dt*12))*motion;
+    }
+    if(grom&&moving&&P.onGround&&Math.sin(viewBobTime)<-.85&&!w.clothStep)snd('gromCloth',running?.64:.3);
+    if(grom)w.clothStep=Math.sin(viewBobTime)<-.85;
+    w.model.rotation.z+=((viewBobX*1.5+weaponSwayX)*motion-w.model.rotation.z)*Math.min(1,dt*(grom?6:10));
     w.model.rotation.x+=(weaponSwayY*motion-w.model.rotation.x)*Math.min(1,dt*12);
     const loaded=unlimitedArsenalActive||w.curAmmo>0;
-    const visualReload=loaded?w.rocketVisualReload||0:0;
-    const progress=w.reloading?reloadProgress(w)/100:visualReload>0?1-visualReload/ROCKET_VISUAL_RELOAD:0;
-    w.model.updateViewVisual?.({dt,reloading:w.reloading||visualReload>0,progress,aiming:P.aiming,reduced:menu.prefs.reduced,zoom:w.zoom,moving,running,loaded});
+    const visualReload=loaded?w.visualReloadLeft||0:0;
+    const progress=w.reloading?reloadProgress(w)/100:visualReload>0?1-visualReload/visualDuration(w):0;
+    if(w.type==='trap')w.sledAge=runSeconds-(w.sledAt??-2);
+    if(w.type==='mine')w.krotAge=runSeconds-(w.krotAt??-2);
+    w.model.updateViewVisual?.({dt,sledAge:w.sledAge,krotAge:w.krotAge,reloading:w.reloading||visualReload>0,progress,aiming:P.aiming,reduced:menu.prefs.reduced,zoom:w.zoom,moving,running,loaded,
+      cooling:w.type==='bazooka'&&loaded&&performance.now()-w.lastShot<1000/w.rof,
+      wetness:w.type==='trap'||w.type==='bazooka'||w.type==='pistol'?environment.weather()?.wetnessAmount():0,
+      emptyReload:w.emptyReload,wall:w.wall,gps:gpsAmount,grounded:P.onGround,busy:shooting||gpsRequested||gpsAmount>0});
+    if(w.deployable)document.body.classList.toggle('sled-action',(w.type==='mine'?w.krotAge:w.sledAge)<.87||w.model.userData.pose.inspect>.03);
+    if(w.type==='pistol')document.body.classList.toggle('sobol-inspect',w.model.userData.pose?.inspect>.08);
   }
   updateGpsPose(dt);
   weaponSwayX*=Math.max(0,1-dt*8);weaponSwayY*=Math.max(0,1-dt*8);
@@ -2608,6 +3796,7 @@ function spawnBoar(){
   if(!pos)return; // The regular respawn timer will try again.
   const lm=1+(P.level-1)*0.16;
   const b=new Boar(pos,lm,false,chooseVariant(P.level,Math.random()));
+  b.foraging=alive>0&&alive%2===1&&b.variantKey!=='rabid';
   if(P.radar)addRadarDot(b);
   boars.push(b);
 }
@@ -2625,9 +3814,7 @@ function registerKill(boar){
   P.combo=P.comboTimer>0?P.combo+1:1;
   P.comboTimer=CFG.comboSeconds;
   P.maxCombo=Math.max(P.maxCombo,P.combo);
-  const comboMult=1+Math.min(9,P.combo-1)*0.12;
-  const base=boar.isBoss?800:(boar.variant?boar.variant.score:100);
-  const points=Math.round(base*comboMult*SETTINGS.diff.scoreMult);
+  const points=killPoints(boar,P.combo,SETTINGS.diff.scoreMult);
   P.kills++;P.score+=points;
   const cash=killCash(boar,P.lootMult);P.cash+=cash;
   if(boar instanceof Boar)awardShopTrophy(P,boar);
@@ -2635,7 +3822,7 @@ function registerKill(boar){
   updateContract('kill',boar);
   updateContract('combo',P.combo);
   if(P.combo>0&&P.combo%5===0){
-    const streakBonus=Math.round(125*(P.combo/5)*SETTINGS.diff.scoreMult);
+    const streakBonus=killStreakPoints(P.combo,SETTINGS.diff.scoreMult);
     P.score+=streakBonus;
     P.cash+=50;
     addFeed(gameMessage('streakReward',{count:P.combo,points:streakBonus}),3200);
@@ -2649,16 +3836,8 @@ function updateCombo(dt){
   if(P.comboTimer===0)P.combo=0;
 }
 function makeContract(){
-  const level=P.level;
-  const pool=[
-    {id:'kills',title:'Зачистка',desc:'Уничтожьте кабанов',target:6+Math.min(8,Math.floor(level/2)),rewardScore:350+level*35,rewardXp:90},
-    {id:'headshots',title:'Меткий охотник',desc:'Попадите в голову',target:4+Math.min(5,Math.floor(level/3)),rewardScore:430+level*40,rewardXp:110},
-    {id:'elite',title:'Опасная добыча',desc:'Уничтожьте особых кабанов',target:2+Math.min(3,Math.floor(level/4)),rewardScore:520+level*45,rewardXp:130},
-    {id:'combo',title:'Без передышки',desc:'Достигните серии убийств',target:4+Math.min(4,Math.floor(level/4)),rewardScore:470+level*40,rewardXp:115}
-  ];
-  let choices=pool.filter(c=>c.id!==lastContractId);
-  const c={...choices[Math.floor(Math.random()*choices.length)]};
-  c.progress=0;c.serial=++contractSerial;c.completed=false;
+  const c=createHuntContract(P.level,lastContractId,contractSerial+1);
+  contractSerial=c.serial;
   lastContractId=c.id;
   return c;
 }
@@ -2668,13 +3847,7 @@ function startNewContract(){
   addFeed(gameMessage('newContract',{title:gameMessage('contract.title.'+contract.id,{},contract.title)}),3000);
 }
 function updateContract(event,payload){
-  if(!contract||contract.completed)return;
-  if(contract.id==='kills'&&event==='kill')contract.progress++;
-  if(contract.id==='headshots'&&event==='headshot')contract.progress++;
-  if(contract.id==='elite'&&event==='kill'&&(payload.isBoss||payload.variantKey!=='normal'))contract.progress++;
-  if(contract.id==='combo'&&event==='combo')contract.progress=Math.max(contract.progress,payload);
-  contract.progress=Math.min(contract.target,contract.progress);
-  if(contract.progress>=contract.target)completeContract();
+  if(advanceHuntContract(contract,event,payload))completeContract();
 }
 function completeContract(){
   if(!contract||contract.completed)return;
@@ -2777,12 +3950,14 @@ function showUpgradeMenu(){
 function updateHUD(){
   const w=P.weapons[P.curWeapon];
   if(w){
-    const weaponView=buildWeaponHud(w,P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES,menu.prefs.language);
+    const sled=w.type==='trap';
+    const caught=sled?deployables.reduce((n,d)=>n+(d.caughtBoar?1:0),0):0;
+    const weaponView=buildWeaponHud(w,P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES,menu.prefs.language,caught);
     const stats=weaponView.stats;
     const weaponName=gameText('weapon.'+w.type,{},w.name);
     if(HUD_LAST.wname!==weaponName){DOM.wname.textContent=weaponName;HUD_LAST.wname=weaponName;}
     if(HUD_LAST.wstats!==stats){DOM.wstats.textContent=stats;HUD_LAST.wstats=stats;}
-    const ammo=unlimitedArsenalActive?'∞':w.curAmmo, reserve=unlimitedArsenalActive?'∞':w.totalAmmo;
+    const ammo=unlimitedArsenalActive?'∞':w.deployable?w.curAmmo+w.totalAmmo:w.curAmmo, reserve=unlimitedArsenalActive?'∞':w.totalAmmo;
     if(HUD_LAST.curAmmo!==ammo){DOM.curAmmo.textContent=ammo;HUD_LAST.curAmmo=ammo;}
     if(HUD_LAST.totalAmmo!==reserve){DOM.totAmmo.textContent=reserve;HUD_LAST.totalAmmo=reserve;}
     updateReloadBar(w);
@@ -2843,216 +4018,120 @@ function updateSlots(){
 }
 function showMsg(txt,dur){
   const m=document.getElementById('msg');
+  m.classList.toggle('aim-hint',txt?.key==='aimRequired');
+  m.classList.toggle('keeper-warning',txt?.key==='shopDoorWarning');
   m._gameMessage=txt;m.textContent=renderGameMessage(txt); m.style.opacity=1;
   clearTimeout(m._t);
   m._t=setTimeout(()=>{m.style.opacity=0;},dur);
 }
-// Deterministic clear sites in three separated regions.
+const arsenalPlan=ForestHunter.assets.arsenal.layout;
 function createShops(){
-  const anchors=[[0,-25],[-112,75],[115,80]];
-  const props=scene.children.filter(o=>o.name.startsWith('forest-prop-'));
-  const siteOffsets=[];
-  for(let dz=-60;dz<=60;dz+=3)for(let dx=-60;dx<=60;dx+=3)siteOffsets.push([dx,dz]);
-  siteOffsets.sort((a,b)=>a[0]*a[0]+a[1]*a[1]-b[0]*b[0]-b[1]*b[1]);
-  for(const [ax,az] of anchors){
-    let site=null;
-    for(const [dx,dz] of siteOffsets){
-      const x=ax+dx,z=az+dz;
-      if(Math.abs(x)>CFG.worldSize/2-15||Math.abs(z)>CFG.worldSize/2-15||Math.hypot(x,z)<13)continue;
-      if(_treeColliders.some(t=>{
-        const tx=Math.abs(t.x-x),tz=t.z-z;
-        // Reserve the side/rear pursuit corridor (5.7 m + 2.35 m maximum tree collision radius + margin). Also reserve the front
-        // approach (12 m deep, 6 m either side) plus the mature crown margin.
-        // Select a clear site rather than moving trees or their colliders.
-        return (tx<8.5&&Math.abs(tz)<9)||Math.hypot(Math.max(0,tx-6),Math.max(0,3.5-tz,tz-12))<5.5;
-      }))continue;
-      if(structureBoxes.some(t=>Math.abs(t.x-x)<7+t.r&&Math.abs(t.z-z)<9+t.r))continue;
-      if(props.some(t=>Math.abs(t.position.x-x)<7&&Math.abs(t.position.z-z)<9))continue;
-      if(shops.some(t=>Math.hypot(t.x-x,t.z-z)<65))continue;
-      const heights=[];
-      for(let i=-5;i<=5;i++)for(let j=-4;j<=5;j++)heights.push(environment.groundHeight(x+i,z+j));
-      if(Math.max(...heights)-Math.min(...heights)>.85)continue;
-      site={x,z,base:Math.min(...heights)-.12,top:Math.max(...heights)+4.05};break;
-    }
-    if(!site)throw new Error('No clear shop site for region '+ax+','+az);
-    ForestHunter.assets.withVisualRandom(()=>buildShop(site,shops.length+1));shops.push(site);
-  }
-  updateShopHud();
+  // Terrain, vegetation and props reserve this site before placement.
+  const {x,z,eaves}=arsenalPlan,base=environment.groundHeight(x,z)+.025;
+  const site={id:1,x,z,base,top:base+eaves,inventory:createShopStock(1)};
+  ForestHunter.assets.withVisualRandom(()=>buildShop(site));
+  shops.push(site);updateShopHud();
 }
-function buildShop(site,id){
-  const {x,z,base,top}=site,h=top-base;
-  const g=new THREE.Group();g.name='forest-shop-'+id;g.position.set(x,base,z);
-  const palette=ForestHunter.assets.shopPalette(THREE);
-  const {wood,metal,glass,lamp}=palette;
-  const profile=ForestHunter.assets.shopArchitecture(id),{wall,trim,accent}=palette.profiles[id-1];
-  const cube=new THREE.BoxGeometry(1,1,1);
-  function box(px,py,pz,w,height,d,material,solid=false,walk=true){
-    const m=new THREE.Mesh(cube,material);m.position.set(px,py,pz);m.scale.set(w,height,d);
-    m.receiveShadow=true;g.add(m);
-    if(solid){const c=new THREE.Vector3(x+px,base+py,z+pz),half=new THREE.Vector3(w/2,height/2,d/2);
-      const impact={mesh:m,kind:material===glass?'glass':material===metal?'metal':'wood'};
-      m.userData.impactWall=impact;
-      shopWalls.push({box:new THREE.Box3(c.clone().sub(half),c.clone().add(half)),walk,impact});}
-    return m;
+function buildShop(site){
+  const {x,z,base,top,id}=site,{half,front,back,eaves}=arsenalPlan;
+  const g=new THREE.Group();site.mesh=g;g.name='forest-shop-'+id;g.position.set(x,base,z);
+  const assets=ForestHunter.assets,p=assets.shopPalette(THREE);
+  const {pivot,right,roof}=assets.buildArsenal(THREE,g,wmodel);
+  site.door={pivot,right,angle:SHOP_DOOR_ANGLE,target:SHOP_DOOR_ANGLE,blocked:false,
+    hp:100,broken:false,cooldown:0,damage:assets.createDoorDamage(THREE,g,pivot,right)};
+  setShopDoorAngle(site.door,SHOP_DOOR_ANGLE);
+  site.keeper=assets.createShopkeeper(THREE,id);
+  site.keeper.root.position.set(0,0,-5.58);g.add(site.keeper.root);
+  site.counterTop=1.02;
+  assets.updateShopSigns(g,menu.prefs.language,shopName(id));updateShopStockLabels(site);
+  scene.add(g);g.updateWorldMatrix(true,true);
+  site.viewSolids=[];site.sightBlockers=[];site.productSight=[];
+  // Merged render buffers span entire walls. Use bounded architectural panels
+  // for contact and debris so that openings stay empty even at low detail.
+  const panels=new THREE.Group();panels.position.copy(g.position);
+  const unit=new THREE.BoxGeometry(1,1,1);
+  function bounds(a,b,c,w,h,d){
+    return new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(x+a,base+b,z+c),new THREE.Vector3(w,h,d));
   }
-  box(-4,h/2,0,.26,h,7,wall,true);box(4,h/2,0,.26,h,7,wall,true);
-  box(0,h/2,-3.5,8,h,.26,wall,true);
-  const [ww,wh]=profile.window,wy=h*.52,windows=[];
-  for(const side of [-1,1]){
-    const cx=side*2.86,left=side<0?-4:1.7,right=side<0?-1.7:4;
-    const lo=cx-ww/2,hi=cx+ww/2,bottom=wy-wh/2,top=wy+wh/2;
-    // Real wall aperture; glass retains collision/ray blocking, not opacity.
-    box((left+lo)/2,h/2,3.5,lo-left,h,.26,wall,true);
-    box((hi+right)/2,h/2,3.5,right-hi,h,.26,wall,true);
-    box(cx,bottom/2,3.5,ww,bottom,.26,wall,true);
-    box(cx,(top+h)/2,3.5,ww,h-top,.26,wall,true);
-    const pane=box(cx,wy,3.5,ww,wh,.045,glass,true);pane.name='shop-window-glass';pane.receiveShadow=false;windows.push(pane.userData.impactWall);
+  function solid(a,b,c,w,h,d,walk=true,block=true,name='',material=p.wood){
+    const box=bounds(a,b,c,w,h,d);
+    const impact={group:g,site,slack:.38};
+    shopWalls.push({box,walk,impact});site.viewSolids.push(box.clone().expandByScalar(.012));
+    if(block)site.sightBlockers.push(box);
+    if(!material)return;
+    const m=new THREE.Mesh(unit,material);m.position.set(a,b,c);m.scale.set(w,h,d);
+    m.userData.impactWall=walk;m.name=name;panels.add(m);
+    if(material===p.glass)Object.assign(impact,{mesh:g.children.find(o=>o.name===name&&o.position.x===a),kind:'glass',group:undefined});
   }
-  box(0,h-.43,3.5,3.4,.86,.26,wall,true,false);
-  if(h-.86>3.15)box(0,(h-.86+3.15)/2,3.5,3.4,h-.86-3.15,.26,wall,true,false);
-  box(0,h+.04,0,8.5,.20,7.5,trim,true,false);
-  ForestHunter.assets.buildShopRoof(THREE,g,h,id,palette);
-  const detail=(...args)=>{const m=box(...args);m.userData.shopDetail=true;return m;};
-  const frame=(...args)=>{box(...args).userData.windowFrame=true;};
-  for(const side of [-1,1]){
-    box(side*4.06,h/2,3.56,id===1?.26:.18,h,.22,trim);
-    box(side*1.65,h/2,3.57,.14,h,.22,trim);
-    // The thin frame receives visual hits in front of the glass proxy.
-    for(const dy of [-1,1])frame(side*2.86,wy+dy*(wh/2+.055),3.58,ww+.22,.11,.24,trim);
-    for(const dx of [-1,1])frame(side*2.86+dx*(ww/2+.055),wy,3.58,.11,wh,.24,trim);
-    if(id===2)for(const d of [-ww/6,ww/6])frame(side*2.86+d,h*.52,3.76,.045,wh,.05,accent);
-    else frame(side*2.86,h*.52,3.76,.055,wh,.05,trim);
-    if(id!==2)frame(side*2.86,h*.52,3.76,ww,.055,.05,trim);
-  }
-  if(id===2){
-    // Warehouse cladding: vertical seam strips instead of log courses.
-    for(let i=-9;i<=9;i++){
-      const z=i*.37;for(const side of [-1,1])detail(side*4.14,h/2,z,.028,h,.027,trim);
-    }
-    for(let i=-10;i<=10;i++)detail(i*.37,h/2,-3.64,.027,h,.028,trim);
-  }else for(let i=1;i<Math.floor(h/.36);i++){
-    const y=i*.36;
-    detail(-4.14,y,0,.025,.024,7,trim);detail(4.14,y,0,.025,.024,7,trim);
-    detail(0,y,-3.64,8,.024,.025,trim);
-    if(y<h-.86)for(const side of [-1,1]){
-      const cx=side*2.86,left=side<0?-4:1.7,right=side<0?-1.7:4;
-      if(Math.abs(y-wy)>wh/2+.11)detail(side*2.85,y,3.64,2.3,.024,.025,trim);
-      else for(const [a,b] of [[left,cx-ww/2-.11],[cx+ww/2+.11,right]])if(b>a)detail((a+b)/2,y,3.64,b-a,.024,.025,trim);
+  const depth=front-back,mid=(front+back)/2;
+  for(const s of [-1,1]){
+    solid(s*half,eaves/2,mid,.26,eaves,depth);
+    solid(s*1.98,eaves/2,front,.86,eaves,.32);
+    solid(s*6.70,eaves/2,front,.60,eaves,.32);
+    solid(s*4.4,.445,front,4,.89,.28);
+    solid(s*4.4,1.99,front,4,2.2,.032,true,true,'shop-window-glass',p.glass);
+    solid(s*4.4,(3.09+eaves)/2,front,4,eaves-3.09,.28,false);
+    for(const a of [2.60,6.12])solid(s*a,1.69,5.02,.47,3.38,.47);
+    solid(s*6.44,1.415,mid,.978,2.83,9.42,true,false,'',p.trim);
+    solid(s*3.32,1.53,-6.037,2.02,3.06,.61);
+    solid(s*1.84,1.32,-4.855,.48,.60,.48,false);
+    // Display openings extend all the way to the backboard.
+    const n=s<0?6:9,step=9.36/n;
+    for(let i=0;i<=n;i++)site.sightBlockers.push(bounds(s*6.46,1.73,-6.18+step*i,.82,1.66,.055));
+    site.sightBlockers.push(bounds(s*6.43,.44,mid,.9,.88,9.36));
+    for(let i=0;i<n;i++){
+      const board=new THREE.Mesh(unit,p.wood);board.name='shop-shelf-board';
+      board.scale.set(.84,.07,step-.04);board.position.set(s*6.395,s<0?.90:1.70,-6.18+(i+.5)*step);panels.add(board);
     }
   }
-  // Strong distinct structural details, above the walkable contact area.
-  if(id===1)for(const side of [-1,1]){
-    box(side*2.86,h*.77,3.68,2.08,.24,.14,metal);
-    box(side*4.12,h*.77,0,.17,.23,7.03,trim);
-  }
-  if(id===3)for(const side of [-1,1]){
-    const brace=box(side*4.15,h*.73,0,.12,.17,3.0,trim);brace.rotation.x=.32;
-    box(side*4.15,h*.45,0,.13,.14,6.8,accent);
-  }
-  const keeperX=0,keeperZ=-2.97,keeperY=environment.groundHeight(x+keeperX,z+keeperZ)-base+.025;
-  // Counter height follows the merchant floor, rather than the lowest site sample.
-  const counterTop=keeperY+1.02,counterBody=counterTop-.19;
-  box(0,.05+counterBody/2,-2.35,4.6,counterBody,.65,trim,true);
-  box(0,counterTop-.07,-2.35,4.8,.14,.85,wood,true);
-  for(const side of [-1,1]){
-    box(side*3.38,1.45,-1.05,.55,2.35,2.5,trim,true);
-    // Shelf boards are owned exclusively by decorateShop; collision envelope stays below.
-    box(side*1.93,h-.88,3.74,.22,.38,.16,lamp);
-  }
-  site.inventory=createShopStock(id);
-  ForestHunter.assets.decorateShop(THREE,g,box,h,id,wmodel,palette,counterTop,Object.keys(site.inventory.stock));
-  // Collision-only envelopes include shelf lips, labels, packages and fascia.
-  const shopProxy=(x0,y0,z0,x1,y1,z1)=>shopWalls.push({box:new THREE.Box3(
-    new THREE.Vector3(x+x0,base+y0,z+z0),new THREE.Vector3(x+x1,base+y1,z+z1)),walk:true,impact:{group:g,slack:.38}});
-  shopProxy(-2.40,.05,-2.775,2.40,counterTop,-1.865);
-  shopProxy(2.73,.10,-2.35,3.70,2.98,.25);
-  shopProxy(-3.70,.10,-2.35,-2.73,2.98,.25);
-  const floorGeo=new THREE.PlaneGeometry(7.7,6.7,24,24);floorGeo.rotateX(-Math.PI/2);
-  const v=floorGeo.attributes.position;
-  for(let i=0;i<v.count;i++)v.setY(i,environment.groundHeight(x+v.getX(i),z+v.getZ(i))-base+.025);
-  // Retain the same floor samples used by the rendered triangles.
-  site.floorSamples=Array.from({length:v.count},(_,i)=>v.getY(i)+base);
-  floorGeo.computeVertexNormals();
-  const floor=new THREE.Mesh(floorGeo,palette.floor);floor.name="shop-floor";floor.receiveShadow=true;g.add(floor);
-  box(0,h-.36,3.70,3.91,1.07,.15,trim);
-  ForestHunter.assets.createShopSign(THREE,g,palette,{key:'exterior',id,width:3.65,height:.91,position:[0,h-.36,3.79],color:profile.sign});
-  ForestHunter.assets.updateShopSigns(g,menu.prefs.language,shopName(id));
-  // Capture actual individual geometry before static instancing. This is
-  // presentation collision, separate from the locomotion and ballistic proxies.
-  g.updateWorldMatrix(true,true);
-  site.viewSolids=[];site.productSight=[];site.sightBlockers=[];
-  g.traverse(o=>{
-    if(o.isMesh&&o!==floor&&o.geometry){
-      if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
-      if(o.geometry.boundingBox.isEmpty())return;
-      const bounds=o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld);
-      site.viewSolids.push(bounds.clone().expandByScalar(.012));
-      let key=null;
-      for(let p=o;p&&p!==g;p=p.parent)if(p.userData.catalogKey){key=p.userData.catalogKey;break;}
-      if(key&&Object.hasOwn(site.inventory.stock,key))site.productSight.push({key,bounds});
-      else site.sightBlockers.push(bounds);
+  solid(0,eaves/2,back,half*2,eaves,.26);
+  solid(0,(3.15+eaves)/2,front,3.1,eaves-3.15,.36,false);
+  solid(4.38,.435,4.4,2.29,.87,.57);solid(-4.64,.405,4.4,1.55,.81,.82);
+  solid(-3.13,.51,-1.041,1.284,1.02,2.769);solid(3.13,.51,-.485,1.284,1.02,1.43);
+  solid(0,.51,-4.78,5.586,1.02,1.012);
+  solid(1.148,1.263,-4.819,.558,.486,.446,false);
+  solid(0,.91,-5.58,.86,1.86,.42,true,false,'',null);
+  for(const [key,{root,tag}] of g.userData.shopStockLabels){
+    if(!Object.hasOwn(site.inventory.stock,key))throw new Error('Unlisted shop item '+key);
+    for(const o of [root,tag]){
+      const box=new THREE.Box3().setFromObject(o);
+      site.productSight.push({key,bounds:box.clone().expandByScalar(o===tag?.018:.045)});
+      site.viewSolids.push(box);
     }
-  });
-  // Batch repeated timber boards and fittings by material instead of
-  // paying one draw call per board; wall proxies remain independent.
-  const groups=new Map(),windowFrameBatches=[];g.userData.detailBatches=[];g.userData.detailVisible=true;
-  for(const m of g.children.filter(o=>o.geometry===cube&&!o.material.transparent)){
-    const detail=!!m.userData.shopDetail,receiveShadow=m.receiveShadow,key=m.material.uuid+':'+Number(detail)+':'+Number(receiveShadow);
-    if(!groups.has(key))groups.set(key,{material:m.material,detail,receiveShadow,parts:[]});
-    m.updateMatrix();groups.get(key).parts.push(m);
+    const label=tag.clone();label.userData.shopPackage=true;panels.add(label);
+    const product=root.clone(false);
+    for(const part of root.children)if(part.name!=='shop-selection')product.add(part.clone(true));
+    panels.add(product);
   }
-  for(const {material,detail,receiveShadow,parts} of groups.values()){
-    const batch=new THREE.InstancedMesh(cube,material,parts.length);
-    batch.name=detail?'shop-detail-batch':'shop-fittings';batch.receiveShadow=receiveShadow;
-    batch.userData.surfaceImpact=material===palette.metal||material===palette.brass?'metal':'wood';
-    parts.forEach((m,i)=>{
-      batch.setMatrixAt(i,m.matrix);
-      if(m.userData.impactWall)Object.assign(m.userData.impactWall,{mesh:batch,transform:m.matrix.clone()});
-      g.remove(m);
-    });
-    batch.instanceMatrix.needsUpdate=true;g.add(batch);
-    if(detail)g.userData.detailBatches.push(batch);
-    if(parts.some(m=>m.userData.windowFrame))windowFrameBatches.push(batch);
+  for(const {mesh} of g.userData.shopSigns)panels.add(mesh.clone());
+  const cover=new THREE.Group();cover.name=roof.name;panels.add(cover);
+  for(const s of [-1,1]){
+    const face=new THREE.Mesh(new THREE.BoxGeometry(15.31,.18,6.293),p.trim);
+    face.position.set(0,5.356,mid+s*2.89);face.rotation.x=s*.396;cover.add(face);
+    const triangle=new THREE.Shape();triangle.moveTo(-depth/2,0);triangle.lineTo(depth/2,0);triangle.lineTo(0,2.14);triangle.closePath();
+    const end=new THREE.Mesh(new THREE.ShapeGeometry(triangle),p.wood);
+    end.position.set(s*half,eaves,mid);end.rotation.y=s*Math.PI/2;cover.add(end);
   }
-  for(const window of windows)window.parts=[window.mesh,...windowFrameBatches];
-  const pivot=ForestHunter.assets.createShopDoor(THREE,palette,SHOP_DOOR_WIDTH);
-  pivot.position.set(-1.55,0,3.5);g.add(pivot);
-  site.door={pivot,angle:0,target:0,blocked:false};
-  // Placement anchor stays independent of the model, for future interior variants.
-  const keeper=ForestHunter.assets.createShopkeeper(THREE,id);
-  keeper.root.position.set(keeperX,keeperY,keeperZ);g.add(keeper.root);site.keeper=keeper;
-  site.counterTop=counterTop;
-  // A body proxy entirely behind the counter; no changes to the customer aisle.
-  const center=new THREE.Vector3(x+keeperX,base+keeperY+.90,z+keeperZ);
-  const half=new THREE.Vector3(.43,.93,.20);
-  shopWalls.push({box:new THREE.Box3(center.clone().sub(half),center.clone().add(half)),walk:true});
-  site.animalBarrier=new THREE.Box3(new THREE.Vector3(x-4.27,base,z-3.75),new THREE.Vector3(x+4.27,top,z+3.75));
-  scene.add(g);site.id=id;site.mesh=g;updateShopStockLabels(site);
+  site.collapse=assets.prepareShopCollapse(THREE,panels,p,environment.groundHeight);
+  site.roof={group:roof,site};site.roofBounds=new THREE.Box3().setFromObject(roof);
 }
-// Exact piecewise-linear height of the shop's 24x24 floor grid, matching
-// Three.PlaneGeometry's triangle diagonal. Outside it retain terrain.
-function playerFloorHeight(x,z){
+function onShopDeck(s,x,z,pad=0){
+  return Math.abs(x-s.x)<arsenalPlan.half+pad&&z-s.z>arsenalPlan.back-pad&&z-s.z<5.55+pad;
+}
+function walkSurfaceHeight(x,z){
   let ground=environment.groundHeight(x,z);
-  for(const s of shops){
-    const u=(x-s.x+3.85)/7.7*24,v=(z-s.z+3.35)/6.7*24;
-    if(u<0||u>24||v<0||v>24||!s.floorSamples)continue;
-    const i=Math.min(23,Math.floor(u)),j=Math.min(23,Math.floor(v)),a=u-i,b=v-j,k=j*25+i,f=s.floorSamples;
-    const y=a+b<=1?f[k]+a*(f[k+1]-f[k])+b*(f[k+25]-f[k]):
-      f[k+26]+(1-a)*(f[k+25]-f[k+26])+(1-b)*(f[k+1]-f[k+26]);
-    ground=Math.max(ground,y);
-  }
-  return ground+CFG.playerHeight;
+  for(const s of shops)if(onShopDeck(s,x,z))ground=Math.max(ground,s.base);
+  return ground;
 }
+function playerFloorHeight(x,z){return walkSurfaceHeight(x,z)+CFG.playerHeight;}
 function playerShopCeiling(p){
   let y=Infinity;
   for(const s of shops){
+    if(!onShopDeck(s,p.x,p.z,.2))continue;
     const x=Math.abs(p.x-s.x),z=p.z-s.z;
-    if(x<4.2&&Math.abs(z)<3.7)y=Math.min(y,s.top-.28);
-    // Closed/open door both retain a solid lintel above the opening.
-    if(x<1.95&&Math.abs(z-3.5)<.38)y=Math.min(y,s.base+3.15-.20);
-    // Exposed ceiling beams and lamps.
-    if(x<3.9&&[-2.5,0,2.5].some(t=>Math.abs(z-t)<.23))
-      y=Math.min(y,s.top-(x<.58?.70:.48));
+    y=Math.min(y,s.top-.37);
+    if(x<1.95&&Math.abs(z-3.5)<.38)y=Math.min(y,s.base+2.95);
+    if(Math.abs(x-2.16)<.58&&(Math.abs(z+2.62)<.58||Math.abs(z-1.49)<.58))y=Math.min(y,s.base+2.57);
   }
   return y;
 }
@@ -3071,24 +4150,19 @@ function shopViewMeshBoxes(root,space=null){
   return boxes;
 }
 function shopFloorIntersects(s,b){
-  const x0=Math.max(0,Math.floor((b.min.x-s.x+3.85)/7.7*24));
-  const x1=Math.min(24,Math.ceil((b.max.x-s.x+3.85)/7.7*24));
-  const z0=Math.max(0,Math.floor((b.min.z-s.z+3.35)/6.7*24));
-  const z1=Math.min(24,Math.ceil((b.max.z-s.z+3.35)/6.7*24));
-  if(x0>x1||z0>z1)return false;
-  for(let j=z0;j<=z1;j++)for(let i=x0;i<=x1;i++)if(b.min.y<=s.floorSamples[j*25+i]+.012)return true;
-  return false;
+  return b.min.y<=s.base+.012&&b.min.x<=s.x+arsenalPlan.half&&b.max.x>=s.x-arsenalPlan.half&&
+    b.min.z<=s.z+5.55&&b.max.z>=s.z+arsenalPlan.back;
 }
 function nearbyViewShops(){
   const p=playerObj.position;
-  return shops.filter(s=>Math.abs(p.x-s.x)<8.5&&Math.abs(p.z-s.z)<8);
+  return shops.filter(s=>onShopDeck(s,p.x,p.z,3));
 }
 function shopViewObstacles(sites){
   return sites.map(s=>{
-    s.door.pivot.updateWorldMatrix(true,true);
+    s.door.pivot.updateWorldMatrix(true,true);s.door.right.updateWorldMatrix(true,true);
     const inverse=s.door.pivot.matrixWorld.clone().invert();
     return {site:s,solids:s.viewSolids.concat(shopViewMeshBoxes(s.keeper.root)),inverse,
-      door:shopViewMeshBoxes(s.door.pivot,inverse).map(b=>b.expandByScalar(.012))};
+      door:s.door.broken?[]:shopViewMeshBoxes(s.door.pivot,inverse).concat(shopViewMeshBoxes(s.door.right,inverse)).map(b=>b.expandByScalar(.012))};
   });
 }
 function shopViewPoseClear(root,obstacles){
@@ -3107,38 +4181,57 @@ function withShopViewClearance(render){
   const root=gpsVisual?.visible?gpsVisual:P.weapons[P.curWeapon]?.model;
   if(!sites.length||!root?.visible)return render();
   const obstacles=shopViewObstacles(sites),position=root.position.clone(),quaternion=root.quaternion.clone();
-  const visible=root.visible;
+  const visible=root.visible,scale=root.scale.clone(),near=camera.near;
   try{
+    // At a shop wall preserve the glass centre and angular size. Compress
+    // the whole view about the camera only during this draw, never the shot.
+    if(root.renderOptic&&root.userData.pose.aim>.5){
+      for(const ratio of [1,.75,.5,.32,.2,.125]){
+        root.position.copy(position).multiplyScalar(ratio);
+        root.scale.copy(scale).multiplyScalar(ratio);
+        if(!shopViewPoseClear(root,obstacles))continue;
+        if(ratio<1){camera.near=near*ratio;camera.updateProjectionMatrix();}
+        return render();
+      }
+      root.visible=false;
+      return render();
+    }
     // First keep the original pose; then progressively retract/lower it.
     // A close wall, floor, shelf or register can leave no safe visible pose.
     // In that case stow the viewmodel for this frame instead of intersecting.
     const poses=[[0,0,0],[.12,.025,.10],[.24,.055,.20],[.36,.09,.30],[.48,.13,.42]];
     let clear=false;
+    const browsing=highlightedProduct&&root!==gpsVisual&&!P.aiming;
     for(const [back,down,tilt] of poses){
-      root.position.copy(position);root.position.z+=back;root.position.y-=down;
-      root.quaternion.copy(quaternion);if(tilt)root.rotateX(-tilt);
+      root.position.copy(position);root.position.z+=back;root.position.y-=down+(browsing?.112:0);
+      root.quaternion.copy(quaternion);if(tilt||browsing)root.rotateX(-tilt-(browsing?.09:0));
       if(shopViewPoseClear(root,obstacles)){clear=true;break;}
     }
     root.visible=clear;
     return render();
   }finally{
     root.position.copy(position);root.quaternion.copy(quaternion);root.visible=visible;
+    root.scale.copy(scale);
+    if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix();}
     root.updateWorldMatrix(true,true);
   }
 }
-function shopFootprint(x,z){return shops.some(s=>Math.abs(x-s.x)<4.5&&Math.abs(z-s.z)<4);}
+function shopFootprint(x,z){return shops.some(s=>onShopDeck(s,x,z,.45));}
 function insideShop(){
-  if(!playerObj)return null;
-  const {x,y,z}=playerObj.position;
-  return shops.find(s=>Math.abs(x-s.x)<3.15&&z-s.z>-1.75&&z-s.z<2.9&&y<s.top)||null;
+  return playerObj?shops.find(s=>withinShop(s,playerObj.position))||null:null;
 }
 function doorVector(angle,x,z){const c=Math.cos(angle),s=Math.sin(angle);return [c*x-s*z,s*x+c*z];}
-function doorLocal(shop,x,z,angle=shop.door.angle){return doorVector(angle,x-shop.x+1.55,z-shop.z-3.5);}
+function doorLocal(shop,x,z,angle=shop.door.angle,side=1){
+  return doorVector(angle,(x-shop.x)*side+SHOP_DOOR_WIDTH,z-shop.z-arsenalPlan.front);
+}
 // Conservative swept angular clearance in the door's rotating frame.
 // Each coordinate is sinusoidal: endpoints and internal extrema bound
 // the whole arc, so contact on the opposite face does not freeze opening.
 function shopDoorArcClear(s,p,pad,next,from=s.door.angle){
-  const [x0,z0]=doorLocal(s,p.x,p.z,from),[x1,z1]=doorLocal(s,p.x,p.z,next);
+  return [1,-1].every(side=>shopLeafClear(s,p,pad,next,from,side));
+}
+function shopLeafClear(s,p,pad,next,from,side){
+  const [x0,z0]=doorLocal(s,p.x,p.z,from,side),[x1,z1]=doorLocal(s,p.x,p.z,next,side);
   let minX=Math.min(x0,x1),maxX=Math.max(x0,x1),minZ=Math.min(z0,z1),maxZ=Math.max(z0,z1);
   const r=Math.hypot(x0,z0);
   if(z0*z1<0){if(x0>0)maxX=r;else minX=-r;}
@@ -3160,9 +4253,9 @@ function shopDoorActorsClear(s,next,from=s.door.angle){
 function shopDoorOpeningTarget(s){
   const d=s.door,limit=Math.abs(SHOP_DOOR_ANGLE);
   if(Math.abs(d.angle)>1e-8)return Math.sign(d.angle)*limit;
-  const preferred=playerObj.position.z>=s.z+3.5?limit:-limit;
-  // Prefer opening away from the player, but allow the other side when
-  // an animal or other actor occupies the preferred swing.
+  // Positive Y rotation swings into the shop. Retain the safe alternative
+  // if the inward arc is occupied, including when leaving the shop.
+  const preferred=limit;
   const pathClear=target=>{
     const n=Math.ceil(Math.abs(target)/.025);
     for(let i=0;i<n;i++)if(!shopDoorActorsClear(s,target*(i+1)/n,target*i/n))return false;
@@ -3174,9 +4267,17 @@ function shopDoorOpeningTarget(s){
 // Keep the hinged pivot's actual local matrix in sync with collision.
 function setShopDoorAngle(d,angle){
   d.angle=angle;d.pivot.rotation.y=angle;d.pivot.updateMatrix();
+  d.right.rotation.y=-angle;d.right.updateMatrix();
 }
 function updateShopDoors(dt){
-  for(const s of shops){const d=s.door;if(d.angle===d.target){d.blocked=false;continue;}
+  for(const s of shops){
+    const d=s.door;
+    if(d.lead&&(!boarContactActive(d.lead)||d.lead.trappedBy||d.lead.stunTimer>0||
+        (d.lead.mesh.position.z-s.z-arsenalPlan.front)*d.laneSide<-.34))d.lead=null;
+    d.damage.update(dt);
+    d.cooldown=Math.max(0,d.cooldown-dt);
+    if(d.broken)continue;
+    if(d.angle===d.target){d.blocked=false;continue;}
     let budget=menu.prefs.reduced?Math.PI:dt*SHOP_DOOR_SPEED;
     while(budget>1e-8&&Math.abs(d.target-d.angle)>1e-8){
       let step=Math.min(.025,budget,Math.abs(d.target-d.angle)),next=d.angle;
@@ -3217,7 +4318,10 @@ function shopOfferReason(kind,type,offer){
   return 'shopUnavailable';
 }
 function updateShopStockLabels(s){
-  if(ForestHunter.assets.updateShopStockLabels(s.mesh,menu.prefs.language,s.inventory.stock,key=>shopItemName(...key.split(':'),true),count=>gameText('shopStock',{count})))sceneDirty=true;
+  s.discount=shopReputationDiscount(P);
+  if(ForestHunter.assets.updateShopStockLabels(s.mesh,menu.prefs.language,s.inventory.stock,
+    key=>shopItemName(...key.split(':'),true),count=>gameText('shopStock',{count}),
+    key=>stockOffer(P,s.inventory,...key.split(':')).price))sceneDirty=true;
 }
 function productRayDistance(ray,bounds){
   if(bounds.containsPoint(ray.origin))return 0;
@@ -3232,10 +4336,10 @@ function shopProductHit(s){
     if(distance<nearest){nearest=distance;key=p.key;}
   }
   if(!key)return null;
-  // Actual pre-batch mesh bounds, not oversized locomotion proxies, protect
-  // the line of sight. Dynamic NPC/door geometry is checked only on a hit.
+  // Use individual dividers and furniture for sight lines. Check moving
+  // geometry only when a model or its price tag is in range.
   for(const box of s.sightBlockers)if(productRayDistance(_shopProductRay,box)<nearest-.001)return null;
-  for(const root of [s.door.pivot,s.keeper.root]){
+  for(const root of s.door.broken?[s.keeper.root]:[s.door.pivot,s.door.right,s.keeper.root]){
     for(const box of shopViewMeshBoxes(root))if(productRayDistance(_shopProductRay,box)<nearest-.001)return null;
   }
   return {shop:s,kind:'product',key,distance:nearest};
@@ -3246,20 +4350,73 @@ function shopInteraction(){
   const s=insideShop();
   if(s){
     const product=shopProductHit(s);if(product)return product;
-    if(Math.abs(p.x-s.x)<2.2&&p.z-s.z<.15)return {shop:s,kind:'counter'};
+    if(Math.abs(p.x-s.x)<2.8&&p.z-s.z< -2.52&&p.z-s.z> -4.30)return {shop:s,kind:'counter'};
   }
   for(const s of shops){
-    const [x,z]=doorLocal(s,p.x,p.z),near=Math.hypot(x-Math.max(0,Math.min(SHOP_DOOR_WIDTH,x)),z);
+    if(s.door.broken)continue;
+    const near=Math.min(...[1,-1].map(side=>{
+      const [x,z]=doorLocal(s,p.x,p.z,s.door.angle,side);
+      return Math.hypot(x-Math.max(0,Math.min(SHOP_DOOR_WIDTH,x)),z);
+    }));
     const frameNear=Math.hypot(Math.max(0,Math.abs(p.x-s.x)-1.55),p.z-s.z-3.5);
     if(Math.min(near,frameNear)<2.05&&Math.abs(p.x-s.x)<3.4&&Math.abs(p.z-s.z-3.5)<3.5)return {shop:s,kind:'door'};
   }
   return null;
 }
 function shopInteractKey(){return menu.keyAction('KeyE')?'F4':'KeyE';}
-function updateShopkeepers(dt){
+function clearKeeperWarning(){
+  audio.stopKeeper();
+  const msg=document.getElementById('msg');
+  if(msg._gameMessage?.key==='shopDoorWarning'){
+    clearTimeout(msg._t);msg.style.opacity=0;msg._gameMessage=null;
+    msg.classList.remove('keeper-warning');
+  }
+}
+const SHOP_WARNING_SECONDS=7,SHOP_GUIDE_SECONDS=10;
+const shopGuide=createShopGuideState(SHOP_GUIDE_SECONDS);
+function updateShopGuide(){
+  const el=document.getElementById("shop-guide");if(!el)return;
+  el.hidden=!shopGuide.isVisible(shops,gameStarted,gamePaused,gameOver,insideShop);
+  // Model evaluates insideShop lazily and keeps the remaining active time.
+  if(el.hidden)return;
+  const signature=menu.prefs.language+"/"+shopInteractKey();
+  if(el.dataset.guide!==signature){
+    el.children[0].textContent=gameText("shopGuideTitle");
+    el.children[1].textContent=gameText("shopGuideSteps");
+    el.children[2].textContent=gameText(shopInteractKey()==="KeyE"?"shopGuideKeyE":"shopGuideKeyF4");
+    el.dataset.guide=signature;
+  }
+}
+function updateShopkeepers(dt,elapsed=dt){
   const player=playerObj.position;
   for(const s of shops){
-    const near=shopSheltered(player)&&Math.abs(player.x-s.x)<3.86&&Math.abs(player.z-s.z)<3.37;
+    const near=withinShop(s,player);
+    // Start on entry, excluding the frame spent crossing the threshold.
+    // Count active time even on slow frames. Trading and pause stop this loop.
+    if(!s.visiting&&near&&player.z-s.z<2.9){
+      s.visiting=true;snd('shopBell');audio.setIndoor(true);
+      shopGuide.enter(s);
+      ForestHunter.assets.greetCustomer(s.keeper,menu.prefs.reduced);
+      s.doorWait=0;
+    }else if(s.visiting){
+      shopGuide.advance(s,elapsed);
+      if(player.z-s.z>arsenalPlan.front+.14||Math.abs(player.x-s.x)>arsenalPlan.half||player.z-s.z<arsenalPlan.back){
+        s.visiting=false;audio.setIndoor(false);
+      }
+      if(!s.visiting||s.door.broken||s.door.angle===0){
+        if(s.warned&&s.doorWait>0)clearKeeperWarning();
+        s.doorWait=0;
+        if(!s.visiting)s.warned=false;
+      }else if(!s.warned){
+        s.doorWait+=elapsed;
+        // A closing door may still reverse if the doorway is occupied.
+        if(near&&s.door.target!==0&&s.doorWait+1e-9>=SHOP_WARNING_SECONDS){
+          s.warned=true;
+          showMsg(gameMessage('shopDoorWarning',{keeper:gameMessage('shopKeeper'+s.id)}),3800);
+          audio.warnDoor(menu.prefs.language);
+        }
+      }
+    }
     ForestHunter.assets.updateShopkeeper(s.keeper,dt,player,near,menu.prefs.reduced);
   }
   updateShopVisuals();
@@ -3270,13 +4427,13 @@ function updateShopVisuals(){
   const radius=quality==='low'?28:quality==='medium'?60:95;
   let lit=null;
   for(const s of shops){
-    if(restockShop(s.inventory,runSeconds))updateShopStockLabels(s);
+    if(restockShop(s.inventory,runSeconds)||s.discount!==shopReputationDiscount(P))updateShopStockLabels(s);
     const dx=player.x-s.x,dz=player.z-s.z;
     // Hysteresis prevents flicker at the detail boundary; structural meshes,
     // doors, stock, signs and NPCs are never removed by this visual LOD.
     const limit=radius+(s.mesh.userData.detailVisible?5:0),visible=dx*dx+dz*dz<limit*limit;
     if(s.mesh.userData.detailVisible!==visible){s.mesh.userData.detailVisible=visible;for(const b of s.mesh.userData.detailBatches)b.visible=visible;sceneDirty=true;}
-    if(Math.abs(dx)<3.86&&Math.abs(dz)<3.37&&player.y<s.top)lit=s;
+    if(withinShop(s,player))lit=s;
   }
   if(!shopInteriorLight)return;
   const enabled=quality!=='low'&&PERF.adaptiveLevel<2&&!!lit;
@@ -3284,53 +4441,221 @@ function updateShopVisuals(){
     shopInteriorLight.visible=enabled;shopLightSite=lit;
     if(lit){
       shopInteriorLight.position.set(lit.x,lit.top-.65,lit.z-.7);
-      shopInteriorLight.color.setHex(ForestHunter.assets.shopArchitecture(lit.id).light);
+      shopInteriorLight.color.setHex(0xffe0b0);
       shopInteriorLight.updateMatrix();
     }
     sceneDirty=true;
   }
 }
+let highlightedProduct=null;
 function updateShopInteraction(){
+  updateShopGuide();
   const el=document.getElementById('shop-interact');if(!el)return;
-  const hit=gameStarted&&!gamePaused&&!gameOver?shopInteraction():null;
+  const playing=gameStarted&&!gamePaused&&!gameOver;
+  const hit=playing?shopInteraction():null;
+  const focus=hit?.kind==='product'?hit.shop.mesh.userData.shopStockLabels.get(hit.key):null;
+  if(focus!==highlightedProduct){
+    for(const entry of [highlightedProduct,focus])if(entry)entry.border.visible=entry.outline.visible=entry===focus;
+    highlightedProduct=focus;sceneDirty=true;
+  }
+  const dot=document.getElementById('shop-dot');
+  dot.hidden=!playing||!insideShop()||gpsRequested;
+  dot.classList.toggle('selected',!!focus);
   el.hidden=!hit;
-  if(hit){
-    const key=shopInteractKey().replace('Key','');let label;
-    if(hit.kind==='product'){
-      const [kind,type]=hit.key.split(':'),offer=stockOffer(P,hit.shop.inventory,kind,type);
-      label=gameText('shopInspect',{key,name:shopItemName(kind,type,true),price:offer.price,stock:offer.stock,status:gameText(shopOfferReason(kind,type,offer))});
-    }else{
-      const message=hit.kind==='counter'?'shopKeeperTrade':hit.shop.door.blocked?'shopDoorBlocked':hit.shop.door.target===0?'shopDoorOpen':'shopDoorClose';
-      label=gameText(message,{key,keeper:gameText('shopKeeper'+hit.shop.id)});
-    }
+  if(!hit){el.removeAttribute('data-product');return;}
+  const key=shopInteractKey().replace('Key','');
+  if(focus){
+    const [kind,type]=hit.key.split(':'),offer=stockOffer(P,hit.shop.inventory,kind,type);
+    const reason=shopOfferReason(kind,type,offer);
+    const signature=[key,hit.key,offer.price,offer.stock,reason,menu.prefs.language,kind==='health'?Math.ceil(P.hp):0].join('/');
+    if(el.dataset.product===signature)return;
+    const w=WDEFS[type],name=shopItemName(kind,type);
+    const stat=kind==='weapon'?gameText(type==='mine'?'shopMineStats':'shopWeaponStats',{damage:w.dmg,capacity:w.mag}):
+      kind==='health'?gameText('health',{hp:Math.ceil(P.hp),max:P.maxHp}):gameText('shopCategory.ammo');
+    const line=(tag,text)=>{const node=document.createElement(tag);node.textContent=text;return node;};
+    const action=line('span','');
+    action.append(line('kbd',key),gameText('shopBuy',{price:offer.price}));
+    if(!offer.available)action.append(' · '+gameText(reason));
+    el.dataset.product=signature;el.classList.toggle('unavailable',!offer.available);
+    el.replaceChildren(line('strong',name),line('small',stat+'  ·  '+gameText('shopStock',{count:offer.stock})),action);
+  }else{
+    el.removeAttribute('data-product');
+    const message=hit.kind==='counter'?'shopKeeperTrade':hit.shop.door.blocked?'shopDoorBlocked':hit.shop.door.target===0?'shopDoorOpen':'shopDoorClose';
+    const label=gameText(message,{key,keeper:gameText('shopKeeper'+hit.shop.id)});
     if(el.textContent!==label)el.textContent=label;
   }
 }
 function interactShop(){
   const hit=shopInteraction();if(!hit)return;
-  if(hit.kind==='counter'||hit.kind==='product')openShop(hit.shop);
-  else{const s=hit.shop,d=s.door;d.target=d.target===0||(d.blocked&&Math.abs(d.angle)<1e-8)?shopDoorOpeningTarget(s):0;d.blocked=false;}
+  if(hit.kind==='product'){
+    const [kind,type]=hit.key.split(':'),offer=stockOffer(P,hit.shop.inventory,kind,type);
+    if(!offer.available){showMsg(gameMessage(shopOfferReason(kind,type,offer)),1250);updateShopInteraction();return;}
+    if(completeShopPurchase([{kind,type,quantity:1,price:offer.price}],hit.shop.id,hit.shop)){
+      addFeed(gameMessage('shopPurchased',{name:shopItemName(kind,type,true),count:1,price:offer.price}));
+      ForestHunter.assets.greetCustomer(hit.shop.keeper,menu.prefs.reduced);
+      updateHUD();updateShopInteraction();
+    }
+  }else if(hit.kind==='counter')openShop(hit.shop);
+  else{const d=hit.shop.door;d.target=d.target===0||(d.blocked&&Math.abs(d.angle)<1e-8)?shopDoorOpeningTarget(hit.shop):0;d.blocked=false;}
 }
-function shopSheltered(p){return shops.some(s=>Math.abs(p.x-s.x)<3.86&&Math.abs(p.z-s.z)<3.37&&p.y<s.top);}
-// Route ordinary pursuers around solid walls to the real front opening.
-// Never teleport or waive door/wall/furniture collision; the existing swept
-// movement decides whether each step can actually be taken.
-function shopPursuitWaypoint(boar,pp,dist){
-  if(boar.isBoss)return null;
-  const p=boar.mesh.position;
-  const s=shops.find(s=>Math.abs(pp.x-s.x)<3.86&&Math.abs(pp.z-s.z)<3.37&&pp.y<s.top);
-  if(!s||Math.abs(p.x-s.x)>18||Math.abs(p.z-s.z)>18||shopSheltered(p))return null;
-  if(dist<boar.attackRange&&!shopBlocksAttack(p,pp))return null;
-  const x=p.x-s.x,z=p.z-s.z,center=.17;
-  const point=(a,b)=>({x:s.x+a,z:s.z+b});
-  if(z<-4.7&&Math.abs(x)<5.55)return point(x<0?-5.7:5.7,z);
-  if(z<4.8&&Math.abs(x)>2)return point(x<0?-5.7:5.7,5.2);
-  if(z>3.7&&Math.abs(x-center)>.09)return point(center,5.2);
-  return point(center,2.9);
+function withinShop(s,p){
+  return Math.abs(p.x-s.x)<arsenalPlan.half-.14&&p.z-s.z>arsenalPlan.back+.14&&p.z-s.z<arsenalPlan.front-.14&&p.y<s.top;
+}
+function shopSheltered(p){return shops.some(s=>withinShop(s,p));}
+function boarStrikeClear(p,pp){
+  return !shopBlocksAttack(p,pp)&&solidSweepFraction(p.x,p.z,pp.x-p.x,pp.z-p.z)===1;
+}
+// Estimate intent only from consecutive simulation positions. Reject jumps,
+// check both lines of travel and give up the lead near corners and doorways.
+function trackBoarTarget(b,pp,d,dt){
+  if(b.state!==BS.CHASE&&b.state!==BS.CHARGE||dt<=0){b.track=null;return null;}
+  const t=b.track??={x:pp.x,z:pp.z,vx:0,vz:0};
+  const u=(pp.x-t.x)/dt,v=(pp.z-t.z)/dt,k=1-Math.exp(-dt*8);
+  t.x=pp.x;t.z=pp.z;
+  if(u*u+v*v>225){t.vx=t.vz=0;return null;}
+  t.vx+=(u-t.vx)*k;t.vz+=(v-t.vz)*k;
+  if(d<5||d>34||t.vx*t.vx+t.vz*t.vz<1||b.route||shopSheltered(pp))return null;
+  const p=b.mesh.position,time=Math.min(b.variantKey==='runner'?.59:.41,(d-4)*.078);
+  const x=t.vx*time,z=t.vz*time,dx=pp.x+x-p.x,dz=pp.z+z-p.z;
+  if(solidSweepFraction(pp.x,pp.z,x,z)<1||solidSweepFraction(p.x,p.z,dx,dz,boarSolidExtra(b))<1)return null;
+  return new THREE.Vector3(dx,0,dz);
+}
+// Follow a verified route until it is blocked or the goal moves away.
+function routeBoar(b,goal,dt,indoors){
+  const p=b.mesh.position,extra=boarSolidExtra(b);
+  const clear=(x,z,u,v)=>solidSweepFraction(x,z,u-x,v-z,extra)===1;
+  let nav=b.route;
+  if(nav){
+    nav.life-=dt;
+    const node=nav.path[0];
+    if(node){
+      const d=Math.hypot(node.x-p.x,node.z-p.z);
+      if(d<.09){nav.path.shift();nav.best=Infinity;nav.stall=0;if(!nav.path.length)nav.life=0;}
+      else if(d<nav.best-.035){nav.best=d;nav.stall=0;}
+      else nav.stall+=dt;
+    }
+    if(nav.life<=0||nav.stall>.72||Math.hypot(nav.x-goal.x,nav.z-goal.z)>(indoors?.55:2.1))nav=null;
+  }
+  if(nav?.path.length){
+    const next=nav.path[0];
+    if(clear(p.x,p.z,next.x,next.z))return next;
+    nav=null;
+  }
+  if(clear(p.x,p.z,goal.x,goal.z)){b.route=null;return goal;}
+  if(nav)return goal;
+  const path=findBoarRoute(p,goal,clear,indoors?.65:1.15,indoors?560:310);
+  b.route={path,x:goal.x,z:goal.z,life:path.length?4:.46,best:Infinity,stall:0};
+  return path[0]||goal;
+}
+// Maximum forward extent of the posed snout during the strike, scaled
+// with the animal, plus the fixed thickness of the door's centre stile.
+function shopRamReach(b){
+  const nose=b.isBoss?1.63:b.variantKey==='armored'?1.75:1.775;
+  return nose*b.mesh.scale.x+.078;
+}
+function pursuitWaypoint(b,pp,dist,dt){
+  if(b.state!==BS.CHASE&&b.state!==BS.CHARGE&&b.state!==BS.ATTACK)return null;
+  const p=b.mesh.position;
+  const inside=shops.find(s=>withinShop(s,p)),target=shops.find(s=>withinShop(s,pp));
+  const site=inside!==target&&(inside||target);
+  // A committed charge stays straight, even if the player sidesteps it.
+  if(!site&&b.state===BS.CHARGE)return null;
+  if(dist<b.attackRange&&boarStrikeClear(p,pp)&&(!site||site.door.broken||Math.abs(site.door.angle)>1.53)){
+    b.route=null;return null;
+  }
+  if(site){
+    const door=site.door,front=site.z+arsenalPlan.front,side=inside?-1:1;
+    const x=p.x-site.x,z=(p.z-front)*side,extra=boarSolidExtra(b);
+    const open=door.broken||solidSweepFraction(site.x,front+1.6,0,-3.2,extra)===1;
+    // Reserve the entire pinch point. A stable tie-break matters when two
+    // equal-speed animals reach opposite jambs together. A disabled leader
+    // releases the lane as soon as the next animal evaluates its path.
+    const queued=o=>{
+      if(!o||!boarContactActive(o)||o.trappedBy||o.stunTimer>0||
+        o.state!==BS.CHASE&&o.state!==BS.ATTACK&&o.state!==BS.CHARGE)return false;
+      const pos=o.mesh.position;
+      return Math.abs(pos.x-site.x)<1.86&&(pos.z-front)*side>-.34&&(pos.z-front)*side<4.8;
+    };
+    if(door.laneSide!==side||!queued(door.lead)||!boars.includes(door.lead)){
+      door.laneSide=side;door.lead=null;
+      let distance=Infinity;
+      for(const o of boars)if(queued(o)){
+        const pos=o.mesh.position,d=Math.hypot(pos.x-site.x,pos.z-front);
+        if(d<distance){distance=d;door.lead=o;}
+      }
+    }
+    if(door.lead&&door.lead!==b){
+      const lane=x<0?-1:1;
+      const waiting=side>0?{x:site.x+lane*2.7,z:front+6.05}:{x:site.x+lane*1.04,z:front-5.8};
+      return routeBoar(b,waiting,dt,true);
+    }
+    // Do not race an outward-opening leaf into its own swept arc. Back out
+    // while still facing the door, then follow it through when it clears.
+    if(!open&&door.target*side<0&&door.angle!==door.target&&z>0&&z<3.12&&Math.abs(x)<1.86){
+      b.route=null;
+      return {side,backstep:3.12-z};
+    }
+    const reach=shopRamReach(b);
+    const align=side>0?3.58:1.86;
+    const point=d=>({x:site.x,z:front+d*side});
+    if(!open&&Math.abs(x)<.31&&z<=reach+(b.ram?.door===door ? .76 : .12)&&z>0){
+      b.route=null;
+      return {site,side,ram:true,x:site.x,z:front};
+    }
+    // Approach the middle from clear space, then keep the axis through both
+    // hinges. Re-evaluate the moving leaves every step, in either direction.
+    const goal=!open?point(reach):point(-1.63);
+    if(Math.abs(x)>.075&&solidSweepFraction(p.x,p.z,-x,goal.z-p.z,extra)<1&&
+       (z>align-.12||Math.abs(x)>1.6))return routeBoar(b,point(align),dt,true);
+    return routeBoar(b,goal,dt,true);
+  }
+  const near=inside||shops.some(s=>onShopDeck(s,p.x,p.z,4));
+  const dx=pp.x-p.x,dz=pp.z-p.z,d=Math.hypot(dx,dz);
+  const look=d>24?{x:p.x+dx*21/d,z:p.z+dz*21/d}:pp;
+  if(!b.route&&solidSweepFraction(p.x,p.z,look.x-p.x,look.z-p.z,boarSolidExtra(b))===1)return null;
+  const node=routeBoar(b,look,dt,!!near);
+  return node===look&&!b.route?null:node;
+}
+function ramShopDoor(b,approach,dt,pp){
+  const {site:s,side}=approach,d=s.door;
+  const dir=new THREE.Vector3(0,0,-side);
+  const aligned=steerBoar(b,pp,dir,dt,4);
+  if(aligned<.98||d.broken||d.angle!==d.target&&!d.blocked||dt<=0){
+    b.ram=null;return 'turn';
+  }
+  if(b.ram?.door!==d||b.ram.side!==side)b.ram={door:d,side,time:0};
+  const ram=b.ram;
+  ram.time+=dt;
+  // Plant, take a short step back, then drive the shoulders into the panels.
+  // Even the backswing obeys the same collision as the pursuit.
+  const scale=b.mesh.scale.x,p=b.mesh.position;
+  const wind=THREE.MathUtils.smoothstep(ram.time,-.44,-.17)*(1-THREE.MathUtils.smoothstep(ram.time,.22,.44));
+  const reach=shopRamReach(b)+scale*(menu.prefs.reduced?.035:.22)*wind;
+  const dz=THREE.MathUtils.clamp(s.z+arsenalPlan.front+side*reach-p.z,-dt*4,dt*4);
+  p.z+=dz*boarWorldContactFraction(b,pp,0,dz,boarSolidExtra(b));
+  if(ram.time<0)return 'brake';
+  if(ram.time<.44||d.cooldown>0)return 'windup';
+  const power=b.isBoss?42:b.variantKey==='armored'?30:b.variantKey==='runner'?17:b.variantKey==='rabid'?26:21;
+  d.hp=Math.max(0,d.hp-power);d.cooldown=.54;ram.time=-.47;
+  d.broken=d.hp===0;
+  if(d.broken){
+    d.blocked=false;d.target=d.angle;
+    b.ramRecovery=.39;
+    if(s.warned)clearKeeperWarning();
+    s.doorWait=0;
+  }
+  const point=new THREE.Vector3(s.x,s.base+(b.isBoss?1.32:.81),s.z+arsenalPlan.front);
+  sobolSound(d.broken?'doorCrash':d.hp<60?'doorSplit':'doorThud',point,1);
+  ForestHunter.assets.withVisualRandom(()=>d.damage.impact(d.hp,side,menu.prefs.reduced));
+  if(!menu.prefs.reduced)FX.smoke(point,true,-Math.PI/2,d.broken?.72:.29,.36);
+  return 'ram';
 }
 function shopBlocksAttack(from,to){
   const dx=to.x-from.x,dz=to.z-from.z;
-  return shopWalls.some(w=>w.walk&&shopWallStop(from.x,from.z,dx,dz,w.box,0,0,1)<1)||shops.some(s=>{const [x,z]=doorLocal(s,from.x,from.z),[a,b]=doorVector(s.door.angle,dx,dz);return shopWallStop(x,z,a,b,_doorLocalBox,0,0,1)<1;});
+  return shopWalls.some(w=>w.walk&&shopWallStop(from.x,from.z,dx,dz,w.box,0,0,1)<1)||shops.some(s=>!s.door.broken&&[1,-1].some(side=>{
+    const [x,z]=doorLocal(s,from.x,from.z,s.door.angle,side),[a,b]=doorVector(s.door.angle,dx*side,dz);
+    return shopWallStop(x,z,a,b,_doorLocalBox,0,0,1)<1;
+  }));
 }
 function updateShopHud(){
   const el=document.getElementById('shop-hud');if(!el)return;
@@ -3354,7 +4679,7 @@ function toggleGps(fallback=false){
   document.body.classList.remove('gps-fallback');
   if(gpsRequested){stowGps();return;}
   const w=P.weapons[P.curWeapon];
-  if(shooting||aimHeld||w?.reloading||w?.rocketVisualReload)return;
+  if(shooting||aimHeld||w?.reloading||w?.visualReloadLeft)return;
   gpsRequested=true;updateNavigator();
   if(menu.prefs.reduced)updateGpsPose(0);
 }
@@ -3369,36 +4694,32 @@ function updateGpsPose(dt){
   if(w?.model&&wasVisible!==gpsVisual.visible)w.model.visible=!gpsVisual.visible;
 }
 function updateNavigator(){
-  if(!playerObj||!shops.length)return;
+  if(!playerObj)return;
+  if(!shops.length&&gpsCamp<0)gpsCamp=0;
   const pos=playerObj.position;
-  const distance=s=>Math.hypot(s.x-pos.x,s.z+4.4-pos.z);
-  const shop=shops.find(s=>s.id===navigatorTarget)||shops.reduce((a,b)=>distance(a)<=distance(b)?a:b);
+  const shop=selectNavigatorShop(shops,navigatorTarget,pos);
   const camp=gpsCamp>=0?environment.navigationCamps()[gpsCamp]:null;
-  const dx=(camp?camp.x:shop.x)-pos.x,dz=(camp?camp.z:shop.z+4.4)-pos.z;
-  const dist=Math.hypot(dx,dz),angle=Math.atan2(dx,-dz)+playerObj.rotation.y;
-  const bearing=((angle*180/Math.PI+180)%360+360)%360-180;
-  const heading=(((-playerObj.rotation.y*180/Math.PI)%360)+360)%360;
+  const {target,distance,bearing,heading,headingText,statusKey}=buildNavigatorModel(pos,playerObj.rotation.y,shop,camp,gpsCamp);
   const name=camp?gameText('navCamp',{number:gpsCamp+1}):shopName(shop.id);
-  const status=gameText(dist<5?(camp?'navCampArrived':'navArrived'):Math.abs(bearing)<15?'navAhead':Math.abs(bearing)>150?'navBack':bearing<0?'navLeft':'navRight');
-  const label=gameText('navDistance',{distance:Math.round(dist)});
-  const headingText=String(Math.round(heading)%360).padStart(3,'0');
+  const status=gameText(statusKey);
+  const label=gameText('navDistance',{distance});
   const put=(id,value)=>{const el=document.getElementById(id);if(el.textContent!==value)el.textContent=value;};
-  document.getElementById('navigator').dataset.target=String(camp?'camp-'+(gpsCamp+1):shop.id);
+  document.getElementById('navigator').dataset.target=String(target);
   document.getElementById('nav-arrow').style.transform='rotate('+bearing.toFixed(1)+'deg)';
   document.getElementById('nav-compass').style.transform='rotate('+(-heading).toFixed(1)+'deg)';
   put('nav-target',name);put('nav-distance',label);
   put('nav-heading',headingText+'°');put('nav-title',gameText('navTitle'));put('nav-hint',gameText('navDeviceHint'));
   put('nav-status',status);
   if(gpsVisual&&(gpsRequested||gpsAmount>0))gpsVisual.updateScreen({heading:headingText,bearing:Math.round(bearing),target:name,distance:label,status,direct:gameText('navDirect'),hint:gameText('navScreenHint')},SETTINGS.quality==='low');
+  return target;
 }
 function cycleNavigator(camps=false){
-  if(!shops.length)return;
+  if(!shops.length)camps=true;
   if(camps){const count=environment.navigationCamps().length;if(count)gpsCamp=(gpsCamp+1)%count;}
   else {
     if(gpsCamp>=0){gpsCamp=-1;navigatorTarget=0;}
     else {
-      updateNavigator();
-      const current=Number(document.getElementById('navigator').dataset.target)||shops[0].id;
+      const current=Number(updateNavigator())||shops[0].id;
       navigatorTarget=shops[(shops.findIndex(s=>s.id===current)+1)%shops.length].id;
     }
   }
@@ -3445,13 +4766,12 @@ function renderShopItemsBody(list){
     let qty=Math.min(Math.max(1,shopQuantities.get(key)||1),Math.max(1,base.max));
     const offer=stockOffer(P,inventory,kind,type,qty);
     const row=document.createElement('article');row.className='shop-item';row.dataset.item=key;
-    if(key===shopSelectedKey){row.dataset.selected='true';row.tabIndex=-1;}
     const meta=document.createElement('div');meta.className='shop-item-meta';
     const category=document.createElement('small');category.textContent=gameText('shopCategory.'+kind);
     const name=document.createElement('strong');name.textContent=label;
     const stock=document.createElement('span');stock.className='shop-stock';stock.textContent=gameText('shopStock',{count:offer.stock});
     const details=document.createElement('span');details.className='shop-details';
-    if(kind==='weapon'){const w=WDEFS[type];details.textContent=gameText('shopWeaponStats',{damage:w.dmg,capacity:w.mag});}
+    if(kind==='weapon'){const w=WDEFS[type];details.textContent=gameText(type==='mine'?'shopMineStats':'shopWeaponStats',{damage:w.dmg,capacity:w.mag});}
     else if(kind==='ammo'){const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);details.textContent=w?gameText('shopReserve',{count:w.totalAmmo}):gameText('shopRequiresWeapon');}
     else details.textContent=gameText('health',{hp:Math.ceil(P.hp),max:P.maxHp});
     const priceLabel=document.createElement('span');priceLabel.className='shop-details';priceLabel.textContent=gameText('shopPrice',{price:offer.price});
@@ -3478,19 +4798,14 @@ function renderShopItemsBody(list){
     actions.append(button,addCart);row.append(meta,actions);list.append(row);
   }
   for(const type of Object.keys(SHOP_PRICES))if(type!=='pistol')add('weapon',type,shopItemName('weapon',type));
-  for(const type of Object.keys(SHOP_AMMO)){
-    const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);
-    if(w||shopSelectedKey==='ammo:'+type)add('ammo',type,shopItemName('ammo',type));
-  }
+  for(const type of Object.keys(SHOP_AMMO))add('ammo',type,shopItemName('ammo',type));
   add('health','medkit',shopItemName('health','medkit'));
   if(!list.children.length){const empty=document.createElement('p');empty.className='shop-empty';empty.textContent=gameText('shopEmpty');list.append(empty);}
 }
 function shopTradeLegal(){return !!(shopOpen&&gameStarted&&!gameOver&&gamePaused&&activeShop&&insideShop()===activeShop);}
 function purchaseQuote(entries,shopId){
   if(!shopTradeLegal()||activeShop.id!==shopId)return {ok:false,reason:'shopCartInvalid'};
-  const inventory={...activeShop.inventory,stock:{...activeShop.inventory.stock}};
-  restockShop(inventory,runSeconds);
-  return {...shopPurchasePlan(P,inventory,entries,shopId),nextRestock:inventory.nextRestock};
+  return shopPurchaseQuote(P,activeShop.inventory,entries,shopId,runSeconds);
 }
 function recordShopTrade(operation,shopId,lines,total){
   shopHistory.push({sequence:++shopHistorySequence,shopId,operation,total,lines:lines.map(({kind,type,quantity,price})=>({kind,type,quantity,price}))});
@@ -3512,7 +4827,7 @@ function renderShopHistory(list){
 // Small cached catalog schematics; no WebGL renderer, scene or texture allocation.
 const shopPreviewCache=new Map();
 const shopPreviewShapes={
-  pistol:'M10 15H46V23H29L25 39H15L19 23H10Z',
+  pistol:'M6 14H11V12H15V14H39V12H43V14H50V22H34L31 28H23L20 39H9L14 23H6ZM24 23L23 26H30L31 23Z',
   smg:'M4 20L13 16H34V13H53V17H71V22H53L49 29H38L35 39H27L29 28H14L4 34Z M38 25H57V31H38Z',
   shotgun:'M3 32L20 21H40V16H77V20H49V25H25L10 38Z M39 23H59V29H39Z',
   rifle:'M3 32L18 19H44V15H74V20H47V24H39L42 34L35 39L29 25H24L19 35H13L16 25L7 36Z',
@@ -3520,7 +4835,7 @@ const shopPreviewShapes={
   crossbow:'M4 28H70V32H30L25 41H19L21 32H4Z M54 10L78 25L54 44L60 27Z M48 24H73V27H48Z',
   bazooka:'M4 15H69L78 20V28L69 33H4L9 24Z M22 33H32L30 42H23Z M48 11H58V15H48Z',
   trap:'M10 28L16 17L31 12H49L64 17L70 28L64 39H16Z M20 27L28 21H52L60 27L52 33H28Z',
-  mine:'M12 30L22 21H58L68 30V36H12Z M31 16H49V21H31Z',
+  mine:'M12 36Q8 31 30 12Q40 3 50 12Q72 31 68 36Q66 41 12 36Z M46 16Q57 20 57 29 M26 23L31 16 M31 24L36 17',
   medkit:'M14 13H66V39H14Z M34 18H46V23H51V30H46V35H34V30H29V23H34Z'
 };
 function shopPreview(kind,type){
@@ -3533,8 +4848,15 @@ function shopPreview(kind,type){
   }
   const img=document.createElement('img');img.className='shop-preview';img.src=shopPreviewCache.get(key);img.alt='';img.width=80;img.height=50;img.dataset.preview=key;return img;
 }
-function completeShopPurchase(entries,shopId){
-  const plan=purchaseQuote(entries,shopId);if(!plan.ok)return false;
+function completeShopPurchase(entries,shopId,shelf=null){
+  const shop=shelf||activeShop;
+  if(shelf){
+    if(!gameStarted||gamePaused||gameOver||shopOpen||isUpgradeOpen()||entries.length!==1)return false;
+    const hit=shopInteraction(),entry=entries[0];
+    if(hit?.kind!=='product'||hit.shop!==shelf||hit.key!==entry.kind+':'+entry.type||entry.quantity!==1)return false;
+  }
+  const plan=shelf?shopPurchaseQuote(P,shop.inventory,entries,shopId,runSeconds):purchaseQuote(entries,shopId);
+  if(!plan.ok)return false;
   // Prepare weapon state/models before any economic mutation.
   const prepared=new Map();
   try{
@@ -3549,28 +4871,26 @@ function completeShopPurchase(entries,shopId){
     if(line.kind==='weapon')acquireOwnedWeapon(line.type,prepared.get(line.type));
     else if(line.kind==='ammo')P.weapons.find(w=>w.type===line.type&&!w.assistanceOnly).totalAmmo+=line.amount;
   }
-  P.hp=plan.hp;P.cash=plan.cash;Object.assign(activeShop.inventory.stock,plan.stock);activeShop.inventory.nextRestock=plan.nextRestock;
+  P.hp=plan.hp;P.cash=plan.cash;Object.assign(shop.inventory.stock,plan.stock);shop.inventory.nextRestock=plan.nextRestock;
   recordShopTrade('buy',shopId,plan.lines,plan.total);
-  updateShopStockLabels(activeShop);snd('pickup');updateSlots();sceneDirty=true;return true;
+  updateShopStockLabels(shop);snd('pickup');updateSlots();sceneDirty=true;return true;
 }
 function buyShopItem(kind,type,quantity=1,quotedPrice=null){
   if(!shopTradeLegal())return false;
   const offer=stockOffer(P,activeShop.inventory,kind,type,quantity);if(!offer)return false;
   return completeShopPurchase([{kind,type,quantity,price:quotedPrice??offer.price}],activeShop.id);
 }
-function clearShopCart(){shopCart.clear();shopCartVersion++;}
+function clearShopCart(){shopCart.clear();}
 function addShopCart(kind,type,quantity,price){
-  if(!shopTradeLegal()||!Number.isSafeInteger(quantity)||quantity<1)return false;
-  const key=kind+':'+type,old=shopCart.get(key),qty=(old?.quantity||0)+quantity,offer=stockOffer(P,activeShop.inventory,kind,type,qty);
-  if(!offer?.available||offer.price!==price||(old&&old.price!==price))return false;
-  shopCart.set(key,{kind,type,quantity:qty,price});shopCartVersion++;return true;
+  if(!shopTradeLegal())return false;
+  return shopCart.add(P,activeShop.inventory,kind,type,quantity,price);
 }
 function checkoutShopCart(version,shopId){
-  if(version!==shopCartVersion||!shopCart.size||!completeShopPurchase([...shopCart.values()],shopId))return false;
+  if(version!==shopCart.version||!shopCart.size||!completeShopPurchase([...shopCart.values()],shopId))return false;
   clearShopCart();return true;
 }
 function renderShopCart(list){
-  const version=shopCartVersion,shopId=activeShop.id,entries=[...shopCart.values()];
+  const version=shopCart.version,shopId=activeShop.id,entries=[...shopCart.values()];
   const plan=purchaseQuote(entries,shopId),total=entries.reduce((sum,e)=>sum+e.price*e.quantity,0);
   const action=(key,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=gameText(key);b.disabled=disabled;b.addEventListener('click',fn);return b;};
   const refresh=(selector,alternate)=>{renderShop();(document.querySelector(selector+':not(:disabled)')||(alternate&&document.querySelector(alternate+':not(:disabled)'))||document.querySelector('[data-category=cart]')).focus({preventScroll:true});};
@@ -3579,7 +4899,7 @@ function renderShopCart(list){
   if(entries.length){
     const confirm=action('shopCartConfirm',()=>{if(checkoutShopCart(version,shopId)){shopReceipt=gameText('shopCartPurchased',{price:total});refresh('[data-category=cart]');}else{shopReceipt=gameText('shopCartInvalid');refresh('[data-category=cart]');}},!plan.ok);confirm.dataset.cartConfirm='true';summary.append(confirm);
     const clear=action('shopCartClear',()=>{clearShopCart();refresh('[data-category=cart]');});clear.dataset.cartClear='true';summary.append(clear);
-    const reprice=action('shopCartReprice',()=>{for(const e of shopCart.values())e.price=stockOffer(P,activeShop.inventory,e.kind,e.type,e.quantity)?.price??e.price;shopCartVersion++;refresh('[data-cart-confirm]');},!entries.some(e=>stockOffer(P,activeShop.inventory,e.kind,e.type,e.quantity)?.price!==e.price));reprice.dataset.cartReprice='true';summary.append(reprice);
+    const reprice=action('shopCartReprice',()=>{shopCart.reprice(P,activeShop.inventory);refresh('[data-cart-confirm]');},!entries.some(e=>stockOffer(P,activeShop.inventory,e.kind,e.type,e.quantity)?.price!==e.price));reprice.dataset.cartReprice='true';summary.append(reprice);
   }
   const status=document.createElement('span');status.className='shop-details';status.textContent=gameText(entries.length?(plan.ok?'shopAvailable':plan.reason):'shopCartEmpty');summary.append(status);list.append(summary);
   for(const e of entries){
@@ -3590,8 +4910,8 @@ function renderShopCart(list){
     const line=document.createElement('span');line.className='shop-details';line.textContent=gameText('shopCartLine',{count:e.quantity,price:e.price,total:e.price*e.quantity});
     const status=document.createElement('span');status.className='shop-stock';status.textContent=gameText(offer?.price!==e.price?'shopCartPriceChanged':offer?.available?'shopAvailable':offer?shopOfferReason(e.kind,e.type,offer):'shopUnavailable');meta.append(shopPreview(e.kind,e.type),name,line,status);
     const actions=document.createElement('div');actions.className='shop-actions';
-    for(const delta of [-1,1]){const b=action(delta<0?'shopLess':'shopMore',()=>{e.quantity+=delta;shopCartVersion++;refresh('[data-cart-item="'+key+'"] [data-cart-delta="'+delta+'"]','[data-cart-item="'+key+'"] [data-cart-delta="'+(-delta)+'"]');},delta<0?e.quantity<=1:e.quantity>=(offer?.max||0));b.textContent=delta<0?'−':'+';b.setAttribute('aria-label',gameText(delta<0?'shopLess':'shopMore'));b.dataset.cartDelta=String(delta);actions.append(b);}
-    const remove=action('shopCartRemove',()=>{shopCart.delete(key);shopCartVersion++;refresh('[data-cart-confirm]');});remove.dataset.cartRemove=key;actions.append(remove);row.append(meta,actions);list.append(row);
+    for(const delta of [-1,1]){const b=action(delta<0?'shopLess':'shopMore',()=>{shopCart.adjust(e,delta);refresh('[data-cart-item="'+key+'"] [data-cart-delta="'+delta+'"]','[data-cart-item="'+key+'"] [data-cart-delta="'+(-delta)+'"]');},delta<0?e.quantity<=1:e.quantity>=(offer?.max||0));b.textContent=delta<0?'−':'+';b.setAttribute('aria-label',gameText(delta<0?'shopLess':'shopMore'));b.dataset.cartDelta=String(delta);actions.append(b);}
+    const remove=action('shopCartRemove',()=>{shopCart.remove(key);refresh('[data-cart-confirm]');});remove.dataset.cartRemove=key;actions.append(remove);row.append(meta,actions);list.append(row);
   }
 }
 function currentSaleOffer(kind,type,quantity=1){
@@ -3658,23 +4978,20 @@ function renderShopSales(list){
 function openShop(shop){
   if(!gameStarted||gamePaused||gameOver||isUpgradeOpen())return;
   const hit=shopInteraction();
-  if(hit?.shop!==shop||!['counter','product'].includes(hit.kind))return;
-  shopSelectedKey=hit.kind==='product'?hit.key:null;
+  if(hit?.shop!==shop||hit.kind!=='counter')return;
   shopCategory="all";shopQuery="";shopReceipt="";shopQuantities.clear();clearShopCart();
   activeShop=shop;shopOpen=true;gamePaused=true;resetCombatInput();unlockedResume=false;
   ForestHunter.assets.shopkeeperTrade(shop.keeper,true,menu.prefs.reduced);sceneDirty=true;
   if(document.pointerLockElement)document.exitPointerLock();
   document.getElementById('shop-screen').hidden=false;
   renderShop();updateShopInteraction();updateCursorState();
-  const selected=document.querySelector('#shop-items [data-selected="true"]');
-  if(selected){selected.scrollIntoView({block:'nearest'});(selected.querySelector('[data-kind]:not(:disabled)')||selected).focus({preventScroll:true});}
-  else document.getElementById('shop-close').focus();
+  document.getElementById('shop-close').focus();
 }
 function closeShop(){
   if(!shopOpen)return;
   // Keep the position, orientation and movement state when leaving the UI.
   ForestHunter.assets.shopkeeperTrade(activeShop.keeper,false,menu.prefs.reduced);
-  shopOpen=false;activeShop=null;shopSelectedKey=null;clearShopCart();document.getElementById('shop-screen').hidden=true;
+  shopOpen=false;activeShop=null;clearShopCart();document.getElementById('shop-screen').hidden=true;
   updateNavigator();sceneDirty=true;
   requestPointerLockSafe(true);
 }
@@ -3685,22 +5002,43 @@ function actionActive(action){
   const aliases={up:['ArrowUp'],down:['ArrowDown'],left:['ArrowLeft'],right:['ArrowRight'],run:menu.prefs.keys.run==='ShiftLeft'?['ShiftRight']:[]};
   return Boolean(keys[menu.prefs.keys[action]]||(aliases[action]||[]).some(k=>keys[k]));
 }
+function showOpticPower(model){
+  const value=String(model.opticPower());
+  DOM.wname.dataset.power=(menu.prefs.language==='en'?value:value.replace('.',','))+'×';
+}
 function setAimState(held){
   if(held)stowGps(true);
   aimHeld=held;
+  const msg=document.getElementById('msg');
   const weapon=P.weapons[P.curWeapon];
+  // Stop immediately, even when both right-button events land between two frames.
+  if(!held&&(weapon?.auto||weapon?.type==='bazooka')&&requiresAim(weapon)){shooting=false;shootOnce=false;}
+  if(msg?._gameMessage?.key==='aimRequired'&&(held||!requiresAim(weapon))){
+    clearTimeout(msg._t);msg.style.opacity=0;msg._gameMessage=null;
+  }
   P.aiming=Boolean(held&&weapon&&!weapon.deployable);
+  document.body.classList.toggle('sled-view',!!weapon?.deployable);
+  if(!weapon?.deployable)document.body.classList.remove('sled-action');
+  document.body.classList.toggle('sobol-view',weapon?.type==='pistol');
+  if(weapon?.type!=='pistol')document.body.classList.remove('sobol-inspect');
+  document.body.classList.toggle('sobol-aim',P.aiming&&weapon.type==='pistol');
+  document.body.classList.toggle('taiga-aim',P.aiming&&weapon.type==='sniper');
+  if(P.aiming&&weapon.model?.opticPower)showOpticPower(weapon.model);
   if(!camera)return;
   camera.fov=P.aiming?weapon.zoom:75;
-  if(!P.aiming)weapon?.model?.hideScopeReticle?.();
+  camera.zoom=1;
+  weapon?.model?.syncOptic?.();
   camera.updateProjectionMatrix();
 }
 function resetCombatInput(){
+  clearSledFocus();
+  clearKeeperWarning();
   stowGps(true);
   keys={};
   shooting=false;
   shootOnce=false;
   jumpQueued=false;
+  P.weapons[P.curWeapon]?.model?.resetOptic?.();
   setAimState(false);
   if(camera){camera.position.x=0;camera.position.y=0;}
   viewBobX=0;viewBobY=0;
@@ -3809,7 +5147,9 @@ function applyAdaptiveVisualBudget(){
     devicePixelRatio:window.devicePixelRatio||1,width:window.innerWidth,height:window.innerHeight,
     sunLight
   });
-  updateShopVisuals();sceneDirty=true;
+  updateShopVisuals();
+  FX.prepareEffects(renderer,camera);
+  sceneDirty=true;
 }
 function resetFrameSampling(){
   frameMeter.reset();PERF.sampling=false;PERF.lastFps=null;PERF.slowWindows=0;PERF.fastWindows=0;
@@ -3882,7 +5222,9 @@ function spawnInitialBoars(){
   for(let i=0;i<count;i++){
     const pos=findSafeSpawn(playerObj.position,32,54,24);
     if(!pos)break; // Later regular spawns replenish the population.
-    boars.push(new Boar(pos,1,false,chooseVariant(P.level,Math.random())));
+    const b=new Boar(pos,1,false,chooseVariant(P.level,Math.random()));
+    b.foraging=i>0&&b.variantKey!=='rabid';
+    boars.push(b);
   }
 }
 
@@ -3924,11 +5266,12 @@ function init(){
   scene.add(sunLight);scene.add(sunLight.target);
   const fill=new THREE.DirectionalLight(0x91b4d2,.20);fill.position.set(-80,55,-60);scene.add(fill);
   environment=createEnvironmentSystem({
+    contactHeight:walkSurfaceHeight,
     THREE,scene,CFG,VISUAL_MAX,structureBoxes,renderer,
     registerTree:_regTree,prepareShops:createShops,shopFootprint,
     registerPropMesh:mesh=>_propMeshes.push(mesh),
     registerShootableProp:prop=>shootableProps.push(prop),
-    getPlayer:()=>playerObj,
+    getPlayer:()=>playerObj,getBoars:()=>boars,
     getSunLight:()=>sunLight,getReducedMotion:()=>menu.prefs.reduced,weatherLights:{hemi,ambient:amb,fill}
   });
   environment.createSkyEnvironment();
@@ -3940,8 +5283,13 @@ function init(){
   precacheAssets();
   FX._init();
   environment.createWorld();
+  for(const root of scene.children){
+    if(/^forest-prop-(tent|gazebo|crate|bench|barrel)$/.test(root.name)){
+      if(!root.children.some(c=>c.userData.prop))breakableProps.push(root);
+    }else if(root.name==='forest-rocks'||root.name==='forest-boulders')breakableProps.push(root);
+  }
   // One non-shadow-casting warm fixture, only active in a nearby interior.
-  shopInteriorLight=new THREE.PointLight(0xffe6bf,.82,8.5,1.5);
+  shopInteriorLight=new THREE.PointLight(0xffe6bf,1.45,12,1.35);
   shopInteriorLight.name='shop-interior-light';shopInteriorLight.visible=false;shopInteriorLight.matrixAutoUpdate=false;scene.add(shopInteriorLight);
   playerObj.position.y=environment.groundHeight(playerObj.position.x,playerObj.position.z)+CFG.playerHeight;P.onGround=true;
   environment.initWeather();
@@ -3955,13 +5303,7 @@ function init(){
   // Первые противники создаются после выбора сложности и нажатия «Начать охоту».
 
 
-  // Spawn intervals
-  setInterval(()=>{
-    if(gameStarted&&!gamePaused&&!gameOver&&boars.length>0&&Math.random()<0.4){
-      const alive=boars.filter(b=>!b.dead&&!b.removed);
-      if(alive.length>0)snd('grunt');
-    }
-  },5000);
+
 
   // Events
   document.addEventListener('mousemove',e=>{
@@ -3976,15 +5318,12 @@ function init(){
   });
   document.addEventListener('pointerlockchange',()=>{
     updateCursorState();
-    if(document.pointerLockElement===renderer.domElement){
-      if(shopOpen){document.exitPointerLock();return;}
-      if(lockPending){resumeAfterLock();}else if(gamePaused||gameOver||isUpgradeOpen()){document.exitPointerLock();}else if(unlockedResume){resumeAfterLock();}
-      return;
-    }
     // An unlock notification is not a failed request. Only an explicit
     // pointerlockerror, rejected promise or timeout can fail a pending lock.
-    if(lockPending)return;
-    if(gameStarted&&!gameOver&&!gamePaused&&!isUpgradeOpen()&&!unlockedResume){nativeUnlockAt=performance.now();setPaused(true,false);}
+    const intent=pointerLockChangeIntent({locked:document.pointerLockElement===renderer.domElement,shopOpen,lockPending,gameStarted,gamePaused,gameOver,unlockedResume},isUpgradeOpen);
+    if(intent==='exit')document.exitPointerLock();
+    else if(intent==='resume')resumeAfterLock();
+    else if(intent==='pause'){nativeUnlockAt=performance.now();setPaused(true,false);}
   });
   document.addEventListener('pointerlockerror',()=>pointerLockFailed());
   document.addEventListener('keydown',e=>{
@@ -4020,13 +5359,23 @@ function init(){
     if(!gameStarted||gameOver||gamePaused||(document.pointerLockElement!==renderer.domElement&&!unlockedResume))return;
     if(e.code==="F2"){e.preventDefault();if(!e.repeat)cycleNavigator(e.shiftKey);return;}
     if(e.code==="F3"){e.preventDefault();if(!e.repeat)toggleGps(e.shiftKey);return;}
-    if(e.code===shopInteractKey()){e.preventDefault();if(!e.repeat)interactShop();return;}
+    if(e.code===shopInteractKey()){
+      e.preventDefault();
+      if(!e.repeat){if(shopInteraction())interactShop();else beginSledReturn();}
+      return;
+    }
+    if(e.code==='KeyV'&&!menu.keyAction(e.code)&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
+      const w=P.weapons[P.curWeapon];
+      if(!menu.prefs.reduced&&!P.aiming&&!shooting&&!w?.reloading&&!w?.visualReloadLeft&&!gpsRequested){
+        if(w?.model?.inspectView?.()&&(w.type==='pistol'||w.deployable))snd('sobolLeather',.61);
+      }
+    }
     keys[e.code]=true;
     if(menu.keyAction(e.code)==='jump'&&!e.repeat){e.preventDefault();jumpQueued=true;}
     if(menu.keyAction(e.code)==='reload'||(e.code==='KeyK'&&menu.prefs.keys.reload==='KeyR'&&!menu.keyAction(e.code)))reload();
     if(e.code>='Digit1'&&e.code<='Digit9')switchWeapon(parseInt(e.code[5])-1);
   });
-  document.addEventListener('keyup',e=>{keys[e.code]=false;if(e.code==='Escape')nativeUnlockAt=-Infinity;});
+  document.addEventListener('keyup',e=>{if(e.code===shopInteractKey())sledHold=null;keys[e.code]=false;if(e.code==='Escape')nativeUnlockAt=-Infinity;});
   document.addEventListener('mousedown',e=>{
     if(!gameStarted||gamePaused||gameOver)return;
     if(document.pointerLockElement!==renderer.domElement){requestPointerLockSafe();updateCursorState();return;}
@@ -4039,7 +5388,15 @@ function init(){
     if(e.button===2)setAimState(true);
   });
   document.addEventListener('wheel',e=>{
-    if(!gameStarted||gamePaused||gameOver||(document.pointerLockElement!==renderer.domElement&&!unlockedResume)||P.weapons.length<2)return;
+    if(!gameStarted||gamePaused||gameOver||(document.pointerLockElement!==renderer.domElement&&!unlockedResume)||!e.deltaY)return;
+    const model=P.weapons[P.curWeapon]?.model;
+    if(P.aiming&&model?.adjustOptic){
+      e.preventDefault();
+      model.adjustOptic(e.deltaY,e.deltaMode);
+      showOpticPower(model);
+      return;
+    }
+    if(P.weapons.length<2)return;
     e.preventDefault();
     const dir=e.deltaY>0?1:-1;
     const next=(P.curWeapon+dir+P.weapons.length)%P.weapons.length;
@@ -4102,16 +5459,21 @@ function animate(){
     if(spawnTimer>=CFG.respawnDelay*SETTINGS.diff.spawnMult){spawnTimer=0;spawnBoar();}
     updateShopDoors(dt);
     updatePlayer(dt);
-    updateShopkeepers(dt);
+    updateShopkeepers(dt,rawDt);
     updateAdaptivePerformance(rawDt);
     updateViewMotion(dt);
     environment.updateEnvironmentVisuals(dt);
     const pp=playerObj.position;
-    for(let i=boars.length-1;i>=0&&!gameOver;i--){if(!boars[i].removed)boars[i].update(dt,pp);}
+    const tracking=deployables.some(d=>!d.triggered);
+    for(let i=boars.length-1;i>=0&&!gameOver;i--){
+      const b=boars[i];if(b.removed)continue;
+      if(tracking&&!b.dead)sampleSledFeet(b,true);
+      b.update(dt,pp);
+    }
     if(!gameOver&&!gamePaused){
       if(P.radar&&_frameN%4===0)updateRadarDots();
       FX.update(dt);
-      advanceRockets(dt);
+      if(!gamePaused&&!gameOver)advanceRockets(dt);
     }
     // A lethal attack or rocket impact ends simulation for this frame.
     if(!gameOver&&!gamePaused){
@@ -4121,6 +5483,7 @@ function animate(){
         if(p.age>CFG.pickupLifetime&&supportDistanceSq(pp,p.mesh.position,relativeHeight(pp),p.mesh.position.y-p.supportY)>900)removePickupAt(i);
       }
       updateDeployables(dt);
+      updateSledFocus(dt);
       updateReloads(dt);
       if(_frameN%2===0)environment.updateCampfires(performance.now()*0.003);
       // Shoot handling
@@ -4145,6 +5508,11 @@ function animate(){
       previewCamera.lookAt(-12,2,-20);renderer.render(scene,previewCamera);sceneDirty=false;
     }
   }else if(mode==='live'||(mode==='static'&&sceneDirty)){
+    // A constant light count avoids recompiling every lit material mid-frame.
+    FX.blast.syncLight(FX.explosionLightPool.find(f=>f.active&&f.rocket)
+      ||FX.flashPool.find(f=>f.active&&f.rocket));
+    const view=P.weapons[P.curWeapon]?.model;
+    if(view?.visible)view.renderOptic?.(renderer,scene,camera,SETTINGS.quality,PERF.adaptiveLevel);
     withShopViewClearance(()=>{environment.renderFrame(camera);sceneDirty=false;});
   }
 }

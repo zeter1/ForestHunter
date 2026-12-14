@@ -39,7 +39,25 @@
       document.head.appendChild(script);
     }else loadAtlas('src/assets/surface-impact-atlas.png');
     const markLimit=48, particleLimit=112;
-    const marks=[], particles=[];
+    const marks=[], burns=[], particles=[];
+    let nextBurn=0,burnTexture=null;
+    function scorchMap(){
+      if(burnTexture)return burnTexture;
+      const canvas=document.createElement('canvas');canvas.width=canvas.height=256;
+      const c=canvas.getContext('2d'),img=c.createImageData(256,256);
+      for(let y=0;y<256;y++)for(let x=0;x<256;x++){
+        const u=(x-128)/128,v=(y-128)/128,t=Math.atan2(v,u);
+        const grit=random(),r=Math.hypot(u,v)*(1.14+.09*Math.sin(t*7)+.07*Math.sin(t*21)+.05*Math.cos(t*37));
+        const rim=Math.exp(-((r-.62)**2)*151),shade=grit*(10+25*r)+rim*(34+24*Math.sin(t));
+        const a=Math.min(1,Math.max(0,1.24-1.36*r+grit*.28));
+        const i=(y*256+x)*4;
+        img.data[i]=13+shade;img.data[i+1]=8+shade*.67;img.data[i+2]=5+shade*.39;
+        img.data[i+3]=r<.97?255*a:0;
+      }
+      c.putImageData(img,0,0);
+      burnTexture=new T.CanvasTexture(canvas);burnTexture.encoding=T.sRGBEncoding;
+      return burnTexture;
+    }
     const raycaster=new T.Raycaster(), proxy=new T.Mesh();
     const view=new T.Quaternion(), rotation=new T.Quaternion(), inverseView=new T.Quaternion(), normalMatrix=new T.Matrix3(), inverse=new T.Matrix4();
     const surfaceMatrix=new T.Matrix4();
@@ -60,7 +78,7 @@
       return geo;
     });
 
-    function find(ray,receiver,distance,range){
+    function find(ray,receiver,distance,range,slack=receiver?.slack){
       if(!receiver)return null;
       const {mesh,transform,parts,group,kind}=receiver;
       const root=mesh||group||parts?.[0]?.parent;
@@ -68,8 +86,8 @@
       raycaster.ray.copy(ray);
       // Envelopes can be wider than a visual wall or trunk. Refine only the
       // already selected obstacle, within the original shot's range.
-      raycaster.near=Math.max(0,distance-(receiver.slack??.7));
-      raycaster.far=Math.min(range,distance+(receiver.slack??1.8));
+      raycaster.near=Math.max(0,distance-(slack??.7));
+      raycaster.far=Math.min(range,distance+(slack??1.8));
       if(transform){
         proxy.geometry=mesh.geometry;proxy.material=mesh.material;
         proxy.matrixWorld.multiplyMatrices(mesh.matrixWorld,transform);
@@ -129,7 +147,8 @@
               .addScaledVector(hitNormal,v.z+.0015);
             if(follow)offset.applyMatrix4(inverse);
             positions.push(offset.x,offset.y,offset.z);
-            uvs.push(...slotUV(slot,v.x/width+.5,v.y/height+.5));
+            if(slot===-1)uvs.push(v.x/width+.5,v.y/height+.5);
+            else uvs.push(...slotUV(slot,v.x/width+.5,v.y/height+.5));
           }
         }
       }
@@ -144,17 +163,21 @@
       mark.mesh.visible=false;
       mark.owner=null;mark.follow=null;
     }
-    function stamp(geo,owner,follow,kind){
+    const burnMaterial=new T.MeshBasicMaterial({
+      map:scorchMap(),transparent:true,alphaTest:.034,depthWrite:false,side:T.DoubleSide,
+      polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2
+    });
+    const chipMaterial=new T.MeshBasicMaterial({map:atlas,transparent:true,depthWrite:false,side:T.DoubleSide});
+    function stamp(geo,owner,follow,kind,blast){
       if(!geo)return;
-      const index=nextMark++%markLimit;
-      let mark=marks[index];
+      const list=blast?burns:marks,index=blast?nextBurn++%12:nextMark++%markLimit;
+      let mark=list[index];
       if(!mark){
-        const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({
-          map:atlas,transparent:true,alphaTest:.034,depthWrite:false,side:T.DoubleSide,
-          polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2
-        }));
-        mesh.name='surface-impact-mark';mesh.raycast=()=>{};mesh.matrixAutoUpdate=false;
-        mesh.renderOrder=3;scene.add(mesh);mark=marks[index]={mesh};
+        const material=burnMaterial.clone();
+        if(!blast)material.map=atlas;
+        const mesh=new T.Mesh(geo,material);
+        mesh.name=blast?'grom-scorch':'surface-impact-mark';mesh.raycast=()=>{};mesh.matrixAutoUpdate=false;
+        mesh.renderOrder=3;scene.add(mesh);mark=list[index]={mesh,life:blast?180:55};
       }else{
         mark.mesh.geometry.dispose();mark.mesh.geometry=geo;
       }
@@ -166,24 +189,25 @@
       mark.mesh.matrixWorldNeedsUpdate=true;mark.mesh.visible=true;
     }
 
-    function particle(slot,point,dx,dy,dz,size,life,mode){
+    function particle(slot,point,dx,dy,dz,size,life,mode,materialKind){
       let p=particles.find(item=>item.age>=item.life);
       if(!p){
         if(particles.length>=particleLimit)return;
-        const mesh=new T.Mesh(cards[slot],new T.MeshBasicMaterial({
-          map:atlas,transparent:true,depthWrite:false,side:T.DoubleSide
-        }));
+        const mesh=new T.Mesh(cards[slot],chipMaterial.clone());
         mesh.name='surface-impact-particle';mesh.raycast=()=>{};mesh.renderOrder=4;scene.add(mesh);
         p={mesh,velocity:new T.Vector3()};particles.push(p);
       }
       p.age=0;p.life=life;p.size=size;p.mode=mode;p.spin=(random()-.5)*8;p.angle=(random()-.5)*2;
       p.mesh.geometry=cards[slot];p.mesh.position.copy(point).addScaledVector(hitNormal,.023);
       p.mesh.scale.setScalar(size);p.mesh.material.opacity=mode==='dust'?.65:1;
+      p.wet=materialKind==='mud';
+      p.sliver=materialKind==='bark'||materialKind==='wood';
+      p.mesh.material.color.setHex(p.wet?0x764522:p.sliver?0xffdda7:materialKind==='glass'?0xc6ecff:0xffffff);
       p.mesh.visible=true;p.velocity.set(dx,dy,dz);
     }
 
-    function emit(contact,direction,camera,{reduced=false,wet=false,owner=null}={}){
-      if(!contact?.hit.face||!atlas.image)return;
+    function emit(contact,direction,camera,{reduced=false,wet=false,owner=null,followMesh=!!owner,compact=false,sobol=false,pellet=false,blast=false}={}){
+      if(!contact?.hit.face||(!blast&&!atlas.image))return;
       const {hit}=contact, matrix=contact.matrix||hit.object.matrixWorld;
       let kind=contact.kind||names[hit.object.userData.surfaceImpact||faceMaterial(hit)?.userData?.forestSurface];
       if(!kind)kind=owner?'metal':'wood';
@@ -201,29 +225,47 @@
         right.copy(tangent);up.crossVectors(hitNormal,right);
       }
       const variant=kind==='mud'?6:profile.mark+(kind!=='fabric'&&(graze||++turn%3===0)?6:0);
-      const follow=owner?hit.object:null;
-      const scale=.90+random()*.23;
-      stamp(project(hit,matrix,profile.size[0]*scale*(graze&&kind!=='bark'?1.3:1),
-        profile.size[1]*scale,kind==='glass'?.014:.05,variant,follow),owner,follow,kind);
-      if(profile.dust!==undefined&&!reduced){
-        offset.copy(hitNormal).multiplyScalar(kind==='ground'?.19:.33).addScaledVector(tangent,.42);
-        particle(profile.dust,hit.point,offset.x,offset.y+.12,offset.z,profile.puff,profile.life+.20,'dust');
+      const follow=followMesh?hit.object:null;
+      const scale=(.90+random()*.23)*(pellet?.46:compact?.68:1);
+      const earth=kind==='ground'||kind==='mud';
+      if(blast){
+        const diameter=earth?3.7:kind==='bark'?.78:1.55;
+        stamp(project(hit,matrix,diameter,diameter*.92,earth?.72:.19,-1,follow),owner,follow,kind,true);
+      }else{
+        stamp(project(hit,matrix,profile.size[0]*scale*(graze&&kind!=='bark'?1.3:1),
+          profile.size[1]*scale,kind==='glass'?.014:.05,variant,follow),owner,follow,kind,false);
       }
-      const amount=reduced?2:kind==='metal'?5:kind==='glass'?4:kind==='fabric'?3:7;
+      if(!atlas.image)return;
+      const detailed=sobol&&!reduced;
+      if(profile.dust!==undefined&&!reduced&&!(sobol&&kind==='mud')){
+        offset.copy(hitNormal).multiplyScalar(kind==='ground'?.19:.33).addScaledVector(tangent,.42);
+        const nearby=compact&&particles.find(p=>p.mode==='dust'&&p.mesh.visible&&p.age<.22&&
+          p.mesh.geometry===cards[profile.dust]&&p.mesh.position.distanceToSquared(hit.point)<.12);
+        if(nearby){
+          nearby.size=Math.min(profile.puff*1.23,nearby.size*1.14);
+          nearby.age*=.55;
+        }else particle(profile.dust,hit.point,offset.x,offset.y+.12,offset.z,
+          profile.puff*(blast?3:pellet?.51:compact?.76:1),profile.life+.20,'dust');
+      }
+      const amount=blast?(reduced?5:21):pellet?(reduced?1:3):reduced?2:detailed?(earth?8:6):compact?4:kind==='metal'?5:kind==='glass'?4:kind==='fabric'?3:7;
       for(let i=0;i<amount;i++){
         const slot=profile.pieces[i%profile.pieces.length];
         offset.copy(hitNormal).multiplyScalar(.22+random()*.64)
           .addScaledVector(tangent,.16+(graze?.68:.33)*random())
           .addScaledVector(right,(random()-.5)*.95).addScaledVector(up,(random()-.34)*.63);
-        offset.multiplyScalar(profile.push*(.55+random()*.55));
-        const size=(kind==='metal'?.29:kind==='glass'?.075:.10)*(.62+random()*.73);
-        particle(slot,hit.point,offset.x,offset.y,offset.z,size,profile.life*(.67+random()*.45),
-          kind==='metal'?'spark':'chip');
+        offset.multiplyScalar(profile.push*(blast?2.45:1)*(.55+random()*.55));
+        if(sobol&&kind==='mud')offset.y+=.86+.25*(i%3);
+        if(detailed&&(kind==='stone'||kind==='bark'))offset.y+=.28*(i%3);
+        const size=(kind==='metal'?.29:kind==='glass'?.075:.10)*(.62+random()*.73)*
+          (sobol?(kind==='mud'?.51:i%3===0?.97:.66):1);
+        particle(slot,hit.point,offset.x,offset.y,offset.z,size*(blast?2.3:pellet?.6:1),profile.life*(blast?2.4:1)*(.67+random()*.45),
+          kind==='metal'?'spark':'chip',sobol?kind:null);
       }
       if(!reduced&&(kind==='metal'||kind==='glass')){
-        particle(kind==='metal'?28:31,hit.point,0,0,0,kind==='metal'?.46:.24,.085,'flash');
+        particle(kind==='metal'?28:31,hit.point,0,0,0,(kind==='metal'?.46:.24)*(pellet?.45:1),.085,'flash');
       }
-      update(0,camera);
+      if(!pellet&&!compact)update(0,camera); // Moving shots share the FX tick.
+      return kind;
     }
 
     function update(dt,camera){
@@ -246,21 +288,24 @@
         p.mesh.quaternion.copy(view).multiply(rotation.setFromAxisAngle(axis,p.angle));
         p.mesh.material.opacity=(p.mode==='dust'?.65:1)*(1-t)**(p.mode==='chip'?.75:1.6);
         p.mesh.scale.setScalar(p.size*(p.mode==='dust'?.48+1.5*t:1-.32*t));
+        if(p.sliver){p.mesh.scale.x*=1.33;p.mesh.scale.y*=.63;}
+        if(p.wet)p.mesh.scale.y*=1+.63*Math.abs(1-2*t);
       }
-      for(const mark of marks){
+      for(const list of [marks,burns])for(const mark of list){
         if(!mark.mesh.visible)continue;
         mark.age+=dt;
-        if(mark.age>=55){hideMark(mark);continue;}
+        if(mark.age>=mark.life){hideMark(mark);continue;}
         if(mark.follow){
           mark.follow.updateWorldMatrix(true,false);
           mark.mesh.matrix.copy(mark.follow.matrixWorld);mark.mesh.matrixWorldNeedsUpdate=true;
         }
-        mark.mesh.material.opacity=.93*Math.min(1,(55-mark.age)/5);
+        mark.mesh.material.opacity=.93*Math.min(1,(mark.life-mark.age)/5);
       }
     }
     return {
       find,emit,update,ready:()=>Boolean(atlas.image),
-      forget:owner=>{for(const mark of marks)if(mark.owner===owner)hideMark(mark);}
+      prepare:warm=>warm.add(new T.Mesh(cards[0],burnMaterial),new T.Mesh(cards[1],chipMaterial)),
+      forget:owner=>{for(const list of [marks,burns])for(const mark of list)if(mark.owner===owner)hideMark(mark);}
     };
   };
 })();

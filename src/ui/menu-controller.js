@@ -4,11 +4,11 @@ const ui=globalThis.ForestHunter.ui;
 const {readJson,writeJson}=globalThis.ForestHunter.core;
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString(prefs.language==='en'?'en-US':'ru-RU');
-const defaults={fps:false,reduced:false,uiSound:true,effects:true,liveBackground:false,invulnerable:false,unlimitedArsenal:false,stopBoars:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
+const defaults={fps:false,reduced:false,uiSound:true,effects:true,liveBackground:false,invulnerable:false,unlimitedArsenal:false,sobolAutoReload:true,stopBoars:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
 const raw=readJson('forestHunterUi2',{})||{};
 const prefs={...defaults,keys:{...defaults.keys}};
 const validKey=code=>typeof code==='string'&&/^(Key[A-Z]|ShiftLeft|ShiftRight|Space|ControlLeft|ControlRight|AltLeft|AltRight)$/.test(code);
-for(const k of ['fps','reduced','uiSound','effects','liveBackground','invulnerable','unlimitedArsenal','stopBoars'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
+for(const k of ['fps','reduced','uiSound','effects','liveBackground','invulnerable','unlimitedArsenal','sobolAutoReload','stopBoars'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
 for(const k of ['effectVolume','interfaceVolume','musicVolume'])if(Number.isFinite(raw[k]))prefs[k]=Math.max(0,Math.min(100,raw[k]));
 if(raw.language==='en')prefs.language='en';
 const assigned=new Set();
@@ -22,7 +22,7 @@ const difficulty={easy:'Лёгкая',normal:'Нормальная',hard:'Тяж
 const keyNames={up:'Вперёд',down:'Назад',left:'Влево',right:'Вправо',run:'Бег',jump:'Прыжок',reload:'Перезарядка'};
 const keyText=code=>code.replace(/^Key/,'').replace(/^Digit/,'').replace('ShiftLeft','Shift').replace('ShiftRight','Shift').replace('ControlLeft','Ctrl L').replace('ControlRight','Ctrl R').replace('AltLeft','Alt L').replace('AltRight','Alt R').replace('Space','Пробел');
 const btn=(label,action,icon='',kind='')=>'<button type="button" class="menu-btn '+kind+'" data-action="'+action+'">'+(icon?ui.icon(icon):'')+'<span>'+label+'</span><span class="arrow">›</span></button>';
-const checkbox=(key,label)=>'<label class="setting check"><input type="checkbox" data-pref="'+key+'" '+(prefs[key]?'checked':'')+'>'+label+'</label>';
+const checkbox=(key,label,asSwitch=false)=>'<label class="setting check"><input type="checkbox" '+(asSwitch?'role="switch" ':'')+'data-pref="'+key+'" '+(prefs[key]?'checked':'')+'>'+label+'</label>';
 const stat=(label,id)=>'<div class="menu-stat"><span>'+label+'</span><strong id="'+id+'">—</strong></div>';
 const text=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
 const contacts=[['Сайт','https://dkoles.com/'],['GitHub','https://github.com/zeter1/ForestHunter'],['Email','mailto:zeter11@gmail.com'],['Telegram','https://t.me/zeter1'],['Telegram-группа','https://t.me/zeterchat'],['LinkedIn','https://www.linkedin.com/in/zeter/'],['VK','https://vk.ru/zeter1'],['Facebook','https://www.facebook.com/zeter1'],['Instagram','https://www.instagram.com/zeter1992/'],['TenChat','https://tenchat.ru/zeter'],['X','https://x.com/zeter1'],['Threads','https://www.threads.net/@zeter1992'],['Одноклассники','https://ok.ru/zeter1']];
@@ -92,7 +92,8 @@ body.innerHTML='<p>Изменения применяются сразу и со�
 body.insertAdjacentHTML('beforeend','<fieldset class="hunt-assistance"><legend>Помощь в охоте</legend>'+
  checkbox('invulnerable','Бессмертие')+
  checkbox('stopBoars','Остановить кабанов')+
- checkbox('unlimitedArsenal','Всё оружие с бесконечными патронами')+'</fieldset>');
+ checkbox('unlimitedArsenal','Всё оружие с бесконечными патронами')+
+ checkbox('sobolAutoReload','Автоперезарядка пистолета при ∞',true)+'</fieldset>');
 body.append(settings);
 body.insertAdjacentHTML('beforeend','<label class="setting">Язык игры<select data-language><option value="ru" '+(prefs.language==='ru'?'selected':'')+'>Русский</option><option value="en" '+(prefs.language==='en'?'selected':'')+'>English</option></select></label>'+Object.entries({effectVolume:'Громкость эффектов',interfaceVolume:'Громкость интерфейса',musicVolume:'Фоновая музыка'}).map(([k,label])=>'<label class="setting">'+label+' <output class="setting-value">'+prefs[k]+'%</output><input type="range" min="0" max="100" step="5" value="'+prefs[k]+'" data-volume="'+k+'"></label>').join(''));
 settings.querySelector('.difficulty-select').disabled=api.isStarted();

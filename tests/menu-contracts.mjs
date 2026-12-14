@@ -25,6 +25,8 @@ assert.equal(ui.locale.translate('Уровень 7 · выберите одно 
 assert.equal(ui.menu.prefs.effectVolume,100);assert.equal(ui.menu.keyAction('KeyW'),'up');assert.equal(ui.menu.keyAction('KeyS'),'down');
 assert.equal(ui.menu.prefs.language,'en');
 assert.equal(ui.menu.prefs.stopBoars,false);
+assert.equal(ui.menu.prefs.sobolAutoReload,true);
+assert.equal(ui.locale.translate('Автоперезарядка пистолета при ∞'),'Auto-reload pistol with unlimited ammo');
 assert.equal(ui.locale.translate('Остановить кабанов'),'Stop boars');
 const run=(score,difficulty='normal')=>({score,difficulty,kills:2,level:3,seconds:30,contracts:1});
 assert.equal(ui.menu.saveRun(run(600)).newRecord,true);

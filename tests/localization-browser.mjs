@@ -85,9 +85,9 @@ try{
   assert.equal(await text('#contract strong'),'CONTRACT COMPLETE');
   assert.match(await text('#msg'),/CONTRACT COMPLETE! \+\d+ points/);
   await page.evaluate(()=>window.__localeQA.pickup());
-  assert.equal(await text('#wname'),'Trap');
-  assert.match(await text('#wstats'),/Damage: \d+ \| Placed: 0\/\d+/);
-  assert.match(await text('#msg'),/Collected: Trap!/);
+  assert.equal(await text('#wname'),'Track trap');
+  assert.match(await text('#wstats'),/Placed 0 · Occupied 0/);
+  assert.match(await text('#msg'),/Collected: Track trap!/);
   await page.evaluate(()=>window.__localeQA.boss());
   await expectText('#msg',/ALPHA BOAR APPROACHING/);
   await noCyrillic('#hud');
@@ -95,7 +95,7 @@ try{
   await page.evaluate(()=>{window.__localeQA.message();window.__localeQA.pause();});
   const before=await page.evaluate(()=>window.__localeQA.snapshot());
   await setLanguage('ru','#pause-screen');
-  assert.equal(await text('#wname'),'Капкан');
+  assert.equal(await text('#wname'),'Капкан «След»');
   assert.match(await text('#hp-text'),/^ЗДОРОВЬЕ /);
   assert.match(await text('#msg'),/АЛЬФА-ВЕПРЬ ПРИБЛИЖАЕТСЯ/);
   assert.match(await text('#event-feed'),/Попадание в голову/);
@@ -104,7 +104,7 @@ try{
   await page.screenshot({path:join(out,'02-hud-ru.png')});
   await page.evaluate(()=>window.__localeQA.pause());
   await setLanguage('en','#pause-screen');
-  assert.equal(await text('#wname'),'Trap');assert.match(await text('#msg'),/ALPHA BOAR APPROACHING/);
+  assert.equal(await text('#wname'),'Track trap');assert.match(await text('#msg'),/ALPHA BOAR APPROACHING/);
   await page.locator('#resume-btn').click();await page.waitForFunction(()=>!!document.pointerLockElement);
   await page.evaluate(()=>window.__localeQA.xp());
   await page.locator('#upgrade-screen').waitFor({state:'visible'});

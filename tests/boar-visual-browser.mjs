@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,actorQAArgs,actorRendererHook,reportActorRenderer} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:actorQAArgs(['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])});
 const page=await browser.newPage({viewport:{width:1280,height:720},deviceScaleFactor:1});
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const errors=[],shaderErrors=[];observePage(page,errors);page.on("console",m=>{if(m.type()==="error"&&/WebGLProgram|Shader Error|THREE.WebGL/i.test(m.text()))shaderErrors.push(m.text());});await installSafePointerLock(page.context(),true);
@@ -22,6 +22,7 @@ function removeSpecimen(b){
  disposeObject3D(b.mesh,true);boars=boars.filter(x=>x!==b);
 }
 window.__boarQA={
+ coatLoaded(){return specimen?.visual?.material.userData.coat?.value===1;},
  setup:()=>{
   for(const b of [...boars])removeSpecimen(b);
   spawnTimer=-1e9;P.damageGrace=1e6;contract=null;
@@ -112,13 +113,80 @@ window.__boarQA={
   const recoil=v.pose.recoil;
   for(let i=0;i<30;i++)v.update(.025,0,'death',false,false,true,5,'medium',0);
   const death=v.pose.death,curl=v.bones[3].rotation.x;
-  return {skinned:m.isSkinnedMesh,bones:v.bones.length,valid,blended,near,far,transitions,qualityTransitions,sameSkeleton,raycastsUnchanged,gait,knee,displacement,attack,recoil,death,curl,coverage};
+  // The documented relaxed-death pose (2026-12-09) supersedes a
+  // curled knee. Check all four pairs on both authored death flanks.
+  const deathFlanks=[];
+  for(const side of [-1,1]){
+   v.update(.025,0,'death',false,false,true,5,'medium',0,false,side);
+   deathFlanks.push({side,death:v.pose.death,eyes:m.morphTargetInfluences[0],
+    joints:Array.from({length:4},(_,i)=>{
+     const up=2+2*i,lo=up+1;
+     return [v.bones[up].rotation.x,v.bones[lo].rotation.x,v.bones[up].rotation.z,v.bones[lo].rotation.z];
+    })});
+  }
+  return {skinned:m.isSkinnedMesh,bones:v.bones.length,valid,blended,near,far,transitions,qualityTransitions,sameSkeleton,raycastsUnchanged,gait,knee,displacement,attack,recoil,death,curl,deathFlanks,coverage};
  },
  pose:(mode)=>{
-  const v=specimen.visual;v.pose.death=0;
+  const v=specimen.visual; // update() owns pose; no direct write to the read-only view.
   if(mode==='far'){v.setLod(150,'medium',0);return;}
   v.setLod(3,'medium',0);
   for(let i=0;i<12;i++)v.update(.025,mode==='run'?5:0,mode==='run'?'chase':'idle',false,false,false,3,'medium',0);
+ },
+ meshContract:()=>{
+  // Actual Three.js objects, with deterministic world RNG and optional visual attachment.
+  for(const b of [...boars])removeSpecimen(b);specimen=null;
+  const assets=ForestHunter.assets,attach=assets.attachBoarVisual,oldRandom=Math.random,radar=P.radar;
+  const cases=[];P.radar=false;gamePaused=true;
+  try{
+   for(const key of ['normal','runner','armored','rabid','boss'])for(const attached of [false,true]){
+    assets.attachBoarVisual=attached?attach:undefined;
+    let seed=123456789,calls=0;const rng=()=>{calls++;seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+    Math.random=rng;const b=new Boar(new THREE.Vector3(0,0,-5),1,key==='boss',key);boars.push(b);
+    const draws=calls,restored=Math.random===rng,next=rng();
+    Math.random=oldRandom;
+    const nodes=[],paths=new Map(),geometries=new Map(),materials=new Map();
+    const id=(map,o)=>{if(!map.has(o))map.set(o,map.size);return map.get(o);};
+    function visit(o,path,visualBranch=false){
+     const isVisual=visualBranch||!!o.userData.visualOnly;paths.set(o,path);
+     const entry={path,type:o.type,name:o.name,position:o.position.toArray(),rotation:o.rotation.toArray(),scale:o.scale.toArray(),
+      visible:o.visible,castShadow:o.castShadow,receiveShadow:o.receiveShadow,hitZone:o.userData.hitZone??null,visualOnly:!!o.userData.visualOnly,
+      registered:_boarMeshes.includes(o),owner:o.userData.boar===b,uuid:isVisual?null:o.uuid};
+     if(o.isMesh){
+      const g=o.geometry,m=o.material;
+      entry.geometry={id:id(geometries,g),type:g.type,parameters:g.parameters??null,vertices:g.attributes.position.count,indices:g.index?.count??null,shared:!!g.userData.forestSharedBoar,uuid:isVisual?null:g.uuid};
+      entry.material={id:id(materials,m),type:m.type,color:m.color?.getHex()??null,emissive:m.emissive?.getHex()??null,roughness:m.roughness??null,metalness:m.metalness??null,opacity:m.opacity,transparent:m.transparent,depthWrite:m.depthWrite,colorWrite:m.colorWrite,uuid:isVisual?null:m.uuid};
+     }
+     nodes.push(entry);o.children.forEach((c,i)=>visit(c,path+'/'+i,isVisual));
+    }
+    visit(b.mesh,'root');
+    const proxies=nodes.filter(n=>n.registered),meshes=nodes.filter(n=>n.geometry);
+    if(!restored||b.mesh.userData.boar!==b||b.headBaseZ!==b.head.position.z||b.legs.length!==4||!paths.has(b.head)||b.legs.some(l=>!paths.has(l)))throw Error('mesh owner contract '+key);
+    if(Boolean(b.visual)!==attached||proxies.length!==meshes.length-(attached?1:0)||proxies.some(n=>!n.owner||n.visualOnly||n.visible===attached)||meshes.filter(n=>n.visualOnly).length!==(attached?1:0))throw Error('proxy contract '+key);
+    cases.push({key,attached,draws,next,restored,head:paths.get(b.head),headBaseZ:b.headBaseZ,legs:b.legs.map(l=>paths.get(l)),visual:attached?paths.get(b.visual.mesh):null,nodes});
+    removeSpecimen(b);
+   }
+  }finally{Math.random=oldRandom;assets.attachBoarVisual=attach;P.radar=radar;}
+  return cases;
+ },
+ matchedSetup:()=>{
+  for(const b of [...boars])removeSpecimen(b);specimen=null;gamePaused=true;
+  playerObj.position.set(0,CFG.playerHeight,0);playerObj.rotation.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(-.16,0,0);
+  for(const w of P.weapons)w.model.visible=false;
+  setQuality('medium',true);environment.weather().setTarget('clear',0);environment.updateEnvironmentVisuals(0);
+ },
+ matched:(key,lod)=>{
+  if(lod==='near'){
+   if(specimen)removeSpecimen(specimen);
+   const boss=key==='boss';specimen=new Boar(new THREE.Vector3(0,0,boss?-7:-3.8),1,boss,boss?null:key);
+   boars.push(specimen);specimen.update=()=>{};specimen.mesh.rotation.y=.78;specimen.syncGroundSupport();
+   for(let i=0;i<12;i++)specimen.visual.update(.025,4,'chase',false,false,false,5,'medium',0);
+  }
+  specimen.visual.setLod(lod==='near'?3:150,'medium',0);
+  scene.updateMatrixWorld(true);environment.renderFrame(camera);
+  const stats=environment.volumetric().snapshot();
+  return {key,lod:specimen.visual.pose.lod,quality:SETTINGS.quality,adaptive:PERF.adaptiveLevel,dpr:renderer.getPixelRatio(),
+   camera:camera.matrixWorld.toArray(),root:specimen.mesh.matrixWorld.toArray(),pose:specimen.visual.pose,
+   weather:environment.weather().snapshot().target,triangles:specimen.visual.mesh.geometry.index.count/3,drawCalls:stats.calls,renderTriangles:stats.triangles};
  },
  benchSetup:()=>{
   for(const b of [...boars])removeSpecimen(b);
@@ -149,12 +217,13 @@ window.__boarQA={
  })
 };
 }`;
-  await route.fulfill({response,body:source.replace(marker,hook)});
+  await route.fulfill({response,body:source.replace(marker,hook.replace('init();','init();\n'+actorRendererHook))});
  });
  await page.goto(process.env.FOREST_URL||'http://127.0.0.1:8765/');
  await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();
  await page.waitForFunction(()=>!!document.pointerLockElement);
+ const rendererProof=await reportActorRenderer(page,browser);
  await page.evaluate(()=>window.__boarQA.setup());
  const results=[];
  for(const key of ['normal','runner','armored','rabid','boss']){
@@ -165,6 +234,7 @@ window.__boarQA={
   await page.waitForTimeout(500);await page.screenshot({path:join(out,key+'-before.png')});
   await page.evaluate(()=>window.__boarQA.toggle(false));
   await page.waitForTimeout(500);await page.screenshot({path:join(out,key+'-after.png')});
+  await page.waitForFunction(()=>window.__boarQA.coatLoaded(),undefined,{timeout:6000});
   const life=await page.evaluate(()=>window.__boarQA.lifetime());
   assert.equal(life.shared,true);assert.equal(life.disposed,0);assert.equal(life.boneDisposed,life.boneTexture?1:0);
   const rig=await page.evaluate(()=>window.__boarQA.rig());
@@ -174,7 +244,19 @@ window.__boarQA={
   assert.ok(rig.sameSkeleton&&rig.raycastsUnchanged&&rig.gait>.9);
   assert.ok(rig.coverage.every(x=>x.visible>0&&x.covered+x.miss===x.visible));
   assert.ok(rig.displacement!==null&&rig.displacement>.02,'skinned vertex must move');
-  assert.ok(rig.attack>.80&&rig.recoil>0&&rig.death===1&&rig.curl<-.6);
+  console.log("Rig pose diagnostic",JSON.stringify({key,attack:rig.attack,recoil:rig.recoil,death:rig.death,curl:rig.curl}));
+  assert.ok(rig.attack>.80&&rig.recoil>0&&rig.death===1);
+  assert.ok(Math.abs(rig.curl-.18)<1e-10,'neutral death knee uses the authored relaxed pose');
+  assert.equal(rig.deathFlanks.length,2);
+  for(const {side,death,eyes,joints} of rig.deathFlanks){
+   assert.equal(death,1);assert.equal(eyes,1);assert.equal(joints.length,4);
+   for(let i=0;i<4;i++){
+    const raised=(i%2===0?1:-1)*side>0,fore=i<2;
+    const expected=[raised?(fore?.12:-.12):(fore?-.32:.32),raised?(fore?-.22:.20):(fore?.18:-.16),
+     side*(raised?-.30:.09),side*(raised?-.12:.06)];
+    assert.ok(joints[i].every((v,j)=>Math.abs(v-expected[j])<1e-10),JSON.stringify({key,side,i,actual:joints[i],expected}));
+   }
+  }
   await page.evaluate(()=>window.__boarQA.pose('run'));
   await page.waitForTimeout(300);await page.screenshot({path:join(out,key+'-run.png')});
   await page.evaluate(()=>window.__boarQA.pose('far'));
@@ -191,10 +273,23 @@ window.__boarQA={
  }
  assert.ok(benchmark[1].boarTriangles<benchmark[0].boarTriangles*.4);
  assert.ok(benchmark[1].renderTriangles<benchmark[0].renderTriangles);
- writeFileSync(join(out,'boar-lod-benchmark.json'),JSON.stringify({renderer:'Headless SwiftShader diagnostic, not physical GPU',viewport:'1280x720',quality:'medium',specimens:8,sameCamera:true,forcedLOD:true,benchmark},null,2));
+ writeFileSync(join(out,'boar-lod-benchmark.json'),JSON.stringify({renderer:rendererProof.renderer,unmasked:rendererProof.unmasked,viewport:'1280x720',quality:'medium',specimens:8,sameCamera:true,forcedLOD:true,benchmark},null,2));
  console.log('LOD benchmark',JSON.stringify(benchmark));
  assert.deepEqual(errors,[]);assert.deepEqual(shaderErrors,[]);
  writeFileSync(join(out,'boar-visual.json'),JSON.stringify(results,null,2));
+ const meshContract=await page.evaluate(()=>window.__boarQA.meshContract());
+ assert.equal(meshContract.length,10);
+ writeFileSync(join(out,'mesh-contract.json'),JSON.stringify(meshContract,null,2));
+ await page.evaluate(()=>window.__boarQA.matchedSetup());
+ const matched=[];
+ for(const key of ['normal','runner','armored','rabid','boss'])for(const lod of ['near','far']){
+  const frame=await page.evaluate(([key,lod])=>window.__boarQA.matched(key,lod),[key,lod]);
+  assert.equal(frame.lod,lod);assert.equal(frame.quality,'medium');assert.equal(frame.adaptive,0);assert.equal(frame.dpr,1);
+  matched.push(frame);await page.screenshot({path:join(out,'matched-'+key+'-'+lod+'.png')});
+ }
+ writeFileSync(join(out,'matched-frames.json'),JSON.stringify(matched,null,2));
+ assert.deepEqual(errors,[]);assert.deepEqual(shaderErrors,[]);
+ console.log('RF05.e mesh contracts '+meshContract.length+' and fixed-pose frames '+matched.length+' PASS');
  console.log(JSON.stringify(results));console.log('Boar visual QA PASS');
 }catch(error){await captureBrowserFailure(browser,'boar-visual');throw error;}
 finally{await browser.close();}

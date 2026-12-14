@@ -1,15 +1,24 @@
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
-import {observePage,captureBrowserFailure,installSafePointerLock} from './browser-diagnostics.mjs';
+import {observePage,captureBrowserFailure,installSafePointerLock,actorQAArgs,actorRendererHook,reportActorRenderer} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:actorQAArgs(['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])});
 const errors=[];
 try{
  const ctx=await browser.newContext({viewport:{width:1280,height:720}});
  await installSafePointerLock(ctx,true);
  const page=await ctx.newPage();observePage(page,errors);
+ if(process.env.FOREST_ACTOR_HARDWARE==='1'){
+  const seed=Number(process.env.FOREST_WORLD_SEED||123456789)>>>0;
+  await page.addInitScript(seed=>{Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};},seed);
+  await page.route('**/src/game/runtime.js',async route=>{
+   const response=await route.fetch(),lf=String.fromCharCode(10),source=(await response.text()).replaceAll(String.fromCharCode(13,10),lf),marker='init();'+lf+'}';
+   assert.ok(source.includes(marker));await route.fulfill({response,body:source.replace(marker,'init();'+lf+actorRendererHook+lf+'}')});
+  });
+ }
  await page.goto(process.env.FOREST_URL||'http://127.0.0.1:8765/');
  await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready',null,{timeout:30000});
+ if(process.env.FOREST_ACTOR_HARDWARE==='1')await reportActorRenderer(page,browser);
  await page.evaluate(()=>{
   const original=Element.prototype.requestPointerLock;
   const qa=window.__lockQA={requests:0,mode:'normal',rejects:[]};

@@ -15,11 +15,11 @@
       xpPct:pct(player?.xp,player?.xpToNext)
     };
   }
-  function buildWeaponHud(weapon,dmgMult,installed,cfg,ammoNames,language='ru'){
+  function buildWeaponHud(weapon,dmgMult,installed,cfg,ammoNames,language='ru',caught=0){
     const dmgTxt=Math.round((Number(weapon?.dmg)||0)*(Number(dmgMult)||1));
-    const max=weapon?.type==='trap'?Number(cfg?.maxTraps||0):Number(cfg?.maxMines||0);
     const ammo=locale.format('ammo.'+weapon?.type,{},language,ammoNames?.[weapon?.type]||'');
-    const stats=weapon?.deployable?locale.format('deployableStats',{damage:dmgTxt,installed:Number(installed)||0,max},language):locale.format('weaponStats',{damage:dmgTxt,ammo},language);
+    if(weapon?.type==='trap')return {damage:dmgTxt,stats:locale.format('sledStats',{installed,caught},language)};
+    const stats=weapon?.deployable?locale.format('deployableStats',{installed:Number(installed)||0},language):locale.format('weaponStats',{damage:dmgTxt,ammo},language);
     return {damage:dmgTxt,stats};
   }
   function buildContractHud(contract,language='ru'){
@@ -31,8 +31,34 @@
   }
   function buildDeployableHud(traps,mines,cfg){
     const tc=Number(traps)||0,mc=Number(mines)||0;
-    return {visible:Boolean(tc||mc),text:`🪤 ${tc}/${Number(cfg?.maxTraps||0)}   💣 ${mc}/${Number(cfg?.maxMines||0)}`};
+    return {visible:Boolean(tc||mc),text:`🪤 ${tc}   💣 ${mc}`};
   }
   function countAliveBoars(boars){let count=0;for(const b of boars||[])if(!b.dead&&!b.removed)count++;return count;}
-  return {buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars};
+  // Target selection preserves shop entrance offset and first-wins tie order.
+  function selectNavigatorShop(shops,target,pos){
+    const distance=s=>Math.hypot(s.x-pos.x,s.z+4.4-pos.z);
+    return shops.find(s=>s.id===target)||shops.reduce((a,b)=>!a||distance(b)<distance(a)?b:a,null);
+  }
+  function buildNavigatorModel(pos,yaw,shop,camp,campIndex){
+    const dx=(camp?camp.x:shop.x)-pos.x,dz=(camp?camp.z:shop.z+4.4)-pos.z;
+    const dist=Math.hypot(dx,dz),angle=Math.atan2(dx,-dz)+yaw;
+    const bearing=((angle*180/Math.PI+180)%360+360)%360-180;
+    const heading=(((-yaw*180/Math.PI)%360)+360)%360;
+    const statusKey=dist<5?(camp?'navCampArrived':'navArrived'):Math.abs(bearing)<15?'navAhead':Math.abs(bearing)>150?'navBack':bearing<0?'navLeft':'navRight';
+    return {target:camp?'camp-'+(campIndex+1):shop.id,distance:Math.round(dist),bearing,heading,headingText:String(Math.round(heading)%360).padStart(3,'0'),statusKey};
+  }
+  // Entry guide owns only visit identity and active-time countdown; runtime owns DOM and visit effects.
+  function createShopGuideState(seconds){
+    let site=null,remaining=0;
+    return {
+      get remaining(){return remaining;},
+      enter(next){site=next;remaining=seconds;},
+      advance(current,elapsed){if(site===current)remaining=Math.max(0,remaining-elapsed);},
+      isVisible(shops,started,paused,over,insideShop){
+        if(site&&(!shops.includes(site)||!site.visiting||over)){site=null;remaining=0;}
+        return !!(started&&!paused&&!over&&site&&remaining>1e-9&&insideShop()===site);
+      }
+    };
+  }
+  return {buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars,selectNavigatorShop,buildNavigatorModel,createShopGuideState};
 });

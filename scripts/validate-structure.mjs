@@ -5,14 +5,14 @@ const required=[
   'src/assets/boar-hit-effects.js','src/assets/surface-impacts.js','src/assets/surface-impact-atlas.png','src/assets/surface-impact-atlas-local.js',
   'scripts/update-surface-impact-atlas.mjs',
   'src/core/storage.js','src/core/seeded-rng.js',
-  'src/game/config.js','src/game/progression.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-visual.js','src/assets/view-sleeve.js','src/assets/weapon-visual.js','src/assets/muzzle-volume.js','src/assets/shop-visual.js','src/assets/shopkeeper-visual.js','src/assets/navigator-visual.js','src/assets/terrain-detail.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js','src/game/environment.js','src/game/runtime.js','tests/weather-visual-browser.mjs','tests/volumetric-visual-browser.mjs','tests/vegetation-visual-browser.mjs','tests/materials-visual-browser.mjs','tests/post-processing-visual-browser.mjs','tests/model-animation-visual-browser.mjs','tests/ultra-graphics-browser.mjs','tests/gpu-performance-browser.mjs','tests/cold-start-browser.mjs','tests/light-variants-browser.mjs',
+  'src/game/config.js','src/game/player-rules.js','src/game/progression.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-mesh.js','src/assets/boar-visual.js','src/assets/view-sleeve.js','src/assets/eger.js','src/assets/bizon.js','src/assets/sobol.js','src/assets/akm.js','src/assets/taiga.js','src/assets/taiga-optic.js','src/assets/grom-effects.js','src/assets/grom.js','src/assets/sled.js','src/assets/krot.js','src/assets/krot-effects.js','src/assets/weapon-texture-patterns.js','src/assets/weapon-visual.js','src/assets/muzzle-volume.js','src/assets/arsenal.js','src/assets/shop-visual.js','src/assets/shopkeeper-visual.js','src/assets/navigator-visual.js','src/assets/terrain-detail.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js','src/game/environment.js','src/game/hunt-contracts.js','src/game/tree-spatial-index.js','src/game/runtime-cache.js','src/game/runtime.js','tests/weather-visual-browser.mjs','tests/volumetric-visual-browser.mjs','tests/vegetation-visual-browser.mjs','tests/materials-visual-browser.mjs','tests/post-processing-visual-browser.mjs','tests/model-animation-visual-browser.mjs','tests/ultra-graphics-browser.mjs','tests/gpu-performance-browser.mjs','tests/cold-start-browser.mjs','tests/light-variants-browser.mjs',
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
-  'src/audio/audio-system.js',
+  'src/audio/audio-system.js','src/audio/shop-voice.js',
   'src/ui/dom-cache.js','src/ui/game-locale.js','src/ui/hud-model.js','src/ui/menu-icons.js','src/ui/menu-locale.js','src/ui/menu-controller.js',
   'src/styles/menu.css','src/assets/forest.svg','src/assets/forest-mark.svg','tests/menu-browser.mjs','tests/menu-contracts.mjs','tests/localization-browser.mjs','tests/performance-browser.mjs',
   'tests/contracts.mjs','tests/scenarios.mjs','tests/fixtures/forest-replay.json',
-  'docs/ARCHITECTURE.md','CHANGELOG.md'
+  'docs/ARCHITECTURE.md','docs/CODE_MAP.md','scripts/code-map.mjs','CHANGELOG.md'
 ];
 for(const file of required)if(!existsSync(file))fail('missing '+file);
 
@@ -29,12 +29,12 @@ if(existsSync(impactAtlas)&&existsSync(localImpactAtlas)){
 const html=readFileSync('index.html','utf8');
 const ordered=[
   'src/core/storage.js','src/core/seeded-rng.js',
-  'src/game/config.js','src/game/progression.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-visual.js','src/assets/boar-hit-effects.js','src/assets/surface-impacts.js','src/assets/view-sleeve.js','src/assets/weapon-visual.js','src/assets/muzzle-volume.js','src/assets/shop-visual.js','src/assets/shopkeeper-visual.js','src/assets/navigator-visual.js','src/assets/terrain-detail.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js','src/game/environment.js',
+  'src/game/config.js','src/game/player-rules.js','src/game/progression.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-mesh.js','src/assets/boar-visual.js','src/assets/boar-hit-effects.js','src/assets/surface-impacts.js','src/assets/view-sleeve.js','src/assets/eger.js','src/assets/bizon.js','src/assets/sobol.js','src/assets/akm.js','src/assets/taiga.js','src/assets/taiga-optic.js','src/assets/grom-effects.js','src/assets/grom.js','src/assets/sled.js','src/assets/krot.js','src/assets/krot-effects.js','src/assets/weapon-texture-patterns.js','src/assets/weapon-visual.js','src/assets/muzzle-volume.js','src/assets/arsenal.js','src/assets/shop-visual.js','src/assets/shopkeeper-visual.js','src/assets/navigator-visual.js','src/assets/terrain-detail.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js','src/game/environment.js',
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
-  'src/audio/audio-system.js',
+  'src/audio/audio-system.js','src/audio/shop-voice.js',
   'src/ui/dom-cache.js','src/ui/game-locale.js','src/ui/hud-model.js','src/ui/menu-icons.js','src/ui/menu-locale.js','src/ui/menu-controller.js',
-  'src/game/runtime.js'
+  'src/game/hunt-contracts.js','src/game/tree-spatial-index.js','src/game/runtime-cache.js','src/game/runtime.js'
 ];
 let last=-1;
 for(const file of ordered){

@@ -1,6 +1,6 @@
 # AGENTS.md — ForestHunter
 
-Сначала прочитайте [README.md](README.md) и [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Команды запуска и проверок находятся в README; CI владеет автоматической проверкой, архитектура — границами модулей.
+Начните с [docs/CODE_MAP.md](docs/CODE_MAP.md): карта владельцев, команды поиска и ближайшие тесты. Используйте `node scripts/code-map.mjs <символ>`; `--tests` добавляет тесты, `--file src/путь` или `--file index.html` ограничивает чтение. При продолжении рефакторинга: только первый блок docs/NEXT_SESSION.md и секция REFACTOR в docs/ROADMAP.md (между маркерами REFACTOR-PLAN-START/END); не вся история. Контракт индекса: `node tests/code-map-contracts.mjs`. Читайте только нужные разделы [README.md](README.md) и [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Не загружайте большие упакованные модели, всю историю, `node_modules`, `qa-output`, `art-source` и `Audio` в контекст без необходимости. При добавлении модуля обновляйте CODE_MAP и проверку порядка загрузки.
 
 Сохраняйте разделение чистых simulation contracts и Three.js runtime; владельцы описаны в архитектуре. Не меняйте баланс игры при чистой правке документации или рефакторинге. Headless boot не доказывает полный gameplay, Web Audio и производительность GPU.
 

@@ -69,20 +69,37 @@
     }finally{Math.random=originalRandom;}
     drops.name='forest-weather-rain';drops.visible=false;drops.frustumCulled=false;drops.raycast=()=>{};scene.add(drops);
     function setGround(material){ground=material;groundColor=material.color.clone();groundRoughness=material.roughness;}
-    function windMaterial(material){
+    const wave={value:new THREE.Vector3(0,0,10)};
+    const grassTouch={value:new THREE.Vector3(0,0,10)};
+    function brush(point){
+      if(grassTouch.value.z>.18)grassTouch.value.set(point.x,point.z,0);
+    }
+    function ripple(point){wave.value.set(point.x,point.z,0);}
+    function windMaterial(material,canopy=false){
       const previous=material.onBeforeCompile,cache=material.customProgramCacheKey.bind(material);
       material.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
-        shader.uniforms.weatherTime=time;shader.uniforms.weatherWind=wind;
-        shader.vertexShader='uniform float weatherTime, weatherWind;\n'+shader.vertexShader;
+        shader.uniforms.weatherTime=time;shader.uniforms.weatherWind=wind;shader.uniforms.blastWave=wave;shader.uniforms.grassTouch=grassTouch;
+        shader.vertexShader='uniform vec3 blastWave,grassTouch;uniform float weatherTime, weatherWind;\n'+shader.vertexShader;
         shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
           '#include <begin_vertex>\n#ifdef USE_INSTANCING\n'+
-          'float phase=dot((modelMatrix*instanceMatrix[3]).xz,vec2(.17,.23));'+
+          'vec2 rootPos=(modelMatrix*instanceMatrix[3]).xz;'+
+          (canopy?'':'float phase=dot(rootPos,vec2(.17,.23));'+
+          'if(grassTouch.z<.3){vec2 away=rootPos-grassTouch.xy;float r=length(away);'+
+          'float sway=sin(grassTouch.z*21.)*(1.-smoothstep(.0,.30,grassTouch.z))*(1.-smoothstep(.1,.8,r));'+
+          'transformed.xz+=vec2(dot(instanceMatrix[0].xz,away),dot(instanceMatrix[2].xz,away))*max(0.,position.y)*sway*.46/max(r,.1);}'+
           'float bend=position.y*position.y*weatherWind;'+
           'transformed.x+=sin(weatherTime*2.1+phase)*bend*.33;'+
-          'transformed.z+=cos(weatherTime*1.7+phase)*bend*.19;\n#endif');
+          'transformed.z+=cos(weatherTime*1.7+phase)*bend*.19;')+
+          'if(blastWave.z<1.6){vec2 away=rootPos-blastWave.xy;float r=length(away);'+
+          'float age=blastWave.z-r*.075;float s=clamp(age,0.,.85);'+
+          'float pulse=sin(s*12.)*exp(-s*4.)*(1.-smoothstep(1.,8.,r))*(1.-smoothstep(.64,.85,s));'+
+          (canopy?'transformed.xz+=away/max(.1,r)*pulse*.32;':
+          'float amp=max(0.,position.y)*pulse;transformed.y-=abs(amp)*.74;'+
+          'transformed.xz+=vec2(dot(instanceMatrix[0].xz,away),dot(instanceMatrix[2].xz,away))/max(.1,r)*amp;')+
+          '}\n#endif');
       };
-      const priorKey=cache();material.customProgramCacheKey=()=>priorKey+'|weather-wind-v1';
+      const priorKey=cache();material.customProgramCacheKey=()=>priorKey+(canopy?'|weather-canopy-v2':'|weather-wind-v2');
     }
     function setTarget(name,seconds=12,override=true){
       if(!Object.hasOwn(WEATHER,name)||!Number.isFinite(seconds)||seconds<0)throw new RangeError('Invalid weather target');
@@ -93,6 +110,8 @@
     function update(dt,position,reducedMotion=false){
       dt=Number.isFinite(dt)?Math.max(0,dt):0;
       elapsed+=dt;held+=dt;
+      grassTouch.value.z=reducedMotion||quality==='low'||level>=2?10:Math.min(10,grassTouch.value.z+dt);
+      wave.value.z=reducedMotion||quality==='low'||level>=2?10:Math.min(10,wave.value.z+dt);
       if(!manual&&held>=sequence[index][1]){
         held-=sequence[index][1];index=(index+1)%sequence.length;
         setTarget(sequence[index][0],12,false);
@@ -137,7 +156,7 @@
         advection:advection.value,rainVisible:drops.visible,rainPosition:drops.position.toArray(),windUniform:wind.value,
         groundRoughness:ground?.roughness,groundColor:ground?.color.getHex()};
     }
-    return {setTarget,update,budget,setGround,windMaterial,snapshot,wetnessAmount:()=>wetness,rainAmount:()=>current[1]};
+    return {ripple,brush,windSpeed:()=>wind.value,setTarget,update,budget,setGround,windMaterial,snapshot,wetnessAmount:()=>wetness,rainAmount:()=>current[1]};
   }
   return {createWeatherSystem};
 });
