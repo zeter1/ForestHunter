@@ -38,3 +38,9 @@ No production candidate accepted. PERF-07 IN_PROGRESS, 6/12.
 - [x] Hardware Opera geometric baseline: run-ytylRs, runner exit 0; 14 direct cases, 1154 sweeps, no errors or violations.
 - [ ] Separate temporal RED and safe smooth displacement; preserve existing collision oracle and damage/impulse semantics.
 Deferred readiness remains blocked before execution; no bypass or permission change. No game change, PERF-07 IN_PROGRESS, PERF-08 TODO, 6/12.
+
+
+## PERF-08 narrow temporal RED
+- [x] Opt-in temporal fixture, hardware Opera run-88OAJX expected RED, three cases and three synthetic negative controls.
+- [ ] Expand independent temporal coverage, implement candidate, GREEN and complete specialist regressions.
+PERF-08 IN_PROGRESS; PERF-07 IN_PROGRESS, 6/12. See diagnostics for limitations. No game change.

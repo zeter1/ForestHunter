@@ -20,6 +20,7 @@ const suites = (coreOnly || verticalOnly || process.argv.includes('--actor-camer
   process.argv.includes('--fx-terrain-integrity') ? ['fx-terrain-integrity-browser'] :
   process.argv.includes('--actor-charge-integrity') ? ['actor-charge-integrity-browser'] :
   process.argv.includes('--boar-movement-integrity') ? ['boar-movement-integrity-browser'] :
+  process.argv.includes('--knockback-temporal') ? ['knockback-temporal-browser'] :
   process.argv.includes('--knockback-integrity') ? ['knockback-integrity-browser'] :
   process.argv.includes('--spawn-integrity') ? ['spawn-integrity-browser'] :
   process.argv.includes('--boar-support') ? ['boar-support-browser'] :
