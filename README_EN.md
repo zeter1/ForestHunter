@@ -91,12 +91,13 @@ Every run is a chance to change tactics, develop your character and improve your
 
 ## Gallery
 
-<table>
-  <tr>
-    <td width="50%" align="center"><a href="docs/screenshots/01-main-menu.jpg"><img src="docs/screenshots/01-main-menu.jpg" alt="Main menu" width="100%"></a><br><b>Main menu</b></td>
-    <td width="50%" align="center"><a href="docs/screenshots/06-alpha-boar.jpg"><img src="docs/screenshots/06-alpha-boar.jpg" alt="Alpha Boar" width="100%"></a><br><b>Alpha Boar</b></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="docs/screenshots/01-main-menu.jpg"><img src="docs/screenshots/01-main-menu.jpg" alt="Main menu" width="100%"></a><br><b>Main menu</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/06-alpha-boar.jpg"><img src="docs/screenshots/06-alpha-boar.jpg" alt="Alpha Boar" width="100%"></a><br><b>Alpha Boar</b>
+</p>
 
 *Actual repository screenshots from earlier builds. Explore the game for its current interface and graphics.*
 

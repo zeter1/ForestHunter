@@ -91,12 +91,13 @@
 
 ## Галерея
 
-<table>
-  <tr>
-    <td width="50%" align="center"><a href="docs/screenshots/01-main-menu.jpg"><img src="docs/screenshots/01-main-menu.jpg" alt="Главное меню" width="100%"></a><br><b>Главное меню</b></td>
-    <td width="50%" align="center"><a href="docs/screenshots/06-alpha-boar.jpg"><img src="docs/screenshots/06-alpha-boar.jpg" alt="Альфа-вепрь" width="100%"></a><br><b>Альфа-вепрь</b></td>
-  </tr>
-</table>
+<p align="center">
+  <a href="docs/screenshots/01-main-menu.jpg"><img src="docs/screenshots/01-main-menu.jpg" alt="Главное меню" width="100%"></a><br><b>Главное меню</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/06-alpha-boar.jpg"><img src="docs/screenshots/06-alpha-boar.jpg" alt="Альфа-вепрь" width="100%"></a><br><b>Альфа-вепрь</b>
+</p>
 
 *Реальные кадры из репозитория, снятые на более ранних сборках. Актуальный интерфейс и графику можно оценить в игре.*
 
