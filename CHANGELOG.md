@@ -1,5 +1,10 @@
 # Changelog
 
+## 2026-12-17T23:28:00+03:00 — Documentation / README redesign
+
+- Reworked Russian and English project landing pages, added an illustrated title banner and a six-image gallery using existing screenshots.
+- Moved detailed QA guidance to docs/QA.md; updated source revision and clarified deployment, test and performance limitations. Documentation only; no gameplay or deployment changes.
+
 ## 2026-12-17T21:26:21+03:00 — 2026.12.17-improved / R103 (local forest and undergrowth)
 
 - Added a winding path to the Forest Arsenal and blended grass, moss, needles, leaf litter and gravel across the hunting area. A shared terrain map controls planting, contact shading and the transition between clearings and trees. Packed seven CC0 Poly Haven material sets locally.
