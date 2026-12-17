@@ -26,3 +26,10 @@ Cold stalls reproduced on hardware Opera. Negative no-logs control, program-coun
 - [ ] Native input and reporter confirmation.
 
 Evidence: qa-output/perf-r100/perf07b-attribution/; detailed limitations in docs/PERFORMANCE_DIAGNOSTICS.md. No game revision change; PERF-07 IN_PROGRESS, 6/12.
+
+## PERF-07.b readiness source audit
+
+- [x] Pin r128 source and verify CDN min build equals tag min build; locate immediate log/LINK_STATUS and uniform/attribute inspection.
+- [ ] Execute three-exact-key deferred readiness pilot: tool denied generator command before execution; no bypass, no browser run. See diagnostics for design and next gate.
+
+No production candidate accepted. PERF-07 IN_PROGRESS, 6/12.
