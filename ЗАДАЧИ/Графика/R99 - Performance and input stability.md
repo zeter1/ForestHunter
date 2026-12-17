@@ -33,3 +33,8 @@ Evidence: qa-output/perf-r100/perf07b-attribution/; detailed limitations in docs
 - [ ] Execute three-exact-key deferred readiness pilot: tool denied generator command before execution; no bypass, no browser run. See diagnostics for design and next gate.
 
 No production candidate accepted. PERF-07 IN_PROGRESS, 6/12.
+
+## Independent PERF-08 baseline
+- [x] Hardware Opera geometric baseline: run-ytylRs, runner exit 0; 14 direct cases, 1154 sweeps, no errors or violations.
+- [ ] Separate temporal RED and safe smooth displacement; preserve existing collision oracle and damage/impulse semantics.
+Deferred readiness remains blocked before execution; no bypass or permission change. No game change, PERF-07 IN_PROGRESS, PERF-08 TODO, 6/12.
