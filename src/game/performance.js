@@ -6,6 +6,48 @@
   Object.assign(ns.game??=(Object.create(null)),api);
 })(typeof globalThis!=='undefined'?globalThis:this,function createPerformanceModule(){
   'use strict';
+  const ADAPTIVE_WINDOW_SECONDS=2,ADAPTIVE_RECOVERY_WINDOWS=6;
+  // Pointer Lock delivers relative motion. Reject stale or implausible single
+  // events without multiplying by frame time or smoothing valid fast flicks.
+  function mouseLookDelta(x,y,sensitivity,ageMs,out={}){
+    if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(sensitivity)||sensitivity<=0||
+       !Number.isFinite(ageMs)||ageMs>120)return null;
+    const yaw=-x*sensitivity,pitch=-y*sensitivity;
+    if(Math.abs(yaw)>1.2||Math.abs(pitch)>1.2)return null;
+    out.yaw=yaw===0?0:yaw;out.pitch=pitch===0?0:pitch;return out;
+  }
+  // Heading is independent of pitch, including the vertical look limits.
+  function playerHorizontalBasis(yaw,out={}){
+    out.x=-Math.sin(yaw);out.z=-Math.cos(yaw);return out;
+  }
+  // Opt-in bounded frame history. CPU timings are submission/JS timings,
+  // not GPU execution times. No sampling allocations and no network traffic.
+  function createFrameDiagnostics(capacity=2048){
+    const labels=['frame','player','environment','boars','other','render'];
+    const data=labels.map(()=>new Float64Array(capacity));
+    let count=0,cursor=0,rejectedMouse=0;
+    function record(frame,player,environment,boars,other,render){
+      if(!Number.isFinite(frame)||frame<=0)return;
+      data[0][cursor]=frame;data[1][cursor]=player;data[2][cursor]=environment;
+      data[3][cursor]=boars;data[4][cursor]=other;data[5][cursor]=render;
+      cursor=(cursor+1)%capacity;count=Math.min(count+1,capacity);
+    }
+    const percentile=(a,p)=>a.length?a[Math.max(0,Math.ceil(a.length*p)-1)]:null;
+    function snapshot(){
+      const sorted=i=>Array.from(data[i].subarray(0,count)).sort((a,b)=>a-b);
+      const frame=sorted(0);
+      const mean=a=>a.length?a.reduce((sum,v)=>sum+v,0)/a.length:null;
+      const tailFps=p=>{const n=Math.ceil(count*p);return count>=1/p?1000/mean(frame.slice(-n)):null;};
+      const cpu={};
+      for(let i=1;i<labels.length;i++){const a=sorted(i);cpu[labels[i]]={meanMs:mean(a),p95Ms:percentile(a,.95),maxMs:a.length?a[a.length-1]:null};}
+      return {frames:count,fps:count?1000/mean(frame):null,p50Ms:percentile(frame,.5),p95Ms:percentile(frame,.95),
+        p99Ms:percentile(frame,.99),maxMs:frame.length?frame[frame.length-1]:null,
+        onePercentLowFps:tailFps(.01),pointOnePercentLowFps:tailFps(.001),
+        slowFrames50ms:frame.filter(v=>v>=50).length,slowFrames100ms:frame.filter(v=>v>=100).length,
+        rejectedMouse,cpu};
+    }
+    return {record,snapshot,rejectMouse:()=>{rejectedMouse++;},reset:()=>{cursor=0;count=0;rejectedMouse=0;}};
+  }
   // Wall time only; the simulation still uses its separately bounded dt.
   function createFrameMeter(windowSeconds=4){
     let elapsed=0,frames=0;
@@ -19,15 +61,15 @@
     }
     return {observe,reset};
   }
-  function stepAdaptiveWindow(state,fps){
+  function stepAdaptiveWindow(state,fps,recoveryWindows=3){
     const level=Math.max(0,Math.min(2,state.level||0));
     if(!Number.isFinite(fps)||fps<=0)return {level,slow:0,fast:0};
     const slow=fps<34&&level<2?(state.slow||0)+1:0;
     const fast=fps>56&&level>0?(state.fast||0)+1:0;
     // Severe slowdowns react in one window; normal changes and recovery
     // require sustained evidence, not a single transient.
-    if(slow>=2||(slow&&fps<20))return {level:level+1,slow:0,fast:0};
-    if(fast>=3)return {level:level-1,slow:0,fast:0};
+    if(slow>=2||(slow&&fps<20-1e-8))return {level:level+1,slow:0,fast:0};
+    if(fast>=recoveryWindows)return {level:level-1,slow:0,fast:0};
     return {level,slow,fast};
   }
   function sceneRenderMode({started,paused,over,cinematic,preview}){
@@ -71,5 +113,5 @@
       if(shadows)renderer.shadowMap.needsUpdate=true;
     }
   }
-  return {createFrameMeter,stepAdaptiveWindow,sceneRenderMode,GRAPHICS_PROFILES,isGraphicsQuality,normalizeGraphicsQuality,graphicsProfile,graphicsPixelRatio,applyRendererViewport,applySunShadowBudget};
+  return {ADAPTIVE_WINDOW_SECONDS,ADAPTIVE_RECOVERY_WINDOWS,mouseLookDelta,playerHorizontalBasis,createFrameDiagnostics,createFrameMeter,stepAdaptiveWindow,sceneRenderMode,GRAPHICS_PROFILES,isGraphicsQuality,normalizeGraphicsQuality,graphicsProfile,graphicsPixelRatio,applyRendererViewport,applySunShadowBudget};
 });

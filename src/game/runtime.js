@@ -90,9 +90,20 @@ const VISUAL_MAX={grass:1800,dust:280};
 let _boarMeshes=[];
 
 // ===== PERF / PRECACHE =====
-const {createFrameMeter,stepAdaptiveWindow,sceneRenderMode,isGraphicsQuality,normalizeGraphicsQuality}=ForestHunter.game;
+const {createFrameMeter,stepAdaptiveWindow,sceneRenderMode,isGraphicsQuality,normalizeGraphicsQuality,ADAPTIVE_WINDOW_SECONDS,ADAPTIVE_RECOVERY_WINDOWS,mouseLookDelta,playerHorizontalBasis,createFrameDiagnostics}=ForestHunter.game;
 const PERF = {hudTick:0,lastFps:null,adaptiveLevel:0,slowWindows:0,fastWindows:0,sampling:false};
-const frameMeter=createFrameMeter();
+const frameMeter=createFrameMeter(ADAPTIVE_WINDOW_SECONDS);
+const frameDiagnostics=new URLSearchParams(location.search).get('perf')==='1'?createFrameDiagnostics():null;
+const mouseDeltaScratch={},playerBasisScratch={};
+const playerMoveVector=new THREE.Vector3();
+if(frameDiagnostics)window.forestPerformanceSnapshot=()=>{
+  const gl=renderer?.getContext(),ext=gl?.getExtension('WEBGL_debug_renderer_info');
+  return {...frameDiagnostics.snapshot(),quality:SETTINGS.quality,adaptiveLevel:PERF.adaptiveLevel,
+    pixelRatio:renderer?.getPixelRatio(),renderer:gl?.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
+    version:document.querySelector('meta[name="game-version"]')?.content,
+    revision:document.querySelector('meta[name="game-version"]')?.dataset.revision,
+    width:renderer?.domElement.width,height:renderer?.domElement.height};
+};
 let sceneDirty=true,lastSceneMode='hidden';
 const HUD_LAST = {};
 const WEAPON_MODEL_CACHE = {};
@@ -3665,13 +3676,10 @@ function updatePlayer(dt){
   const isRun=actionActive('run');
   const spd=playerMoveSpeed(P,CFG,isRun);
 
-  const dir=new THREE.Vector3(); camera.getWorldDirection(dir); dir.y=0; if(dir.length()>0)dir.normalize();
-  const right=new THREE.Vector3().crossVectors(dir,new THREE.Vector3(0,1,0)).normalize();
-  const move=new THREE.Vector3();
-  if(actionActive('up'))move.add(dir);
-  if(actionActive('down'))move.sub(dir);
-  if(actionActive('left'))move.sub(right);
-  if(actionActive('right'))move.add(right);
+  const dir=playerHorizontalBasis(playerObj.rotation.y,playerBasisScratch);
+  const forward=Number(actionActive('up'))-Number(actionActive('down'));
+  const sideways=Number(actionActive('right'))-Number(actionActive('left'));
+  const move=playerMoveVector.set(dir.x*forward-dir.z*sideways,0,dir.z*forward+dir.x*sideways);
   if(move.length()>0){
     move.normalize();
     const p=playerObj.position,dx=move.x*spd*dt,dz=move.z*spd*dt;
@@ -5160,7 +5168,7 @@ function updateAdaptivePerformance(rawDt){
   const sample=frameMeter.observe(rawDt);if(!sample)return;
   PERF.lastFps=sample.fps;
   const previous=PERF.adaptiveLevel;
-  const next=stepAdaptiveWindow({level:previous,slow:PERF.slowWindows,fast:PERF.fastWindows},sample.fps);
+  const next=stepAdaptiveWindow({level:previous,slow:PERF.slowWindows,fast:PERF.fastWindows},sample.fps,ADAPTIVE_RECOVERY_WINDOWS);
   PERF.slowWindows=next.slow;PERF.fastWindows=next.fast;
   if(next.level!==previous){
     PERF.adaptiveLevel=next.level;applyAdaptiveVisualBudget();
@@ -5308,10 +5316,13 @@ function init(){
   // Events
   document.addEventListener('mousemove',e=>{
     if(!gameStarted||gamePaused||gameOver)return;
-    if(document.pointerLockElement!==renderer.domElement&&!unlockedResume)return;
-    const sens=SETTINGS.sensitivity;
-    playerObj.rotation.y-=e.movementX*sens;
-    camera.rotation.x-=e.movementY*sens;
+    // Unlocked fallback may accept keyboard input, never unconfined mouse look.
+    if(document.pointerLockElement!==renderer.domElement)return;
+    const age=performance.now()-e.timeStamp;
+    const delta=mouseLookDelta(e.movementX,e.movementY,SETTINGS.sensitivity,age,mouseDeltaScratch);
+    if(!delta){frameDiagnostics?.rejectMouse();return;}
+    playerObj.rotation.y+=delta.yaw;
+    camera.rotation.x+=delta.pitch;
     weaponSwayX=menu.prefs.reduced?0:Math.max(-.035,Math.min(.035,-e.movementX*.00028));
     weaponSwayY=menu.prefs.reduced?0:Math.max(-.025,Math.min(.025,e.movementY*.00022));
     camera.rotation.x=Math.max(-Math.PI/2,Math.min(Math.PI/2,camera.rotation.x));
@@ -5450,6 +5461,8 @@ function animate(){
   const rawDt=clock.getDelta(),dt=Math.min(rawDt,0.1);
   const active=gameStarted&&!gamePaused&&!gameOver;
   if(!active&&PERF.sampling)resetFrameSampling();
+  const measure=Boolean(active&&frameDiagnostics);
+  let mark=measure?performance.now():0,playerMs=0,environmentMs=0,boarMs=0,otherMs=0,renderMs=0;
   if(active){
     runSeconds+=dt;
     if(bossSpawnPending&&runSeconds>=bossSpawnAt){bossSpawnPending=false;bossSpawnAt=0;spawnBoss();}
@@ -5462,7 +5475,9 @@ function animate(){
     updateShopkeepers(dt,rawDt);
     updateAdaptivePerformance(rawDt);
     updateViewMotion(dt);
+    if(measure){const now=performance.now();playerMs=now-mark;mark=now;}
     environment.updateEnvironmentVisuals(dt);
+    if(measure){const now=performance.now();environmentMs=now-mark;mark=now;}
     const pp=playerObj.position;
     const tracking=deployables.some(d=>!d.triggered);
     for(let i=boars.length-1;i>=0&&!gameOver;i--){
@@ -5470,6 +5485,7 @@ function animate(){
       if(tracking&&!b.dead)sampleSledFeet(b,true);
       b.update(dt,pp);
     }
+    if(measure){const now=performance.now();boarMs=now-mark;mark=now;}
     if(!gameOver&&!gamePaused){
       if(P.radar&&_frameN%4===0)updateRadarDots();
       FX.update(dt);
@@ -5500,6 +5516,7 @@ function animate(){
     }
   }
   if(deathCinematic)updateDeathCinematic(dt);
+  if(measure){const now=performance.now();otherMs=now-mark;mark=now;}
   const mode=sceneRenderMode({started:gameStarted,paused:gamePaused,over:gameOver,cinematic:Boolean(deathCinematic),preview:Boolean(document.body.classList.contains('ui-live-background')&&previewCamera)});
   if(mode!==lastSceneMode){sceneDirty=true;lastSceneMode=mode;}
   if(mode==='preview'){
@@ -5515,6 +5532,7 @@ function animate(){
     if(view?.visible)view.renderOptic?.(renderer,scene,camera,SETTINGS.quality,PERF.adaptiveLevel);
     withShopViewClearance(()=>{environment.renderFrame(camera);sceneDirty=false;});
   }
+  if(measure){renderMs=performance.now()-mark;frameDiagnostics.record(rawDt*1000,playerMs,environmentMs,boarMs,otherMs,renderMs);}
 }
 
 init();

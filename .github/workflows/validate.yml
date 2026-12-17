@@ -43,7 +43,8 @@ jobs:
             --test-reporter=junit --test-reporter-destination="$RUNNER_TEMP/zeter-coverage/junit.xml" \
             tests/contracts.mjs \
             tests/scenarios.mjs \
-            tests/menu-contracts.mjs
+            tests/menu-contracts.mjs \
+            tests/performance-input-contracts.mjs
           node -e 'const {total} = require(process.argv[1]); if (!(total.lines.covered > 0)) throw new Error("Missing source coverage");' "$RUNNER_TEMP/zeter-coverage/coverage-summary.json"
           test -s "$RUNNER_TEMP/zeter-coverage/junit.xml"
 

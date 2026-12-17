@@ -1,5 +1,14 @@
 # Changelog
 
+## 2026-12-17T09:24:59+03:00 — 2026.12.17-improved / R99 (performance candidate)
+
+- Fixed horizontal movement basis, rejected stale (>120 ms) and implausible (>1.2 rad/event) mouse input, and required real pointer lock for mouse look.
+- Adaptive sampling 4 → 2 s; recovery remains 12 s. Added opt-in local frame/renderer diagnostics.
+- Stable volumetric crown presets: Low 17,264 and Medium 33,864 triangles/crown versus 63,744 before; High/Ultra geometry unchanged. No movement-triggered crown swaps.
+- Matched hardware scene: Low 12,420,839 → 3,775,559 triangles; Medium 13,216,435 → 7,658,755. Both baseline and candidate ~60 FPS in warmed capped stationary scene; no proven FPS gain.
+- Node 5/5, structure, hardware performance, vegetation, combat and input (72 cases in Chromium and Opera) passed. Input browser tests simulate pointer lock. Corrected stale R97 zero-intensity reserved-light QA expectation without changing production lighting.
+- Candidate only: native mouse reproduction, long-frame/shader profiling, knockback, simulation timestep, additional CPU optimizations and full regression remain open. No uCoz deployment.
+
 ## 2026-12-14T19:57:14+03:00 — 2026.12.14-improved R97 / Взрывные пули
 
 - При попадании с этим улучшением видны короткая вспышка, объёмный огонь, искры и рассеивающийся дым. Вблизи грунта поднимается пыль. Звук меняется с расстоянием и направлением.

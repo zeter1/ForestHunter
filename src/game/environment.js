@@ -146,7 +146,7 @@
     // Each bough belongs to the height at which it joins the trunk. Reuse
     // vertex/index buffers for all trees, with a draw range per band interval.
     function crownSlice(batch,lo,hi){
-      const base=batch.stableCrown;
+      const base=batch.crownProfiles[Math.min(2,graphicsProfile(forestQuality,0).rank)];
       const offset=y=>base.userData.bands.find(b=>b.y>=y)?.start??base.index.count;
       const first=offset(lo),last=offset(hi);
       if(last<=first)return null;
@@ -323,9 +323,16 @@
       for(let i=falling.length-1;i>=0;i--)if(!falling[i](dt))falling.splice(i,1);
     }
     function updateForestLOD(x,z,force){
-      // Crowns are immutable spatial instance batches. Camera frustum culling
-      // does not change any tree's model, scale, material or position.
-      if(force&&rootMesh)rootMesh.visible=forestQuality!=='low';
+      // Manual preset selects one opaque volumetric model per tree type.
+      // Neither player movement nor adaptive level changes the model or any
+      // instance transform, so there is no distance-triggered geometry pop.
+      if(!force)return;
+      const rank=Math.min(2,graphicsProfile(forestQuality,0).rank);
+      for(const batch of forestBatches)for(const tile of batch.crownTiles){
+        const geometry=tile.userData.crownProfiles[rank];
+        if(tile.geometry!==geometry)tile.geometry=geometry;
+      }
+      if(rootMesh)rootMesh.visible=forestQuality!=='low';
     }
     function updateScenery(force=false){
       const player=getPlayer();if(!player)return;
@@ -448,7 +455,7 @@
       return g;
     }
 
-    function tieredCrown(radius,height,phase){
+    function tieredCrown(radius,height,phase,detail=2){
       // Actual closed 3D wood and needle volumes, no alpha cards or billboards.
       // Dimensions are in metres in the existing local crown coordinate space.
       const p=[],idx=[],c=[];
@@ -463,9 +470,11 @@
       };
       const wood=[.105,.075,.039];
       let woodSegments=0,needles=0,shoots=0;
-      function tube(a,b,r0,r1,sides=5){
+      function tube(a,b,r0,r1,sides=5,emit=true){
         const d=b.clone().sub(a).normalize(),[u,v]=basis(d),k=p.length/3;
         const shade=.78+rnd()*.38;
+        // Consume the same local PRNG draw even when tiny wood is omitted.
+        if(!emit)return;
         for(const [center,rad] of [[a,r0],[b,r1]])for(let i=0;i<sides;i++){
           const ang=i*2*Math.PI/sides;
           vertex(center.clone().addScaledVector(u,Math.cos(ang)*rad).addScaledVector(v,Math.sin(ang)*rad),wood.map(n=>n*shade));
@@ -491,7 +500,7 @@
       function spray(a,b,size,tint){
         const dir=b.clone().sub(a).normalize(),[u,v]=basis(dir);
         const end=b.clone().addScaledVector(dir,size*.11),spin=rnd()*Math.PI*2;
-        tube(a,b,.012*size,.0025*size,3);
+        tube(a,b,.012*size,.0025*size,3,detail!==0);
         // Five tight staggered whorls of narrow pointed solid needle bundles.
         // Radial directions alternate, creating a feathery 3D spruce shoot
         // with no opaque leaf-shaped blob or transparent card.
@@ -503,10 +512,17 @@
             const d=dir.clone().multiplyScalar(.60+rnd()*.27).addScaledVector(outward,.90+rnd()*.23);
             const l=size*(.28+rnd()*.12)*(1-.32*t),w=size*(.036+rnd()*.015)*(1-.18*t);
             const q=tint*(.81+rnd()*.36)*(.93+.19*t);
-            needle(center,d,l,w,[.052*q,.122*q,.036*q]);
+            // All presets consume identical random draws and keep the same
+            // bough/shoot axes. Low/Medium use fewer, wider closed bundles.
+            // Full detail is byte-identical to the original High/Ultra.
+            if(detail===2)needle(center,d,l,w,[.052*q,.122*q,.036*q]);
+            else if(detail===1&&ring%2===0&&j!==ring/2)
+              needle(center,d,l*1.04,w*1.48,[.052*q,.122*q,.036*q]);
+            else if(detail===0&&ring%2===0&&j===ring/2)
+              needle(center,d,l*1.10,w*2.35,[.052*q,.122*q,.036*q]);
           }
         }
-        needle(b,dir,size*.24,size*.031,[.079*tint,.163*tint,.045*tint]);
+        needle(b,dir,size*.24,size*.031*(detail===0?2:detail===1?1.35:1),[.079*tint,.163*tint,.045*tint]);
         shoots++;
       }
       // Slightly bowed central leader extends through the narrow top.
@@ -570,10 +586,11 @@
       return g;
     }
     function createCrownTiles(batch,batchIndex){
-      // Three.js r128 culls by the geometry bounding sphere. Give each
-      // immutable instance tile its own conservative sphere, sharing all
-      // position/normal/color/index buffers with the original geometry.
-      const base=batch.stableCrown,size=48,tiles=new Map();
+      // Three.js r128 culls by the geometry bounding sphere. Each tile has
+      // one immutable wrapper per preset, sharing the corresponding base
+      // attributes/index across all tiles, and a single instance buffer.
+      const bases=batch.crownProfiles,size=48,tiles=new Map();
+      const crownBound=Math.max(...bases.map(g=>g.boundingSphere.radius+g.boundingSphere.center.length()));
       for(const rec of batch.records){
         const tx=Math.floor(rec.x/size),tz=Math.floor(rec.z/size),key=tx+','+tz;
         if(!tiles.has(key))tiles.set(key,{x:(tx+.5)*size,z:(tz+.5)*size,records:[]});
@@ -582,10 +599,13 @@
       batch.crownTiles=[];
       let i=0;
       for(const tile of tiles.values()){
-        const g=new THREE.BufferGeometry();
-        for(const [name,attribute] of Object.entries(base.attributes))g.setAttribute(name,attribute);
-        g.setIndex(base.index);g.userData=base.userData;
-        const m=new THREE.InstancedMesh(g,batch.crowns.material,tile.records.length);
+        const profiles=bases.map(base=>{
+          const g=new THREE.BufferGeometry();
+          for(const [name,attribute] of Object.entries(base.attributes))g.setAttribute(name,attribute);
+          g.setIndex(base.index);g.userData=base.userData;return g;
+        });
+        const m=new THREE.InstancedMesh(profiles[2],batch.crowns.material,tile.records.length);
+        m.userData.crownProfiles=profiles;
         m.name='forest-crown-near-'+batchIndex+'-'+i++;m.position.set(tile.x,0,tile.z);
         m.frustumCulled=true;m.raycast=()=>{};
         let bound=0;
@@ -594,9 +614,9 @@
           const mat=tile.records[j].crown.clone(),e=mat.elements;
           e[12]-=tile.x;e[14]-=tile.z;m.setMatrixAt(j,mat);
           const scale=Math.hypot(e[0],e[1],e[2]);
-          bound=Math.max(bound,Math.hypot(e[12],e[13],e[14])+scale*(base.boundingSphere.radius+base.boundingSphere.center.length()));
+          bound=Math.max(bound,Math.hypot(e[12],e[13],e[14])+scale*crownBound);
         }
-        g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),bound+.1);
+        for(const g of profiles)g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),bound+.1);
         m.instanceMatrix.needsUpdate=true;scene.add(m);canopyMeshes.push(m);batch.crownTiles.push(m);
       }
       scene.remove(batch.crowns);batch.crowns.visible=false;
@@ -632,6 +652,7 @@
           b.coarseTrunk=trunkGeometry(par.radiusBottom,par.radiusTop,par.height,i*1.7,false);
           replaceGeometry(b.trunks,b.detailTrunk);
           b.stableCrown=tieredCrown(b.radius,b.height,i*.9);
+          b.crownProfiles=[tieredCrown(b.radius,b.height,i*.9,0),tieredCrown(b.radius,b.height,i*.9,1),b.stableCrown];
           replaceGeometry(b.crowns,b.stableCrown);
           b.farCardMaterial=b.crowns.material;
           b.crowns.material=new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true,side:THREE.FrontSide});
@@ -833,7 +854,7 @@
       }
       return {grassNear,grassFar:grassFarCount,grassCapacity,grassTiles:grassTiles.length,ferns:fernTiles.reduce((n,t)=>n+t.mesh.count,0),fernTiles:fernTiles.length,roots:rootMesh?.visible?rootMesh.count:0,
         trees:forestBatches.map(b=>({trunks:b.trunks.count,near:b.crownTiles.reduce((n,m)=>n+m.count,0),far:b.far.count,records:b.records.length})),
-        geometryIds:[...groundCoverMeshes.map(m=>m.geometry),rootMesh?.geometry,...forestBatches.flatMap(b=>[b.detailTrunk,b.coarseTrunk,b.crowns.geometry,b.solid,b.billboard]),...bushes.map(b=>b.im.geometry)].filter(Boolean).map(g=>g.uuid)};
+        geometryIds:[...groundCoverMeshes.map(m=>m.geometry),rootMesh?.geometry,...forestBatches.flatMap(b=>[b.detailTrunk,b.coarseTrunk,...b.crownProfiles,b.solid,b.billboard]),...bushes.map(b=>b.im.geometry)].filter(Boolean).map(g=>g.uuid)};
     }
     // ===== WORLD =====
     function createWorld(){

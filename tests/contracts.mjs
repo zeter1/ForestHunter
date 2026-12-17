@@ -363,7 +363,7 @@ assert.equal(geometry.rayCircleDistanceXZ({origin:{x:0,y:4,z:0},direction:{x:1,y
   const source=readFileSync(new URL('../src/game/runtime.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
   const between=(a,b)=>{const i=source.indexOf(a),j=source.indexOf(b,i);assert.ok(i>=0&&j>i);return source.slice(i,j);};
   const ruleApi=source.includes('playerMoveSpeed(P,CFG,isRun)')?require('../src/game/player-rules.js'):{};
-  const speedCode=between("  const isRun=actionActive('run');","  const dir=new THREE.Vector3();");
+  const speedCode=between("  const isRun=actionActive('run');","  const dir=playerHorizontalBasis(");
   const lockCode=between("  document.addEventListener('pointerlockchange',()=>{","  document.addEventListener('pointerlockerror'");
   const trace={speed:[],lock:[]};
   for(const aiming of [false,true])for(const run of [false,true])for(const adrenaline of [false,true])for(const spdBonus of [0,1.3,5])for(const maxHp of [100,120])for(const ratio of [.29,.3,.31]){

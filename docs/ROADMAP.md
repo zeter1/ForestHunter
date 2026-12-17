@@ -38,6 +38,7 @@ RF04.a–d PASS, RF04 DONE. RF05: baseline lifecycle/spawn-integrity и проф
 
 | Приоритет | Задача | Критерий приёмки |
 |---|---|---|
+| P0 | R99 performance/input — IN PROGRESS | Stable input and crown budgets verified; native Opera reproduction, cold shader profiling, knockback/timestep and full regression pending. See docs/PERFORMANCE_DIAGNOSTICS.md. |
 | P2 | Цикл 07: локальные улучшения прогрессии и QA | Проверенный локальный diff, порог босса за контракт, безопасный Pointer Lock, документированные результаты естественной охоты; публикация только по отдельному согласованию |
 | P2 | Естественный длинный забег до Alpha Boar | Немодифицированный runtime, обычный ввод: завершить контракт, вызвать и победить босса, завершить охоту и проверить сохранение; не считать управляемую фикстуру естественным забегом |
 | P2 | Профилирование физической GPU и боевых сцен | Сравнить FPS/p95 кадра, GPU timer (если поддерживается), draw calls, память и first-shot shader cost на одинаковых сценах/настройках, проверить Web Audio; не переносить показатели SwiftShader на физическую GPU |

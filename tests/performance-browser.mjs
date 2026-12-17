@@ -6,7 +6,9 @@ import {observePage,captureBrowserFailure} from './browser-diagnostics.mjs';
 const require=createRequire(import.meta.url);
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
 const baseline=process.env.FOREST_PERF_BASELINE==='1';
-const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const hardware=process.env.FOREST_PERF_HARDWARE==='1';
+const args=hardware?['--enable-webgl','--use-angle=d3d11','--disable-software-rasterizer','--ignore-gpu-blocklist']:['--enable-webgl','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'];
+const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,args});
 const out=process.env.QA_OUTPUT||'qa-output';mkdirSync(out,{recursive:true});
 const context=await browser.newContext({viewport:{width:1280,height:720},deviceScaleFactor:1});
 const page=await context.newPage(),errors=[],warnings=[];
@@ -65,10 +67,12 @@ window.__perfQA={
  resume:()=>setPaused(false,true),
  snapshot:()=>({score:P.score,kills:P.kills,hp:P.hp,ammo:P.weapons[P.curWeapon].curAmmo,runSeconds,paused:gamePaused,level:P.level}),
  resize:()=>({width:renderer.domElement.width,height:renderer.domElement.height}),
- lights:()=>scene.children.filter(o=>o.isPointLight&&o.visible).length,
- allLights:()=>{let count=0;scene.traverseVisible(o=>{if(o.isPointLight)count++;});return count;},
- flash:()=>{FX.flash(playerObj.position);FX.explosion(playerObj.position);return scene.children.filter(o=>o.isPointLight&&o.visible).length;},
- probeAdapt:()=>{setQuality('high',true);for(let i=0;i<21;i++)originalAdapt(.2);return {fps:PERF.lastFps,level:PERF.adaptiveLevel};},
+ directLights:()=>scene.children.filter(o=>o.isPointLight&&o.visible).map(o=>({name:o.name,intensity:o.intensity})),
+ lights:()=>scene.children.filter(o=>o.isPointLight&&o.visible&&o.intensity>0).length,
+ allLights:()=>{let visible=0,lit=0;scene.traverseVisible(o=>{if(o.isPointLight){visible++;if(o.intensity>0)lit++;}});return {visible,lit};},
+ flash:()=>{FX.flash(playerObj.position);FX.explosion(playerObj.position);return {visible:scene.children.filter(o=>o.isPointLight&&o.visible).length,lit:scene.children.filter(o=>o.isPointLight&&o.visible&&o.intensity>0).length};},
+ rendererInfo:()=>{const gl=renderer.getContext(),e=gl.getExtension('WEBGL_debug_renderer_info');return gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER);},
+ probeAdapt:()=>{setQuality('high',true);for(let i=0;i<11;i++)originalAdapt(.2);const first={fps:PERF.lastFps,level:PERF.adaptiveLevel};for(let i=0;i<10;i++)originalAdapt(.2);return {...first,secondLevel:PERF.adaptiveLevel};},
  death:()=>{P.damageGrace=0;playerTakeDmg(P.hp+1,playerObj.position.clone());},
 };
 }`;
@@ -80,7 +84,7 @@ async function sample(ms=1800){
   const raw=await page.evaluate(()=>window.__perfQA.finish());
   return summarize(raw,raw.elapsedMs);
 }
-const result={baseline,chromium:browser.version(),viewport:'1280x720',seed:123456789,renderer:'headless SwiftShader',samples:{}};
+const result={baseline,hardware,chromium:browser.version(),viewport:'1280x720',seed:123456789,renderer:null,samples:{}};
 try{
  await page.route('**/src/game/runtime.js',async route=>{
   const response=await route.fetch(),source=(await response.text()).replace(/\r\n/g,'\n');
@@ -92,6 +96,8 @@ try{
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();
  await page.waitForFunction(()=>!!document.pointerLockElement);
  await page.evaluate(()=>window.__perfQA.setup());
+ result.renderer=await page.evaluate(()=>window.__perfQA.rendererInfo());
+ if(hardware)assert.ok(/ANGLE.*(?:D3D11|Direct3D11)/i.test(result.renderer)&&!/swiftshader|software|basic render|llvmpipe/i.test(result.renderer),result.renderer);
  await page.waitForTimeout(300);
  result.groundRay=await page.evaluate(()=>window.__perfQA.inspectGround());console.log('Ground rays',JSON.stringify(result.groundRay));
  for(const quality of ['low','medium','high']){
@@ -102,8 +108,10 @@ try{
    await page.screenshot({path:join(out,quality+'.png')});
    console.log(quality,JSON.stringify(result.samples[quality]),'repeat',JSON.stringify(result.samples[quality+'Repeat']));
  }
- result.visiblePointLights=await page.evaluate(()=>window.__perfQA.lights()); // direct FX lights (campfires are nested)
- result.allVisiblePointLights=await page.evaluate(()=>window.__perfQA.allLights());
+ result.directLightStates=await page.evaluate(()=>window.__perfQA.directLights());
+ result.visiblePointLights=result.directLightStates.length;
+ result.litPointLights=await page.evaluate(()=>window.__perfQA.lights());
+ const allLights=await page.evaluate(()=>window.__perfQA.allLights());result.allVisiblePointLights=allLights.visible;result.allLitPointLights=allLights.lit;
  await page.evaluate(()=>window.__perfQA.pause());await page.waitForTimeout(350);
  const paused=await page.evaluate(()=>window.__perfQA.snapshot());
  result.samples.paused=await sample(1500);
@@ -111,8 +119,13 @@ try{
  console.log('paused',JSON.stringify(result.samples.paused));
  if(!baseline){
    assert.ok(result.samples.paused.renders<=1,'paused scene keeps rendering');
-   assert.equal(result.visiblePointLights,0,'inactive FX lights should not be visible');
-   assert.equal(result.allVisiblePointLights,4,'campfires must remain visible');
+   // R97 already keeps this named shader-warm slot visible at intensity 0.
+   // Exact slot identity, intensity and count; no other idle light may leak.
+   assert.deepEqual(result.directLightStates,[{name:'grom-firelight',intensity:0}]);
+   assert.equal(result.visiblePointLights,1);
+   assert.equal(result.litPointLights,0,'inactive FX lights must not illuminate');
+   assert.equal(result.allVisiblePointLights,5,'four campfires plus the reserved slot');
+   assert.equal(result.allLitPointLights,4,'four campfires must remain illuminated');
    await page.screenshot({path:join(out,'paused.png')});
    await page.evaluate(()=>window.__perfQA.begin());
    await page.setViewportSize({width:1024,height:640});
@@ -123,9 +136,10 @@ try{
    await page.screenshot({path:join(out,'paused-resized.png')});
    await page.evaluate(()=>window.__perfQA.resume());await page.waitForFunction(()=>!!document.pointerLockElement);
    const resumed=await sample(600);assert.ok(resumed.renders>0,'render did not resume');
-   assert.equal(await page.evaluate(()=>window.__perfQA.flash()),2,'flash and explosion activate pooled lights');
+   assert.deepEqual(await page.evaluate(()=>window.__perfQA.flash()),{visible:3,lit:2},'flash and explosion activate exactly two pooled lights plus the reserved slot');
    await page.waitForFunction(()=>window.__perfQA.lights()===0,null,{timeout:15000});
-   const adaptive=await page.evaluate(()=>window.__perfQA.probeAdapt());assert.ok(Math.abs(adaptive.fps-5)<1e-8);assert.equal(adaptive.level,1);
+   assert.deepEqual(await page.evaluate(()=>window.__perfQA.directLights()),[{name:'grom-firelight',intensity:0}]);
+   const adaptive=await page.evaluate(()=>window.__perfQA.probeAdapt());assert.ok(Math.abs(adaptive.fps-5)<1e-8);assert.equal(adaptive.level,1);assert.equal(adaptive.secondLevel,2);
    result.syntheticAdaptive=adaptive;
    await page.evaluate(()=>window.__perfQA.death());
    await page.locator('#death-screen').waitFor({state:'visible',timeout:30000});
@@ -135,6 +149,6 @@ try{
    assert.ok(!warnings.some(w=>w.includes('flatShading')),'unsupported material parameter remains');
  }
  assert.deepEqual(errors,[]);
- result.warnings=warnings;console.log('Performance diagnostics PASS (controlled scene, not physical GPU benchmark; no native Pointer Lock).');
+ result.warnings=warnings;console.log('Performance diagnostics PASS (controlled scene; CPU submit and frame intervals, not GPU timer benchmark; no native Pointer Lock).');
 }catch(error){result.error=String(error);await captureBrowserFailure(browser,'performance');throw error;}
 finally{writeFileSync(join(out,'performance.json'),JSON.stringify(result,null,2));await context.close();await browser.close();}
