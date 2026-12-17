@@ -1,5 +1,10 @@
 # NEXT_SESSION — Forest Hunter
 
+## 2026-12-17T09:45:19+03:00 - R99 PERF-07.a cold-stall attribution
+
+R99 source unchanged; PERF-07 IN_PROGRESS, 6/12. Three fresh Opera diagnostic runner invocations PASS. Cold stalls reproduced at hunt, first shots, quality switch, and combined/max FX. getProgramInfoLog synchronous wait dominates; QA-only no-logs shifts wait to GL_ACTIVE_UNIFORMS, reject as production fix. Fixed-adaptive instrumented program snapshots show 26/25 first-shot new programs and 27+24 at max FX, substantial point-count variants. Evidence in PERFORMANCE_DIAGNOSTICS.md and qa-output/perf-r100/. R97 cold comparison confirms historical stalls; matched Medium GPU pilot recorded, R99 old adaptive oracle RED, test-only GPU/Ultra correction GREEN with four negative controls, GPU bounded and Ultra QUICK exit 0, Node 5/5 and structure PASS. Next: repeated representative A/B, exact current r128 program-key analysis; design narrowly scoped prewarm or light-count stabilization with full visual/functional/cold/warm gates, no blind promotion of historical 2M QA variants. No game source, owner R98 edits, CHANGELOG, README, screenshots, site or skills changed; only two test fixtures and four documentation files. Native mouse and reporter still NOT_VERIFIED.
+
+
 ## 2026-12-17T09:24:59+03:00 — R99 performance candidate
 
 Baseline R97; local R98 publication edits preserved separately. RED/GREEN input and crown budget checks; 5/5 Node, structure, physical GTX 1660 SUPER hardware performance/vegetation/combat and 72 movement cases in Chromium and installed Opera PASS. Evidence: qa-output/perf-input-r99/. Warm stationary scene ~60 FPS before/after; cold Opera sample max ~2.045 s remains unresolved. Native pointer lock not exercised. Keep High/Ultra geometry and tree transforms unchanged; do not weaken collision assertions. Next: reproduce on reporter hardware with ?perf=1; matched CPU/GPU cold/warm profiles; smooth knockback preserving swept collisions and balance; evaluate bounded timestep and AI optimization; full regression before main/site publication. No uCoz deployment.

@@ -169,7 +169,17 @@ window.__gpuQA={
    fxViolations:m.fxViolations,fxStates:m.fxStates,raw:{intervals:m.intervals,update:m.update,submit:m.submit,envUpdate:m.envUpdate,gpu:m.gpu},
    gpu:Object.fromEntries(Object.entries(m.gpu).map(([k,v])=>[k,stats(v)])),query:{issued:m.issued,notScheduled:m.notScheduled,skipped:m.skipped,discarded:m.discarded,disjoint:m.disjoint,valid:Object.values(m.gpu).reduce((n,a)=>n+a.length,0)},...snapshot()};
  },
- snapshot,adaptive:()=>{setQuality('ultra',true);for(let i=0;i<21;i++)originalAdaptive(.2);const down=PERF.adaptiveLevel;for(let i=0;i<725;i++)originalAdaptive(1/60);return {down,up:PERF.adaptiveLevel,quality:SETTINGS.quality};},
+ snapshot,// Independent wall-time oracle: 2s sampling, 12s recovery per level.
+ adaptive:()=>{
+  const prime=()=>{setQuality('ultra',true);originalAdaptive(1/60);};
+  const step=(n,dt)=>{for(let i=0;i<n;i++)originalAdaptive(dt);return PERF.adaptiveLevel;};
+  prime();
+  const moderate=[step(59,1/30),step(1,1/30),step(59,1/30),step(1,1/30)];
+  prime();
+  const severe=[step(9,.2),step(1,.2),step(9,.2),step(1,.2)];
+  const recovery=[step(719,1/60),step(1,1/60),step(719,1/60),step(1,1/60)];
+  return {moderate,severe,recovery,quality:SETTINGS.quality};
+ },
  realAdaptive:()=>{setQuality('ultra',true);updateAdaptivePerformance=originalAdaptive;},pause:()=>setPaused(true)
 };
 }`;
@@ -235,7 +245,7 @@ try{
  if(env.FOREST_GPU_EXPECT_STATIC==='1')assert.ok(!report.staticState.sceneAuto&&!report.staticState.groundAuto&&!report.staticState.campfireAuto);
  if(minOne){await call('scenario','forest');if(!independent)await call('skyMode','baseline');}
  if(!independent&&variants.length===1){const settle=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await call('canonical');for(let i=0;i<2;i++)for(const q of ['low','medium','high','ultra']){await call('budget',q,0);await settle();}const warm=await call('snapshot');for(let i=0;i<2;i++)for(const q of ['low','medium','high','ultra']){await call('budget',q,0);await settle();}const end=await call('snapshot');report.resources={warm,end};assert.deepEqual(end.memory,warm.memory);assert.equal(end.programs,warm.programs);}
- report.adaptive=await call('adaptive');assert.deepEqual(report.adaptive,{down:1,up:0,quality:'ultra'});
+ report.adaptive=await call('adaptive');assert.deepEqual(report.adaptive,{moderate:[0,0,0,1],severe:[0,1,1,2],recovery:[2,1,1,0],quality:'ultra'});
  if(env.FOREST_GPU_ADAPTIVE_STRESS==='1'){await call('realAdaptive');const start=await call('snapshot');await page.waitForTimeout(13000);const end=await call('snapshot');report.realAdaptive={start,end};assert.equal(end.quality,'ultra');}
  await call('pause');await page.waitForTimeout(300);const paused=await call('snapshot');await page.waitForTimeout(400);assert.equal((await call('snapshot')).renderCount,paused.renderCount);report.pausedRenders=0;
  const target={width:Math.max(640,width-128),height:Math.max(360,height-(independent?128:72))},resizeStart=Date.now();report.resizeBefore=await call('snapshot');report.resizeRequested=target;

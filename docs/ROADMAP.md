@@ -2,6 +2,28 @@
 
 Приоритеты пересматриваются после каждого цикла по результатам реальных проверок. Этот список — план, а не утверждение о наличии ошибок.
 
+## PERFORMANCE & INPUT STABILITY
+<!-- PERF-PLAN-START -->
+
+Progress: **6/12 (50%)** accepted scope, not percentage of reporter issue solved. External reporter confirmation: NOT_VERIFIED. Canonical performance package map; existing REFACTOR and 2M maps are separate historical scopes.
+
+| ID | Status | Acceptance / remaining work |
+|---|---|---|
+| PERF-01 | DONE | Stable Low/Medium crown budgets; High/Ultra geometry and tree transforms unchanged; vegetation PASS. Final visual/destruction check in PERF-12. |
+| PERF-02 | DONE | Synthetic mouse guard/Pointer Lock contracts; real mouse/DPI/flick validation pending in PERF-07/12. |
+| PERF-03 | DONE | 72 direction cases each in Chromium/Opera, pitch extremes, diagonals and speed contracts. |
+| PERF-04 | DONE | Two-second adaptive windows, synthetic 10/15/20/30/60 FPS and recovery; final oscillation test pending. |
+| PERF-05 | DONE | Opt-in bounded local diagnostics, no telemetry. |
+| PERF-06 | DONE | Headless hardware Opera/Chromium input and crown fixtures; not native mouse. |
+| PERF-07 | IN_PROGRESS | Cold stalls reproduced and synchronous WebGL wait attributed; no-logs negative control failed to remove stalls. R97 cold comparison and matched-fingerprint bounded Medium GPU pilot complete; stale GPU/Ultra adaptive oracle corrected and bounded/QUICK gates PASS. Repeated representative A/B, targeted lag RED/GREEN fix, native input and reporter evidence remain. See PERFORMANCE_DIAGNOSTICS.md. |
+| PERF-08 | TODO | Smooth horizontal knockback preserving damage, impulse, final displacement and swept collisions; independent oracle and regression. |
+| PERF-09 | TODO | Bounded physics timestep, explicit timer ownership, 10/15/20/30/60 FPS and stalls, lifecycle/combat/world PASS. |
+| PERF-10 | TODO | Profile-guided CPU/AI/render optimization, matched A/B, behavior unchanged. |
+| PERF-11 | TODO | Measured quality recommendation/fallback for weak GPUs, user preset priority, no unstable vegetation switching. |
+| PERF-12 | TODO | Full frozen regression, native Opera where available, A/B evidence, green CI, clean merge, separate site/reporter status. |
+
+<!-- PERF-PLAN-END -->
+
 <!-- REFACTOR-PLAN-START -->
 
 Owner-approved order: RF07 → RF08 → RF09 → RF06/R02 → RF10. RF06 remains BLOCKED (deferred R02, B4 only on return; A not approved), no weakened gate. Independent scope only; compare affected baseline; RF10 requires RF06 full two-seed camera and adjacent gates. Progress 5/10 (50%).

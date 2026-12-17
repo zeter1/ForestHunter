@@ -131,7 +131,17 @@ window.__ultraQA={
  render:()=>{environment.renderFrame(camera);return snapshot();},
  rng:()=>{const old=Math.random;let calls=0;Math.random=()=>{calls++;return old();};try{setQuality('high',false);setQuality('ultra',false);environment.renderFrame(camera);}finally{Math.random=old;}return calls;},
  lodProbe:()=>{const b=fixtureEnemies[0];b.visual.setLod(150,'high',0);const high=b.visual.setLod(55,'high',0);const ultra=b.visual.setLod(55,'ultra',0);b.visual.setLod(5,'ultra',0);return {high,ultra};},
- adaptive:()=>{setQuality('ultra',true);for(let i=0;i<21;i++)originalAdapt(.2);const down=PERF.adaptiveLevel;for(let i=0;i<725;i++)originalAdapt(1/60);return {down,up:PERF.adaptiveLevel,quality:SETTINGS.quality};},
+ // Independent wall-time oracle: 2s sampling, 12s recovery per level.
+ adaptive:()=>{
+  const prime=()=>{setQuality('ultra',true);originalAdapt(1/60);};
+  const step=(n,dt)=>{for(let i=0;i<n;i++)originalAdapt(dt);return PERF.adaptiveLevel;};
+  prime();
+  const moderate=[step(59,1/30),step(1,1/30),step(59,1/30),step(1,1/30)];
+  prime();
+  const severe=[step(9,.2),step(1,.2),step(9,.2),step(1,.2)];
+  const recovery=[step(719,1/60),step(1,1/60),step(719,1/60),step(1,1/60)];
+  return {moderate,severe,recovery,quality:SETTINGS.quality};
+ },
  pause:()=>setPaused(true),
  bench:ms=>new Promise(resolve=>{
   let start,last,initial;const frames=[];const pct=(a,p)=>{const s=[...a].sort((a,b)=>a-b);return s.length?s[Math.floor((s.length-1)*p)]:null;};
@@ -245,7 +255,7 @@ try{
   }
   await call('gear','pistol');await call('restore');
  }
- report.adaptive=await call('adaptive');assert.equal(report.adaptive.down,1);assert.equal(report.adaptive.up,0);assert.equal(report.adaptive.quality,'ultra');
+ report.adaptive=await call('adaptive');assert.deepEqual(report.adaptive,{moderate:[0,0,0,1],severe:[0,1,1,2],recovery:[2,1,1,0],quality:'ultra'});
  await call('pause');await page.waitForTimeout(450);const paused=await call('snapshot');await page.waitForTimeout(600);assert.equal((await call('snapshot')).renders,paused.renders);
  await page.locator('#pause-screen [data-action="settings"]').click();await quality.selectOption('ultra');
  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('forestHunterSettingsV2')).quality),'ultra');
