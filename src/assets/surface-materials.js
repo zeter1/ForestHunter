@@ -76,13 +76,29 @@
       if(wantNormal&&!entry.normal)entry.normal=make(T,size,normal,false,repeat);
       if(wantRough&&!entry.rough)entry.rough=make(T,size,rough,false,repeat);
     };
+    // Swap image data in the shared textures, preserving material ownership,
+    // UUIDs, quality toggles and the procedural fallbacks during local decode.
+    if(ns.forestScans&&(kind==='stone'||kind==='bark')){
+      const index=kind==='stone'?0:2;
+      function useScan(texture,img){
+        const assign=()=>{texture.image=img;texture.needsUpdate=true;};
+        if(img.complete&&img.naturalWidth)assign();else img.addEventListener('load',assign,{once:true});
+      }
+      useScan(entry.map,ns.forestScans[index]);
+      const load=entry.data;
+      entry.data=(n,r)=>{
+        const missing=!entry.normal;
+        load(n,r);
+        if(missing&&entry.normal)useScan(entry.normal,ns.forestScans[index+1]);
+      };
+    }
     cache.set(kind,entry);return entry;
   }
   function apply(m,rec){
     const high=globalThis.ForestHunter.game.graphicsProfile(quality,level).rank>=2&&level===0;
     const normal=high&&rec.normalScale>0&&['bark','stone','wood','fabric'].includes(rec.kind);
     const rough=high&&rec.normalScale>0&&['bark','metal'].includes(rec.kind);
-    const map=(quality==='low'||level===2)&&rec.kind!=='bark'?rec.baseMap:rec.maps.map;
+    const map=(quality==='low'||level===2)&&rec.kind!=='bark'&&rec.kind!=='stone'?rec.baseMap:rec.maps.map;
     if(m.map!==map){m.map=map;m.needsUpdate=true;}
     if(!m.isMeshStandardMaterial)return;
     if(normal||rough)rec.maps.data(normal,rough);

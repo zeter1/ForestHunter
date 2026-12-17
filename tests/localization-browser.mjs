@@ -30,6 +30,24 @@ window.__localeQA={
    for(let i=pickups.length-1;i>=0;i--)removePickupAt(i);
    P.hp=50;P.armor=.18;DOM.armorText.style.display='block';setQuality('low');updateHUD();
  },
+ healthBoundary:()=>{
+   const {hp,maxHp}=P;
+   try{
+     P.maxHp=140;
+     return [39.1,39.3].map(value=>{
+       P.hp=value;updateHUD();
+       return [DOM.hpValue.textContent,DOM.hpCaption.textContent,DOM.health.classList.contains('critical'),DOM.lowHpPulse.classList.contains('on')];
+     });
+   }finally{P.hp=hp;P.maxHp=maxHp;updateHUD();}
+ },
+ scoreWidths:()=>{
+   const {score,cash}=P;
+   try{
+     P.score=1234567;P.cash=123456;updateHUD();
+     const box=document.querySelector('.total');
+     return [box.scrollWidth,box.clientWidth];
+   }finally{P.score=score;P.cash=cash;updateHUD();}
+ },
  contract:id=>{
    lastContractId='';
    const random=Math.random;
@@ -71,21 +89,35 @@ try{
   await page.evaluate(()=>window.__localeQA.setup());
   await expectText('#hp-text',/^HEALTH 50 \/ 100$/);
   await expectText('#armor-text',/ARMOR −18%/);
-  assert.equal(await text('#wname'),'Pistol');
+  assert.equal(await text('#wname'),'Sobol');
+  assert.match(await text('#wstats'),/^Pistol · 9 mm · Damage 42$/);
+  assert.equal(await page.locator('#wslots .slot.locked').count(),8);
+  await page.waitForFunction(()=>document.querySelector('.slot.active img').naturalWidth===448);
   assert.equal(await text('#reload-label'),'RELOADING');
   assert.equal(await text('#score'),'Score: 0');
+  assert.deepEqual(await page.evaluate(()=>window.__localeQA.healthBoundary()),[
+    ['40','WOUNDED',true,true],['40','HEALTH',false,false]
+  ]);
+  // Both balances must fit inside the clipped frame, even late in a hunt.
+  const scores=await page.evaluate(()=>window.__localeQA.scoreWidths());
+  assert.ok(scores[0]<=scores[1]+1,'The HUD must show both balances in full');
   assert.equal(await text('#boss-name'),'☠ ALPHA BOAR ☠');
   for(const [id,title,description] of [['kills','SWEEP','Eliminate boars'],['headshots','SHARPSHOOTER','Land headshots'],['elite','DANGEROUS PREY','Eliminate special boars'],['combo','UNRELENTING','Achieve a kill streak']]){
     await page.evaluate(id=>window.__localeQA.contract(id),id);
     assert.equal(await text('#contract strong'),title);
     assert.ok((await text('#contract span')).includes(description));
-    assert.match(await text('#contract span'),/Reward: \d+ points \+ cash/);
+    const prize=await page.locator('#contract .prize b').allTextContents();
+    assert.match(prize[0],/^\d+ points$/);
+    assert.equal(prize[1],'$'+Math.round(parseInt(prize[0],10)/2));
+    assert.equal(await page.locator('#contract .segments i').count(),Number((await text('#contract .objective b')).split('/')[1]));
   }
   await page.evaluate(()=>{window.__localeQA.contract('kills');window.__localeQA.complete();});
   assert.equal(await text('#contract strong'),'CONTRACT COMPLETE');
   assert.match(await text('#msg'),/CONTRACT COMPLETE! \+\d+ points/);
   await page.evaluate(()=>window.__localeQA.pickup());
   assert.equal(await text('#wname'),'Track trap');
+  await page.waitForFunction(()=>document.querySelector('.slot.active img').naturalWidth>0);
+  assert.equal(await page.locator('.slot.active img').getAttribute('src'),'src/assets/hud-icons/trap.png');
   assert.match(await text('#wstats'),/Placed 0 · Occupied 0/);
   assert.match(await text('#msg'),/Collected: Track trap!/);
   await page.evaluate(()=>window.__localeQA.boss());

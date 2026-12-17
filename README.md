@@ -1,5 +1,7 @@
 **Язык / Language:** **Русский** · [English](README_EN.md)
 
+**Для разработчиков и ИИ-агентов:** [карта кода и тестов](docs/CODE_MAP.md) · поиск символа: `node scripts/code-map.mjs <символ>`.
+
 # 🐗 Forest Hunter — Ultimate Hunt
 
 [![Validate](https://github.com/zeter1/ForestHunter/actions/workflows/validate.yml/badge.svg)](https://github.com/zeter1/ForestHunter/actions/workflows/validate.yml)

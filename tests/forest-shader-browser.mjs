@@ -10,7 +10,9 @@ const args=hardware?['--use-angle=d3d11','--disable-software-rasterizer']:['--us
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,chromiumSandbox:true,args});
 const errors=[],warnings=[],results=[];
 try{
- const ctx=await browser.newContext({viewport:{width:1280,height:720},deviceScaleFactor:1});
+ // Keep the live menu preview from claiming the zero-flash variants before
+ // the measured first draw. The full game still uses the user's motion setting.
+ const ctx=await browser.newContext({reducedMotion:'reduce',viewport:{width:1280,height:720},deviceScaleFactor:1});
  await installSafePointerLock(ctx,true);
  await ctx.addInitScript(()=>{
    let seed=123456789;

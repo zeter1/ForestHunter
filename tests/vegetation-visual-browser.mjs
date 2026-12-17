@@ -40,7 +40,7 @@ window.__vegQA={
   return _treeColliders.slice().sort((a,b)=>a.x*a.x+a.z*a.z-b.x*b.x-b.z*b.z).slice(0,6);
  },
  at:(x,z,yaw,pitch,h=CFG.playerHeight)=>{
-  playerObj.position.set(x,h,z);playerObj.rotation.set(0,yaw,0);
+  playerObj.position.set(x,environment.groundHeight(x,z)+h,z);playerObj.rotation.set(0,yaw,0);
   camera.position.set(0,0,0);camera.rotation.set(pitch,0,0);
   environment.updateEnvironmentVisuals(0);scene.updateMatrixWorld(true);
   environment.renderFrame(camera);
@@ -69,18 +69,64 @@ window.__vegQA={
   const grass=tiles.filter(m=>m.name.startsWith('forest-grass-tile-')),ferns=tiles.filter(m=>m.name.startsWith('forest-ferns-tile-'));
   return {stable:true,tiles:grass.length,count:grass.reduce((n,m)=>n+m.count,0),fernTiles:ferns.length,fernCount:ferns.reduce((n,m)=>n+m.count,0),lods:new Set(grass.map(m=>m.geometry.uuid)).size,signature:first};
  },
+ pressCheck:()=>{
+  const result=[];
+  for(const name of ['forest-grass-tile-','forest-ferns-tile-','woodland-bilberry-','woodland-mossRock-']){
+   const mesh=scene.children.find(m=>m.name.startsWith(name)&&m.instanceMatrix.count>1);
+   const i=mesh.instanceMatrix.count-1,matrix=new THREE.Matrix4();
+   mesh.getMatrixAt(i,matrix);
+   const before=matrix.elements.slice(),solid=name==='woodland-mossRock-';
+   const undo=environment.pressGrass(mesh.position.x+before[12],mesh.position.z+before[14]);
+   try{
+    window.__vegQA.quality('ultra',0);
+    mesh.getMatrixAt(i,matrix);
+    const e=matrix.elements;
+    if(mesh.count<=i||!(solid?e[13]<before[13]-1:e[5]<before[5]*.1))throw Error('Exposed cover '+name);
+   }finally{
+    undo();
+    window.__vegQA.quality('low',0);
+   }
+   mesh.getMatrixAt(i,matrix);
+   if(!before.every((n,k)=>matrix.elements[k]===n))throw Error('Failed to restore '+name);
+   result.push(name);
+  }
+  return result;
+ },
  treeVolume:()=>{
   const meshes=scene.children.filter(m=>m.name.startsWith('forest-crown-near-'));
-  const trees=meshes.reduce((n,m)=>n+m.count,0),geos=new Map(),positions=[];
+  const trees=meshes.reduce((n,m)=>n+m.count,0),geos=new Map(),positions=[],radii=new Map();
+  let maxRadius=0;
   for(const m of meshes){
    const g=m.geometry,info=g.userData;
    if(!info.forestVolume||!m.frustumCulled||m.material.map||m.material.alphaTest||!m.material.depthWrite||!g.attributes.color||!g.attributes.normal)throw Error('Non-volumetric crown '+m.name);
+   const tips=m.children[0],image=tips?.material.map?.image;
+   if(!tips?.isInstancedMesh||tips.instanceMatrix!==m.instanceMatrix||tips.instanceColor!==m.instanceColor||
+      !image?.complete||!image.naturalWidth||!tips.material.depthWrite||tips.material.transparent||
+      !tips.material.alphaTest||!tips.geometry.attributes.uv||!g.attributes.uv2||!m.material.aoMap)throw Error('Missing needle detail '+m.name);
+   const tipsBands=tips.geometry.userData.bands;
+   if(tipsBands.length!==info.bands.length||!info.bands.every((b,i)=>b.y===tipsBands[i].y&&
+     (!i||b.y>=info.bands[i-1].y&&b.start>info.bands[i-1].start)))throw Error('Bad branch order '+m.name);
+   // Keep the entire shop approach clear, including the transparent tips.
+   const reach=Math.max(...[...m.userData.crownProfiles,tips.geometry].map(layer=>{
+     const p=layer.attributes.position;
+     if(!radii.has(p)){
+       let r=0;
+       for(let j=0;j<p.count;j++)r=Math.max(r,Math.hypot(p.getX(j),p.getZ(j)));
+       radii.set(p,r);
+     }
+     return radii.get(p);
+   }));
    geos.set(g.attributes.position,info);
    const mat=new THREE.Matrix4();
-   for(let i=0;i<m.count;i++){m.getMatrixAt(i,mat);positions.push([m.position.x+mat.elements[12],m.position.z+mat.elements[14]]);}
+   for(let i=0;i<m.count;i++){
+    m.getMatrixAt(i,mat);
+    const scale=new THREE.Vector3().setFromMatrixScale(mat);
+    maxRadius=Math.max(maxRadius,reach*scale.x,reach*scale.z);
+    positions.push([m.position.x+mat.elements[12],m.position.z+mat.elements[14]]);
+   }
   }
   const maxPositionError=Math.max(...positions.map(([x,z])=>Math.min(..._treeColliders.map(c=>Math.hypot(x-c.x,z-c.z)))));
-  return {trees,colliders:_treeColliders.length,tiles:meshes.length,geometries:[...geos.values()],maxPositionError};
+  return {trees,maxRadius,colliders:_treeColliders.length,tiles:meshes.length,geometries:[...geos.values()],maxPositionError};
  },
  coverSignature:()=>scene.children.filter(m=>/^(forest-grass-tile-|forest-ferns-tile-|forest-shrubs-|forest-roots$|forest-trunks-|forest-crown-near-)/.test(m.name)).map(m=>[m.name,m.count,m.visible,m.geometry.uuid,m.instanceMatrix.version,m.instanceColor?.version]),
  movementCheck:()=>{
@@ -134,7 +180,7 @@ window.__vegQA={
   if(enemy){scene.remove(enemy.mesh);disposeObject3D(enemy.mesh,true);}
   enemy=new Boar(new THREE.Vector3(x,0,z),1,false,'normal');
   enemy.mesh.rotation.y=Math.PI;scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
-  return new THREE.Vector3(x,.7,z).project(camera).toArray();
+  return new THREE.Vector3(x,environment.groundHeight(x,z)+.7,z).project(camera).toArray();
  },
  pause:()=>setPaused(true)
 };
@@ -151,6 +197,8 @@ window.__vegQA={
  if(!baseline){
   report.treeVolume=await call('treeVolume');
   assert.equal(report.treeVolume.trees,report.treeVolume.colliders);
+  assert.ok(report.treeVolume.maxRadius<=5.5,'Crown enters the shop approach');
+  assert.deepEqual(report.treeVolume.geometries.map(g=>g.kind).sort(),['pine','pine','spruce','young']);
   assert.ok(report.treeVolume.tiles>3&&report.treeVolume.geometries.every(g=>g.needles>1000&&g.shoots>=600&&g.woodSegments>100&&g.triangles>6000)&&report.treeVolume.maxPositionError<.001,JSON.stringify(report.treeVolume));
   console.log('Tree volume PASS',JSON.stringify(report.treeVolume));
   if(process.env.FOREST_GRASS_QUICK==='1'){
@@ -168,6 +216,9 @@ window.__vegQA={
   }
   assert.equal(report.grassChecks[2].count,report.grassChecks[3].count);
   assert.equal(report.grassChecks[4].count,report.grassChecks[5].count);
+  await call('quality','low',0);
+  report.restored=await call('pressCheck');
+  assert.equal(report.restored.length,4);
   for(const q of ['low','medium','high','ultra']){
    await call('quality',q,0);const signature=await call('coverSignature');
    for(const l of [1,2,1,0]){await call('quality',q,l);assert.deepEqual(await call('coverSignature'),signature,q+' adaptive vegetation');}

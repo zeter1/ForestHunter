@@ -2,7 +2,7 @@ import {readdirSync,readFileSync,statSync} from 'node:fs';
 import {join,relative,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=fileURLToPath(new URL('../',import.meta.url));
-const packed=new Set(['akm.js','arsenal.js','bizon.js','eger.js','forest-boar.js','forest-boulder.js','grom.js','sled.js','krot.js','sobol.js','taiga.js','view-sleeve.js','surface-impact-atlas-local.js']);
+const packed=new Set(['akm.js','arsenal.js','bizon.js','eger.js','forest-boar.js','forest-boulder.js','forest-soil.js','conifer-shoot.js','understory.js','grom.js','sled.js','krot.js','sobol.js','taiga.js','view-sleeve.js','surface-impact-atlas-local.js']);
 const filters=[],words=[];
 let includeTests=false;
 const usage='Usage: node scripts/code-map.mjs [--tests] [--file src/path|index.html (repeatable)] [symbol]';

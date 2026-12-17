@@ -1,5 +1,18 @@
 # Changelog
 
+## 2026-12-17T21:26:21+03:00 — 2026.12.17-improved / R103 (local forest and undergrowth)
+
+- Added a winding path to the Forest Arsenal and blended grass, moss, needles, leaf litter and gravel across the hunting area. A shared terrain map controls planting, contact shading and the transition between clearings and trees. Packed seven CC0 Poly Haven material sets locally.
+- Added ten editable Blender specimens, including berry bushes, ferns, mossy rocks, deadwood and young conifers. Grass bends in wind and near moving actors. Clearing a trap or mine restores the ground cover across graphics presets.
+- Batched vegetation by sector and culled distant grass and fogged sectors. The paired 1280 × 720 Ultra forest test recorded 307 draw calls per frame versus 606 in R102. At 1920 × 1080 on a GTX 1660 SUPER the two short Ultra forest runs averaged 121 FPS versus 128. See [R103 checks and limitations](ЗАДАЧИ/Графика/R103%20-%20Лесная%20поляна%20и%20подлесок.md) for intermittent slow frames and shader warm-up timeouts.
+- Verified the four quality presets, weather, world support, deployables, gameplay contracts and the local 36-file package. Preserved the R102 HUD. No deployment.
+
+## 2026-12-17T16:43:47+03:00 — 2026.12.17-improved / R102 (local HUD)
+
+- Reworked the Forest Arsenal HUD with nine color thumbnails from the game models. Each thumbnail follows its inventory item. The active slot, health, ammunition, reload key, contract progress and rewards now have distinct visual cues.
+- Hid score, cash, reward details and shortcut hints during combat. A successful shot, damage, or a charging or attacking boar keeps the compact layout active for four seconds of hunt time. Pauses preserve the interval.
+- Checked Russian and English, inventory changes, scoped aiming, GPS, health thresholds, reload, combat transitions and the local package in isolated Chromium with simulated pointer lock. Verified 36 package files including all nine HUD images.
+
 ## 2026-12-17T11:58:44+03:00 — 2026.12.17-improved / R101 (local menu)
 
 - Matched the gold filled sliders, circular thumbs and checked boxes in Opera and Chrome. Kept keyboard controls and the auto-reload switch.

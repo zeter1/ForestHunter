@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.17-improved" data-revision="101">
+<meta name="game-version" content="2026.12.17-improved" data-revision="104">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{overflow:hidden;background:#000;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;user-select:none;}
@@ -64,15 +64,6 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
   #upgrade-screen h2{font-size:32px;}
   .ucard{width:170px;padding:22px 14px;}
   #boss-wrap{width:min(86vw,420px);}
-  #wslots{gap:5px;bottom:96px;}
-  .slot{width:43px;height:46px;font-size:9px;}
-  #hp-bar{left:18px;bottom:30px;width:180px;}
-  #hp-text{left:18px;bottom:55px;}
-  #armor-text{left:205px;bottom:36px;}
-  #ammo-block{right:18px;bottom:30px;}
-  #cur-ammo{font-size:38px;}
-  #score,#lvl,#xp-bar{right:18px;}
-  #bcount,#kcount{left:18px;}
 }
 
 #death-screen h1{font-size:52px;color:#ff3333;margin-bottom:18px;text-shadow:0 0 30px rgba(255,50,50,.5);}
@@ -102,35 +93,6 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 
 /* HUD */
 #hud{display:none;}
-#hp-bar{position:absolute;bottom:44px;left:44px;width:220px;height:22px;background:rgba(0,0,0,.6);border:2px solid rgba(255,255,255,.18);border-radius:5px;overflow:hidden;}
-#hp-fill{width:100%;height:100%;background:linear-gradient(90deg,#aa0000,#ff3333);transition:width .25s;}
-#hp-text{position:absolute;bottom:68px;left:44px;color:#fff;font-size:13px;text-shadow:1px 1px 3px rgba(0,0,0,.9);letter-spacing:1px;}
-#armor-text{position:absolute;bottom:50px;left:272px;color:#44aaff;font-size:14px;text-shadow:1px 1px 3px rgba(0,0,0,.9);font-weight:bold;display:none;}
-
-#ammo-block{position:absolute;bottom:44px;right:44px;text-align:right;color:#fff;text-shadow:2px 2px 5px rgba(0,0,0,.95);}
-#cur-ammo{font-size:48px;font-weight:bold;color:#ffaa00;line-height:1;}
-#tot-ammo{font-size:20px;color:#ccc;}
-#wname{font-size:16px;color:#eee;margin-bottom:3px;letter-spacing:1px;text-transform:uppercase;font-weight:bold;}
-#wstats{font-size:12px;color:#888;margin-bottom:4px;}
-
-/* Reload bar */
-#reload-wrap{
-  position:absolute;bottom:155px;right:44px;width:170px;display:none;flex-direction:column;align-items:flex-end;gap:4px;
-}
-#reload-label{color:#ff8800;font-size:13px;font-weight:bold;letter-spacing:2px;text-shadow:1px 1px 3px black;}
-#reload-track{width:100%;height:5px;background:rgba(0,0,0,.65);border:1px solid #ff8800;border-radius:3px;overflow:hidden;}
-#reload-fill{height:100%;background:linear-gradient(90deg,#ff4400,#ffaa00);width:0%;border-radius:3px;}
-
-#score{position:absolute;top:24px;right:44px;color:#fff;font-size:19px;text-shadow:2px 2px 5px rgba(0,0,0,.9);}
-#score span{color:#ffaa00;font-weight:bold;font-size:25px;}
-#lvl{position:absolute;top:52px;right:44px;color:#fff;font-size:17px;text-shadow:2px 2px 4px rgba(0,0,0,.9);}
-#lvl span{color:#00ff88;font-weight:bold;}
-#xp-bar{position:absolute;top:75px;right:44px;width:145px;height:5px;background:rgba(0,0,0,.5);border-radius:3px;overflow:hidden;}
-#xp-fill{width:0%;height:100%;background:#00ff88;transition:width .3s;}
-#bcount{position:absolute;top:24px;left:44px;color:#fff;font-size:19px;text-shadow:2px 2px 5px rgba(0,0,0,.9);}
-#bcount span{color:#ff6666;font-weight:bold;}
-#kcount{position:absolute;top:50px;left:44px;color:#ccc;font-size:15px;text-shadow:2px 2px 4px rgba(0,0,0,.9);}
-#kcount span{color:#ffaa55;font-weight:bold;}
 
 /* Boss bar */
 #boss-wrap{
@@ -140,21 +102,6 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 #boss-name{color:#ff2222;font-size:18px;font-weight:bold;text-shadow:0 0 15px rgba(255,0,0,.5);letter-spacing:2px;}
 #boss-hp-track{width:100%;height:18px;background:rgba(0,0,0,.7);border:2px solid #ff2222;border-radius:4px;overflow:hidden;}
 #boss-hp-fill{height:100%;background:linear-gradient(90deg,#660000,#ff2222);transition:width .15s;}
-
-/* Weapon slots */
-.taiga-aim #wslots{visibility:hidden;}
-.taiga-aim #wname::before{content:attr(data-power);color:#ffc450;margin-right:10px;font-size:15px;letter-spacing:0;font-variant-numeric:tabular-nums;}
-#wslots{position:absolute;bottom:105px;left:50%;transform:translateX(-50%);display:flex;gap:8px;max-width:95vw;justify-content:center;flex-wrap:wrap;}
-.slot{
-  width:52px;height:52px;background:rgba(0,0,0,.55);
-  border:2px solid #555;border-radius:8px;color:#fff;
-  display:flex;flex-direction:column;align-items:center;justify-content:center;
-  font-weight:bold;font-size:11px;transition:all .2s;
-  text-align:center;line-height:1.2;padding:2px;
-}
-.slot .snum{font-size:16px;font-weight:bold;line-height:1;}
-.slot.active{border-color:#ffaa00;background:rgba(255,170,0,.22);box-shadow:0 0 15px rgba(255,170,0,.35);color:#ffaa00;}
-.slot.locked{opacity:.25;border-color:#333;}
 
 #msg{
   position:absolute;top:27%;left:50%;transform:translateX(-50%);
@@ -172,10 +119,6 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
   color:#ffff00;font-size:18px;text-shadow:2px 2px 5px rgba(0,0,0,.95);
   display:none;background:rgba(0,0,0,.6);padding:9px 22px;border-radius:8px;
   border:1px solid rgba(255,255,0,.28);white-space:nowrap;font-weight:bold;
-}
-#esc-hint{
-  position:absolute;bottom:8px;left:50%;transform:translateX(-50%);
-  color:rgba(255,255,255,.4);font-size:13px;letter-spacing:1px;pointer-events:none;z-index:10;
 }
 #dmg-vfx{
   position:absolute;top:0;left:0;width:100%;height:100%;
@@ -196,33 +139,15 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 .setting select,.setting input[type="range"]{width:100%;accent-color:#ffaa00;}
 .setting select{background:#111;color:#fff;border:1px solid #555;border-radius:7px;padding:7px;}
 .setting-value{color:#ffaa00;font-weight:bold;}
-#contract{
-  position:absolute;top:84px;left:44px;max-width:330px;padding:9px 13px;
-  background:rgba(0,0,0,.52);border-left:3px solid #ffaa00;border-radius:5px;
-  color:#ddd;font-size:13px;text-shadow:1px 1px 3px #000;
-}
-#contract strong{display:block;color:#ffaa00;font-size:14px;margin-bottom:3px;}
 #combo{
   position:absolute;top:104px;right:44px;color:#ffcc33;font-weight:bold;font-size:20px;
   text-shadow:0 0 12px rgba(255,120,0,.7),2px 2px 4px #000;opacity:0;transition:opacity .2s,transform .2s;
 }
 #combo.on{opacity:1;transform:scale(1.05);}
-#enemy-legend{
-  position:absolute;bottom:8px;left:10px;color:rgba(255,255,255,.35);font-size:11px;pointer-events:none;
-}
-.sled-view #wstats{color:#e9dfc7;font-size:13px}
-.sled-view #ammo-block{bottom:26px}
-.sled-view #cur-ammo{font-size:34px}
-.sled-view #ammo-block .reserve,.sled-action #wslots{display:none}
-.sled-view #wslots{bottom:clamp(8px,2.4vh,24px);flex-wrap:nowrap;gap:4px}
-.sled-view #esc-hint{visibility:hidden}
-.sled-view .slot{width:clamp(36px,3.8vw,52px);height:clamp(35px,5.8vh,46px);font-size:clamp(8px,.72vw,10px);padding:3px 1px}
 #sled-hint{position:absolute;left:50%;top:31%;transform:translateX(-50%);background:rgba(22,25,15,.87);border-bottom:2px solid #e8ab43;color:#fff4d8;font-size:14px;line-height:1.35;padding:6px 12px;border-radius:4px;text-align:center;pointer-events:none}
 #sled-hint[hidden]{display:none}
 #sled-hint.busy{background:linear-gradient(to right,#725124 var(--held),#16190fe6 var(--held))}
 #sled-hint.blocked{border-color:#f08965}
-@media(max-width:980px){.sled-view #wslots{bottom:6px}.sled-view #ammo-block{bottom:70px;right:14px}.sled-view #wstats{font-size:11px}}
-#deployable-status{position:absolute;left:44px;bottom:105px;color:#ffe8a3;background:rgba(0,0,0,.52);border-left:3px solid #ff9d24;border-radius:5px;padding:7px 10px;font-size:12px;text-shadow:1px 1px 3px #000;display:none;}
 #damage-arrow{
   position:absolute;left:50%;top:50%;width:0;height:0;margin:-125px 0 0 -11px;
   border-left:11px solid transparent;border-right:11px solid transparent;border-bottom:24px solid rgba(255,45,45,.92);
@@ -238,27 +163,16 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 @keyframes feedIn{from{opacity:0;transform:translateX(15px)}to{opacity:1;transform:none}}
 @media (max-width:760px), (max-height:680px){
   .menu-settings{grid-template-columns:repeat(2,minmax(120px,1fr));max-height:23vh;overflow:auto;}
-  #contract{left:18px;top:78px;max-width:250px;font-size:11px;}
   #combo{right:18px;top:96px;font-size:17px;}
-  #enemy-legend{display:none;}
   #event-feed{right:18px;top:125px;}
-  #deployable-status{left:18px;bottom:88px;font-size:10px;}
-  #wslots{gap:3px;bottom:91px;flex-wrap:nowrap;}
-  .slot{width:32px;height:40px;font-size:7px;padding:1px;}
-  .slot .snum{font-size:12px;}
   #upgrade-countdown{min-height:190px;}
   #upgrade-count-hint{font-size:12px;padding:0 12px;}
 }
-/* Keep the hand clear while retaining a readable inventory in the ready pose. */
-.sobol-view #wslots{left:clamp(170px,44%,50%);flex-wrap:nowrap;gap:clamp(3px,.42vw,7px);bottom:clamp(86px,11vh,105px)}
-.sobol-view .slot{width:clamp(30px,3.55vw,52px);height:clamp(37px,3.55vw,52px)}
-.sobol-aim #wslots,.sobol-reload #wslots,.sobol-inspect #wslots{display:none}
-@media(max-width:1100px){.sobol-view .slot{font-size:8px}.sobol-view #wslots{left:40%}}
-@media(max-width:550px){.sobol-view #wslots{left:50%}}
 /* Upgrade tier badge colors */
 .t2{} .t3{}
 </style>
 <link rel="stylesheet" href="src/styles/menu.css">
+<link rel="stylesheet" href="src/styles/hud.css">
 <link rel="icon" type="image/svg+xml" href="src/assets/forest-mark.svg">
 </head>
 <body>
@@ -355,26 +269,104 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 
 <!-- HUD -->
 <div id="hud"><div id="fps-indicator" hidden>FPS —</div>
-  <div id="hp-text">ЗДОРОВЬЕ</div>
-  <div id="hp-bar"><div id="hp-fill"></div></div>
-  <div id="armor-text">🛡 БРОНЯ</div>
-  <div id="ammo-block">
-    <div id="wname">Пистолет</div>
-    <div id="wstats">Урон: 40 | Скорострельность: 3.5/с</div>
-    <div><span id="cur-ammo">12</span><span class="reserve"> / <span id="tot-ammo">120</span></span></div>
-    <div id="reload-wrap">
-      <div id="reload-label">ПЕРЕЗАРЯДКА</div>
-      <div id="reload-track"><div id="reload-fill"></div></div>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+<defs>
+ <linearGradient id="fh-metal" x2="0.15" y2="1"><stop stop-color="#fff0b2"/><stop offset=".44" stop-color="#edbc65"/><stop offset="1" stop-color="#b77935"/></linearGradient>
+ <path id="fh-tree" d="M0 0 -3 10 -1.5 9 -5.5 16 -3 15 -8 23 -4 21 -10 30 -5.5 28 -12 37 -6 35 -14 46 -7 43 -16 53 -9 51 -18 60 -1 57 -1 63 1 63 1 57 17 61 9 51 15 53 7 43 14 46 6 35 12 37 5 28 10 30 4 21 8 23 3 15 5.5 16 1.5 9 3 10Z"/>
+ <symbol id="fh-wood" viewBox="0 0 165 82">
+  <g fill="#b9c9ae"><path d="m0 68 32-19 6-1 14 6 18-13 6 1 23-19 6-1 17 16 9-6 34 21v29H0Z" opacity=".23"/>
+   <path d="m29 64 16-12 9 4 18-12 4 1 25-20-10 14 5-2-9 10 17-11-3-7 11 8 10 7 9-6 19 13 15 12v19H51Z" opacity=".44"/>
+   <g opacity=".36"><use href="#fh-tree" transform="translate(48 43) scale(.5)"/><use href="#fh-tree" transform="translate(60 39) scale(.55)"/><use href="#fh-tree" transform="translate(89 36) scale(.6)"/><use href="#fh-tree" transform="translate(103 45) scale(.4)"/><use href="#fh-tree" transform="translate(112 31) scale(.75)"/><use href="#fh-tree" transform="translate(139 21) scale(.85)"/><use href="#fh-tree" transform="translate(161 7) scale(1.13)"/></g>
+   <g><use href="#fh-tree" transform="translate(24 57) scale(.46)"/><use href="#fh-tree" transform="translate(40 54) scale(.54)"/><use href="#fh-tree" transform="translate(53 48) scale(.65)"/><use href="#fh-tree" transform="translate(65 53) scale(.6)"/><use href="#fh-tree" transform="translate(80 35) scale(.88)"/><use href="#fh-tree" transform="translate(90 56) scale(.5)"/><use href="#fh-tree" transform="translate(101 42) scale(.7)"/><use href="#fh-tree" transform="translate(113 46) scale(.7)"/><use href="#fh-tree" transform="translate(128 11) scale(1.27)"/><use href="#fh-tree" transform="translate(143 37) scale(.8)"/><use href="#fh-tree" transform="translate(154 19) scale(1.15)"/><use href="#fh-tree" transform="translate(164 42) scale(.69)"/></g>
+  </g>
+ </symbol>
+ <symbol id="fh-boar" viewBox="0 0 42 32">
+  <path fill-rule="evenodd" d="M1 22c1-3 3-4 5-6l3-6 5-1-2-6 7 4 6-5-1 3 7-3-1 3 6-1-2 2c5 2 7 6 7 9l-3-1 2 6-4-1-1 6-7-4-4 7-1-3-4 5-6-4-6 .8-4-.6Zm10-9 1 3 4-2Zm7-3 4-4-1 6Zm-6 12 7-3-2 4Zm-9-1 1 2 2-1-1-2Z"/>
+  <path d="M5 24c5-1 7-4 8-7 1 4-.5 8-5 10Z" stroke="var(--pine)" stroke-width="1" stroke-linejoin="round"/>
+ </symbol>
+ <symbol id="fh-skull" viewBox="0 0 26 26"><path fill-rule="evenodd" d="M13 1C6 1 2.6 5.3 2.6 10c0 3 .6 4.4 2.4 6l-.6 2 4 1.4 1.1 4h2l.2-3h.8l.1 3h1.7l.1-3h.8l.2 3h1.4l1-4 4-1.6-.6-2c2-2 2.4-3.1 2.4-6C23.6 5.6 20 1 13 1ZM6 10c1.9.4 4.2 1.2 5.4 2.3 1 3-2.8 4.6-5.2 2.8-.9-1.1-1-3.4-.2-5.1Zm14 0c-1.9.4-4.2 1.2-5.4 2.3-1 3 2.8 4.6 5.2 2.8.9-1.1 1-3.4.2-5.1Zm-7.1 5-1.5 3.2 1.5-.3 1.8.3Z"/></symbol>
+ <symbol id="fh-sight" viewBox="0 0 32 32"><g fill="none" stroke="currentColor"><circle cx="16" cy="16" r="11.5" stroke-width="1.8"/><path d="M16 0v10m0 12v10M0 16h10m12 0h10" stroke-width="2.2"/></g><circle cx="16" cy="16" r="3.3"/></symbol>
+ <symbol id="fh-trophy" viewBox="0 0 28 28"><path d="M7 3h14c0 9-1 13-5.7 14.4V21l4.7 1v2.8H8V22l4.7-1v-3.6C8.4 16.4 7 12.5 7 3Z"/><path stroke="currentColor" d="M7 6H2c0 6 4 9 9 9m10-9h5c0 6-4 9-9 9" stroke-width="2" fill="none"/><path d="m14 5 1.3 2.8 2.7.2-2 2 .6 2.6-2.6-1.3-2.6 1.3L12 10l-2-2 2.7-.2Z" fill="#24332b"/></symbol>
+ <symbol id="fh-coins" viewBox="0 0 28 28">
+   <path d="M1.3 7.7q6.7 4.2 14 0v3.2q-7 4.1-14 0zm0 5.2q4 2.6 9 1.8l-.4 3.1q-4.9.6-8.6-1.7zm0 5q3.7 2.6 8.6 1.8l1.2 3q-5 1-9.8-1.5Z"/>
+   <ellipse cx="8.3" cy="5.1" rx="7" ry="3"/><circle cx="19" cy="17.4" r="7.6"/><path fill="#24332b" d="M19.6 11.6h-1.3V13c-3.3.2-4 4.3-.1 5.1 3 .7 2.3 2-.3 1.7-.9-.1-1.3-.4-1.8-.7l-.7 1.7c1 .6 1.6.7 2.9.9v1.4h1.3v-1.4c3.4-.6 4.1-4.5-.4-5.4-2.6-.6-1.6-1.8.2-1.6.8 0 1.2.2 2 .5l.5-1.6a5.6 5.6 0 0 0-2.3-.6Z"/>
+ </symbol>
+ <symbol id="fh-badge" viewBox="0 0 58 64">
+   <path fill="#14231f" stroke="url(#fh-metal)" stroke-width="2" d="M29 2 54 13v26L29 61 4 39V13Z"/>
+   <path fill="#304238" stroke="#887351" d="m29 6 21 10v21L29 55 8 37V16Z"/>
+   <path fill="url(#fh-metal)" d="M29 10 20 24h4l-7 9h9.5v4H31v-4h10l-7-9h4Z"/>
+   <path fill="none" stroke="url(#fh-metal)" stroke-width="2.7" d="m13 36 16 11 16-11"/>
+   <path fill="none" stroke="#d3ae6b" d="m13 30 7-13m25 13-7-13"/>
+ </symbol>
+ <symbol id="fh-med" viewBox="0 0 48 48"><path d="M17 3h14v14h14v14H31v14H17V31H3V17h14Z"/></symbol>
+ <symbol id="fh-pulse" viewBox="0 0 58 26"><path d="M1 14h12l4-7 6 16L30 2l6 17 4-8 3 3h14" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+ <symbol id="fh-infinite" viewBox="0 0 72 38"><path fill="none" stroke="currentColor" stroke-width="7" d="M36 19C29 10 24 5 18 5a14 14 0 1 0 0 28c6 0 11-5 18-14s12-14 18-14a14 14 0 0 1 0 28c-6 0-11-5-18-14Z"/></symbol>
+ <symbol id="fh-lock" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 10V7a7 7 0 0 1 14 0v3h2v12H3V10zm3 0h8V7a4 4 0 0 0-8 0zm2.5 6.5V19h3v-2.5a2 2 0 1 0-3 0Z"/></symbol>
+</defs>
+</svg>
+  <div class="hud-top hud-left">
+    <div class="hud-frame counter">
+      <div><svg aria-hidden="true"><use href="#fh-boar"/></svg><div id="bcount">Кабанов <span>0</span></div></div>
+      <div><svg aria-hidden="true"><use href="#fh-skull"/></svg><div id="kcount">Добыто <span>0</span></div></div>
+    </div>
+    <div class="hud-frame quest">
+      <svg class="forest" aria-hidden="true"><use href="#fh-wood"/></svg>
+      <div id="contract"></div>
+    </div>
+    <div id="enemy-legend"></div>
+  </div>
+  <div class="hud-top hud-right">
+    <div class="hud-frame hunter">
+      <div class="rank">
+        <svg class="badge" aria-hidden="true"><use href="#fh-badge"/></svg>
+        <div class="level">
+          <div><div id="lvl">Уровень <span>1</span></div><span id="xp-value"></span></div>
+          <div id="xp-bar"><div id="xp-fill"></div></div>
+        </div>
+      </div>
+      <div class="total">
+        <div><svg aria-hidden="true"><use href="#fh-trophy"/></svg><div id="score">Очки <span>0</span></div></div>
+        <div><svg aria-hidden="true"><use href="#fh-coins"/></svg><div id="shop-hud" aria-live="off"><span id="cash-label"></span><b id="cash-value"></b></div></div>
+      </div>
     </div>
   </div>
-  <div id="shop-hud" aria-live="off"></div>
-  <div id="navigator" aria-label="Navigator"><div class="nav-head"><span id="nav-title"></span><span id="nav-heading">000°</span></div><div class="nav-dial"><div id="nav-compass"><span class="nav-n">N</span><span class="nav-e">E</span><span class="nav-s">S</span><span class="nav-w">W</span></div><div id="nav-arrow"><svg viewBox="0 0 42 60" aria-hidden="true"><path d="M21 2 39 51 21 41 3 51Z" fill="#f3d183" stroke="#382d16" stroke-width="2"/><path d="M21 2 21 41 3 51Z" fill="#a68849"/></svg></div></div><strong id="nav-target"></strong><div id="nav-distance"></div><div id="nav-status"></div><div id="nav-hint"></div></div>
-  <div id="score">Очки: <span>0</span></div>
-  <div id="lvl">Ур. <span>1</span></div>
-  <div id="xp-bar"><div id="xp-fill"></div></div>
-  <div id="bcount">Кабанов: <span>0</span></div>
-  <div id="kcount">Убито: <span>0</span></div>
-  <div id="contract"><strong>КОНТРАКТ</strong><span>Будет выдан после начала охоты</span></div>
+  <div class="hud-bottom">
+    <div class="health">
+      <div id="armor-text"></div>
+      <div id="deployable-status"></div>
+      <div class="lifeReadout"><svg aria-hidden="true"><use href="#fh-med"/></svg><div id="hp-text"><span class="vital"><svg aria-hidden="true"><use href="#fh-pulse"/></svg><span id="hp-caption"></span></span> <strong id="hp-value"></strong> <span id="hp-max"></span></div></div>
+      <div id="hp-bar"><div id="hp-fill"></div></div>
+    </div>
+    <div class="belt">
+      <div id="wslots">
+      <div class="slot locked" data-i="0"><div class="slotBody"><b class="snum">1</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="1"><div class="slotBody"><b class="snum">2</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="2"><div class="slotBody"><b class="snum">3</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="3"><div class="slotBody"><b class="snum">4</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="4"><div class="slotBody"><b class="snum">5</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="5"><div class="slotBody"><b class="snum">6</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="6"><div class="slotBody"><b class="snum">7</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="7"><div class="slotBody"><b class="snum">8</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="8"><div class="slotBody"><b class="snum">9</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      </div>
+      <div id="navigator">
+        <div id="nav-panel"><div class="nav-head"><span id="nav-title"></span><span id="nav-heading">000°</span></div><div class="nav-dial"><div id="nav-compass"><span class="nav-n">N</span><span class="nav-e">E</span><span class="nav-s">S</span><span class="nav-w">W</span></div><div id="nav-arrow"><svg viewBox="0 0 42 60" aria-hidden="true"><path d="M21 2 39 51 21 41 3 51Z" fill="#f3d183" stroke="#382d16" stroke-width="2"/><path d="M21 2 21 41 3 51Z" fill="#a68849"/></svg></div></div><strong id="nav-target"></strong><div id="nav-distance"></div><div id="nav-status"></div><div id="nav-hint"></div></div>
+        <div class="hints">
+          <span><kbd>F3</kbd>GPS</span><span><kbd>F2</kbd><b id="hint-target"></b></span>
+          <span><kbd>Shift</kbd><i>+</i><kbd>F3</kbd>HUD</span><span><kbd>Esc</kbd><b id="esc-hint"></b></span>
+        </div>
+      </div>
+    </div>
+    <div id="ammo-block">
+      <div class="detail"><div id="wname"></div><div id="wstats"></div></div>
+      <div class="stock"><span id="cur-ammo"></span><span class="reserve"> / <span id="tot-ammo"></span></span><svg aria-hidden="true"><use href="#fh-infinite"/></svg></div>
+      <div id="reload-hint" hidden><kbd></kbd> <span></span></div>
+      <div id="reload-wrap">
+        <div id="reload-label">ПЕРЕЗАРЯДКА</div>
+        <div id="reload-track"><div id="reload-fill"></div></div>
+      </div>
+    </div>
+  </div>
   <div id="combo">СЕРИЯ ×1</div>
   <div id="event-feed"></div>
   <div id="damage-arrow"></div>
@@ -382,26 +374,12 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
     <div id="boss-name">☠ АЛЬФА-ВЕПРЬ ☠</div>
     <div id="boss-hp-track"><div id="boss-hp-fill"></div></div>
   </div>
-  <div id="wslots">
-    <div class="slot active" data-i="0"><div class="snum">1</div><div>Пистолет</div></div>
-    <div class="slot locked" data-i="1"><div class="snum">2</div><div>🔒</div></div>
-    <div class="slot locked" data-i="2"><div class="snum">3</div><div>🔒</div></div>
-    <div class="slot locked" data-i="3"><div class="snum">4</div><div>🔒</div></div>
-    <div class="slot locked" data-i="4"><div class="snum">5</div><div>🔒</div></div>
-    <div class="slot locked" data-i="5"><div class="snum">6</div><div>🔒</div></div>
-    <div class="slot locked" data-i="6"><div class="snum">7</div><div>🔒</div></div>
-    <div class="slot locked" data-i="7"><div class="snum">8</div><div>🔒</div></div>
-    <div class="slot locked" data-i="8"><div class="snum">9</div><div>🔒</div></div>
-  </div>
-  <div id="deployable-status"></div>
   <div id="sled-hint" hidden></div>
   <div id="msg"></div>
   <div id="pickup-hint"></div>
 <div id="shop-guide" hidden role="status" aria-live="polite"><strong></strong><div></div><b></b></div>
 <div id="shop-dot" hidden></div>
 <div id="shop-interact" hidden style="position:absolute;left:50%;top:63%;transform:translateX(-50%);padding:8px 14px;border:1px solid #aa9260;border-radius:4px;background:rgba(15,27,22,.86);color:#f5dc9e;font-size:15px;pointer-events:none;white-space:nowrap"></div>
-  <div id="esc-hint">ESC — пауза</div>
-  <div id="enemy-legend">Рыжий — быстрый · Серый — бронированный · Красный — бешеный</div>
   <div id="cinematic-vignette"></div>
   <div id="sun-glare"></div>
   <div id="lowhp-pulse"></div>
@@ -419,20 +397,9 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
   </div>
 </section>
 <style>
-#shop-hud{position:absolute;right:44px;top:85px;color:#ffe09a;font-size:17px;font-weight:700;text-shadow:1px 2px 4px #000;pointer-events:none;z-index:24}
-body:not(.gps-fallback) #navigator .nav-dial,body:not(.gps-fallback) #navigator #nav-target,body:not(.gps-fallback) #navigator #nav-distance,body:not(.gps-fallback) #navigator #nav-status,body:not(.gps-fallback) #navigator .nav-head{display:none}
-#navigator{position:absolute;right:44px;top:112px;width:180px;padding:10px 11px;background:linear-gradient(155deg,#24382aef,#101d16f5);border:1px solid #857346;border-radius:12px;box-shadow:0 6px 20px #0007;color:#e8e7d5;text-align:center;pointer-events:none;z-index:19;font-size:12px}
 .nav-head{display:flex;justify-content:space-between;font-size:10px;letter-spacing:1.5px;color:#c0c8ab}.nav-dial{position:relative;width:106px;height:106px;margin:6px auto;border:1px solid #718268;border-radius:50%;background:repeating-conic-gradient(#93a18580 0deg 1deg,transparent 1deg 15deg),radial-gradient(circle,#22372b 0 60%,#15251c 61%);overflow:hidden}
 #nav-compass{position:absolute;inset:0;border-radius:50%;font-size:10px;font-weight:700;color:#e1e9d4}#nav-compass span{position:absolute;display:block}.nav-n{top:3px;left:46px;color:#f2ca75}.nav-s{bottom:3px;left:47px}.nav-e{right:5px;top:45px}.nav-w{left:4px;top:45px}
 #nav-arrow{position:absolute;inset:24px 31px;transform-origin:center;filter:drop-shadow(0 2px 3px #000)}#nav-arrow svg{width:100%;height:100%}#nav-target{display:block;color:#f2d89e;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#nav-distance{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0}#nav-status{color:#d9e7cd;font-size:11px}#nav-hint{margin-top:5px;color:#b5c3a9;font-size:10px}
-#combo{top:350px}
-#event-feed{top:379px}
-@media (max-width:760px),(max-height:680px){
- #shop-hud{right:18px;top:85px;font-size:14px}
- #navigator{right:18px;top:107px;width:140px;padding:7px}.nav-dial{transform:scale(.8);margin:-4px auto}#nav-distance{font-size:18px}
- #combo{top:323px}
- #event-feed{top:347px}
-}
 #shop-screen[hidden]{display:none}
 #shop-screen{position:fixed;inset:0;z-index:260;display:grid;place-items:center;background:rgba(3,10,5,.82);padding:16px;cursor:default;color:#edf1e8}
 .shop-panel{width:min(980px,100%);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(145deg,#223127,#101b15);border:1px solid #8e773f;border-radius:16px;padding:24px;box-shadow:0 16px 70px #000c}
@@ -516,6 +483,10 @@ if(!window.THREE){
   <script src="src/assets/shop-visual.js"></script>
   <script src="src/assets/shopkeeper-visual.js"></script>
   <script src="src/assets/navigator-visual.js"></script>
+  <script src="src/assets/understory.js"></script>
+  <script src="src/assets/conifer-shoot.js"></script>
+  <script src="src/assets/forest-soil.js"></script>
+  <script src="src/assets/woodland.js"></script>
   <script src="src/assets/terrain-detail.js"></script>
   <script src="src/game/weather.js"></script>
   <script src="src/game/post-processing.js"></script>

@@ -14,11 +14,13 @@ const scripts = [...html.matchAll(tag)].map(m => m[1]);
 if (!revision || !scripts.length || new Set(scripts).size !== scripts.length)
   throw Error('Check game-version and script tags');
 
-const assets = ['src/styles/menu.css', 'src/assets/forest.svg', 'src/assets/forest-mark.svg',
+const assets = ['src/styles/menu.css', 'src/styles/hud.css', 'src/assets/forest.svg', 'src/assets/forest-mark.svg',
   'src/assets/surface-impact-atlas.png', 'src/assets/surface-impact-atlas-local.js'];
-const icons = 'src/assets/upgrade-icons/';
-for (const name of fs.readdirSync(path.join(root, icons)).sort()) {
-  if (/^[\w-]+\.png$/.test(name)) assets.push(icons + name);
+const iconDirs = ['src/assets/upgrade-icons/', 'src/assets/hud-icons/'];
+for (const icons of iconDirs) {
+  for (const name of fs.readdirSync(path.join(root, icons)).sort()) {
+    if (/^[\w-]+\.png$/.test(name)) assets.push(icons + name);
+  }
 }
 const files = new Map([...scripts, ...assets].map(file => [file, read(file)]));
 const workerSource = read('src/game/offline-worker.js').toString();
@@ -33,7 +35,8 @@ map['index.html'] = 'index.html';
 if (new Set(Object.values(map)).size !== assets.length + 2) throw Error('Duplicate upload names');
 
 function patch(text) {
-  text = text.replaceAll(icons, prefix).replaceAll('../assets/forest.svg', map['src/assets/forest.svg']);
+  for (const icons of iconDirs) text = text.replaceAll(icons, prefix);
+  text = text.replaceAll('../assets/forest.svg', map['src/assets/forest.svg']);
   for (const file of assets) text = text.replaceAll(file, map[file]);
   if (text.includes('src/') || text.includes('../assets/')) throw Error('Unmapped asset path');
   return text;

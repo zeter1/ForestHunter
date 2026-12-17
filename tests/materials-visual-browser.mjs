@@ -38,10 +38,10 @@ window.__vegQA={
   boars=[];_boarMeshes=[];spawnTimer=-1e9;contract=null;P.damageGrace=1e6;
   updateAdaptivePerformance=()=>{};updateViewMotion=()=>{};updatePlayer=()=>{};
   for(const w of P.weapons)w.model.visible=false;
-  return _treeColliders.slice().sort((a,b)=>a.x*a.x+a.z*a.z-b.x*b.x-b.z*b.z).slice(0,6);
+  return _treeColliders.slice().sort((a,b)=>a.x*a.x+a.z*a.z-b.x*b.x-b.z*b.z).slice(0,6).map(({x,z})=>({x,z}));
  },
  at:(x,z,yaw,pitch,h=CFG.playerHeight)=>{
-  playerObj.position.set(x,h,z);playerObj.rotation.set(0,yaw,0);
+  playerObj.position.set(x,environment.groundHeight(x,z)+h,z);playerObj.rotation.set(0,yaw,0);
   camera.position.set(0,0,0);camera.rotation.set(pitch,0,0);
   environment.updateEnvironmentVisuals(0);scene.updateMatrixWorld(true);
   environment.renderFrame(camera);
@@ -50,6 +50,7 @@ window.__vegQA={
  weather:(name)=>{environment.weather().setTarget(name,0);environment.updateEnvironmentVisuals(0);},
  snapshot:()=>({colliders:_treeColliders.map(c=>[c.x,c.z,c.r,c.h]),props:_propMeshes.length,structures:structureBoxes.length,
   initProbe:globalThis.__vegInitProbe,materialsInitProbe:globalThis.__materialsInitProbe,renderCount,budget:environment.vegetationSnapshot?.(),memory:{...renderer.info.memory},stats:environment.volumetric().snapshot(),weather:environment.weather().snapshot()}),
+ ready:()=>!FX.preparation||(FX.preparation.done&&!renderer.info.programs.some(p=>p.forestFinish)),
  surfaces:()=>{
   const groups={};scene.traverse(o=>{if(!o.isMesh||Array.isArray(o.material))return;const m=o.material;if(!m.userData.forestSurface&&!/^forest-(trunks|roots|ground|crown|grass|ferns)/.test(o.name))return;const k=o.name||m.userData.forestSurface;groups[k]={kind:m.userData.forestSurface||null,type:m.type,color:m.color?.getHex(),roughness:m.roughness,metalness:m.metalness,map:m.map?.uuid,normal:m.normalMap?.uuid||null,rough:m.roughnessMap?.uuid||null,encoding:m.map?.encoding,normalEncoding:m.normalMap?.encoding,roughEncoding:m.roughnessMap?.encoding,alpha:m.alphaTest,depthWrite:m.depthWrite};});return {groups,programs:renderer.info.programs?.length||0,memory:{...renderer.info.memory},weather:environment.weather().snapshot(),library:ForestHunter.assets.surfaceStats?.(),linear:THREE.LinearEncoding,srgb:THREE.sRGBEncoding};
  },
@@ -81,7 +82,7 @@ window.__vegQA={
   if(enemy){scene.remove(enemy.mesh);_boarMeshes=_boarMeshes.filter(m=>m.userData.boar!==enemy);disposeObject3D(enemy.mesh,true);}
   enemy=new Boar(new THREE.Vector3(x,0,z),1,key==='boss',key==='boss'?null:key);
   enemy.mesh.rotation.y=Math.PI;scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);
-  return new THREE.Vector3(x,.7,z).project(camera).toArray();
+  return new THREE.Vector3(x,environment.groundHeight(x,z)+.7,z).project(camera).toArray();
  },
  enemyMaterials:()=>({variant:enemy.variantKey,skinned:enemy.visual.mesh.isSkinnedMesh,wet:ForestHunter.assets.surfaceWetUniform.value,roughness:enemy.visual.material.roughness}),
  clearEnemy:()=>{if(enemy){scene.remove(enemy.mesh);_boarMeshes=_boarMeshes.filter(m=>m.userData.boar!==enemy);disposeObject3D(enemy.mesh,true);enemy=null;}},
@@ -90,7 +91,9 @@ window.__vegQA={
   for(let i=0;i<60;i++)viewmodel.updateViewVisual({dt:.016,reloading:false,progress:0,aiming:false,reduced:false,zoom:1});
   const mats=new Set();viewmodel.traverse(m=>{if(m.isMesh)mats.add(m.material);});
   const other=wmodel(type),shared=new Set();other.traverse(m=>{if(m.isMesh)shared.add(m.material);});
-  return {type,shared:[...mats].every(m=>shared.has(m)),materials:[...mats].map(m=>({kind:m.userData.forestSurface||null,roughness:m.roughness,metalness:m.metalness,transparent:m.transparent,map:m.map?.encoding,normal:m.normalMap?.encoding,rough:m.roughnessMap?.encoding}))};
+  return {type,privateNames:[...mats].filter(m=>!shared.has(m)).map(m=>m.name).sort(),
+   materials:[...mats].map(m=>({kind:m.userData.forestSurface||null,own:!!m.userData.ownFinish,
+    roughness:m.roughness,metalness:m.metalness,transparent:m.transparent,map:m.map?.encoding,normal:m.normalMap?.encoding,rough:m.roughnessMap?.encoding}))};
  },
  clearWeapon:()=>{if(viewmodel){camera.remove(viewmodel);viewmodel=null;}},
  disposal:()=>{const before=ForestHunter.assets.surfaceStats(),m=new THREE.MeshStandardMaterial();ForestHunter.assets.bindSurface(THREE,m,'stone',{wet:1});const map=m.map;let disposed=0;const listener=()=>disposed++;map.addEventListener('dispose',listener);const o=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),m);disposeObject3D(o,true);map.removeEventListener('dispose',listener);return {disposed,before,after:ForestHunter.assets.surfaceStats()};},
@@ -145,6 +148,9 @@ window.__vegQA={
   assert.ok(high.grassFar>0&&high.roots>0&&high.ferns>0&&high.fernTiles>0);
   assert.ok(high.grassNear+high.grassFar>low.grassFar);
   await call('quality','high',0);await call('at',t.x,t.z+8,0,.2);
+  // Compare identical resource states after the quality change has finished
+  // preparing shaders. Pending compilation is independent of the walk.
+  await page.waitForFunction(()=>window.__vegQA.ready());
   const a=await call('snapshot'),surfaceA=await call('surfaces');
   for(let i=0;i<6;i++)await call('at',t.x+i*4,t.z+8,0,.2);
   await call('at',t.x,t.z+8,0,.2);const b=await call('snapshot'),surfaceB=await call('surfaces');
@@ -171,7 +177,21 @@ window.__vegQA={
   }
   await call('clearEnemy');report.weapons=[];
   for(const type of ['pistol','smg','shotgun','rifle','sniper','crossbow','bazooka','trap','mine']){
-   const m=await call('weapon',type);assert.ok(m.shared&&m.materials.some(m=>m.kind==='metal'&&m.rough===highMat.linear)&&m.materials.some(m=>m.kind==='fabric'&&m.normal===highMat.linear));
+   const m=await call('weapon',type);
+   // Only the moving optic and per-weapon finish controls are cloned by createWeaponVisual.
+   const privateNames={pistol:['sobol-charcoal','sobol-enamel'],bazooka:['grom-olive','grom-signal'],sniper:['taigaGlass']};
+   assert.deepEqual(m.privateNames,privateNames[type]||[],type);
+   assert.ok(m.materials.some(mat=>mat.kind==='fabric'&&mat.normal===highMat.linear),type);
+   const metal=m.materials.filter(mat=>mat.kind==='metal');
+   assert.ok(metal.every(mat=>mat.rough===highMat.linear),type);
+   if(['pistol','shotgun','crossbow'].includes(type))assert.ok(metal.length>0,type);
+   else {
+    // Authored finishes supply metalness and roughness directly. The AKM
+    // uses a separate wood map and solid steel, the others use textured metal.
+    const own=m.materials.filter(mat=>mat.own&&mat.metalness>=.2&&mat.roughness>0&&mat.roughness<=1);
+    if(type==='rifle')assert.ok(own.some(mat=>mat.map==null)&&m.materials.some(mat=>mat.own&&mat.map===highMat.srgb),type);
+    else assert.ok(own.some(mat=>mat.map===(['trap','mine'].includes(type)?highMat.linear:highMat.srgb)),type);
+   }
    assert.ok(m.materials.every(m=>!m.kind||m.map===highMat.srgb));await call('at',0,0,0,-.04,1.72);await page.screenshot({path:join(out,'weapon-'+type+'.png')});report.weapons.push(m);
   }
   await call('clearWeapon');report.disposal=await call('disposal');assert.equal(report.disposal.disposed,0);assert.deepEqual(report.disposal.before,report.disposal.after);

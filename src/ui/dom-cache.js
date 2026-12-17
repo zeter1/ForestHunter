@@ -30,7 +30,19 @@
       DOM.upgradeCountHint=doc.getElementById('upgrade-count-hint');
       DOM.lowHpPulse=doc.getElementById('lowhp-pulse');
       DOM.deployableStatus=doc.getElementById('deployable-status');
-      DOM.slots=null; // set after DOM ready
+      DOM.hud=doc.getElementById('hud');
+      DOM.health=DOM.hpText.closest('.health');
+      DOM.ammo=doc.getElementById('ammo-block');
+      DOM.slots=doc.querySelectorAll('#wslots .slot');
+      DOM.hpValue=doc.getElementById('hp-value');
+      DOM.hpMax=doc.getElementById('hp-max');
+      DOM.hpCaption=doc.getElementById('hp-caption');
+      DOM.xpValue=doc.getElementById('xp-value');
+      DOM.cash=doc.getElementById('cash-value');
+      DOM.legend=doc.getElementById('enemy-legend');
+      DOM.reloadHint=doc.getElementById('reload-hint');
+      DOM.reloadKey=DOM.reloadHint.querySelector('kbd');
+      DOM.reloadAction=DOM.reloadHint.querySelector('span');
     }
     return {DOM,cacheDom};
   };

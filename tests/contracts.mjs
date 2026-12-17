@@ -478,9 +478,11 @@ assert.equal(locale.render(locale.message('weaponCollected',{weapon:locale.messa
 assert.equal(locale.render(locale.message('weaponCollected',{weapon:locale.message('weapon.smg')}),'ru'),'✅ Подобрано: ПП «Бизон»!');
 assert.equal(locale.format('unknown',{},'en','fallback'),'fallback');
 for(const [id,title] of [['kills','SWEEP'],['headshots','SHARPSHOOTER'],['elite','DANGEROUS PREY'],['combo','UNRELENTING']]){
-  const contract={id,progress:2,target:6,rewardScore:385};
+  const contract={id,progress:2,target:6,rewardScore:385,rewardCash:193};
   const en=hud.buildContractHud(contract,'en');
   assert.ok(en.includes(title)&&en.includes('2 / 6')&&en.includes('385 points'));
+  assert.ok(en.includes('$193'));
+  assert.equal((en.match(/class="done"/g)||[]).length,2);
   assert.doesNotMatch(en,/[А-Яа-яЁё]/u);
   assert.ok(hud.buildContractHud({...contract,completed:true},'en').includes('CONTRACT COMPLETE'));
 }
@@ -748,6 +750,21 @@ console.log('Forest Hunter gameplay contract tests passed (including RU/EN HUD, 
 
 // Extracted hunt contracts and tree spatial index (no browser required).
 const hunt=require('../src/game/hunt-contracts.js');
+{
+  const headshots=hunt.createHuntContract(1,'',1,()=>.32);
+  assert.equal(headshots.rewardCash,235);
+  assert.ok(hud.buildContractHud(headshots,'ru').includes('235 $'));
+  assert.equal(hud.isCombatHud(0,-Infinity),false);
+  assert.equal(hud.isCombatHud(0,0),true);
+  assert.equal(hud.isCombatHud(6.99,3),true);
+  assert.equal(hud.isCombatHud(7,3),false);
+  const magazine={magazine:12,curAmmo:3,totalAmmo:20};
+  assert.equal(hud.needsReloadHint(magazine,false),true);
+  assert.equal(hud.needsReloadHint(magazine,true),false);
+  for(const delta of [{curAmmo:4},{reloading:true},{deployable:true},{totalAmmo:0}]){
+    assert.equal(hud.needsReloadHint({...magazine,...delta},false),false);
+  }
+}
 const spatial=require('../src/game/tree-spatial-index.js');
 const picks=[0,.25,.5,.75].map(n=>hunt.createHuntContract(10,'',1,()=>n));
 assert.deepEqual(picks.map(c=>c.id),['kills','headshots','elite','combo']);

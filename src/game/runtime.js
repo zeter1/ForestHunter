@@ -23,7 +23,7 @@ const {CFG,playerMoveSpeed,pointerLockChangeIntent,createEnvironmentSystem,creat
 const {DIFFICULTIES,BOAR_VARIANTS,BS,findBoarRoute,boarStrikeFacesPlayer,canJoinAttack,queueMovementDecision,chargeSpeed,chooseVariant,boarCap,visitSpawnCandidates,rollBoarStats,stepBoarState}=ForestHunter.ai;
 const {WDEFS,AMMO_COLORS,AMMO_NAMES,createWeapon,requiresAim,weaponFireGate,rollShotDamage,shotSpread,beginReloadState,reloadProgress,stepReloadFrame,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate,processPelletContacts,isStalePelletContact,reloadCueNames,rayCircleDistanceXZ,solidCircleStop,insideWall,shopWallStop,convexSupportGapXZ,convexSupportSweepFractionXZ}=ForestHunter.weapons;
 const {createAudioSystem}=ForestHunter.audio;
-const {createDomCache,buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars,selectNavigatorShop,buildNavigatorModel,createShopGuideState}=ForestHunter.ui;
+const {createDomCache,buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars,selectNavigatorShop,buildNavigatorModel,createShopGuideState,isCombatHud,needsReloadHint}=ForestHunter.ui;
 const menu=ForestHunter.ui.menu;
 const gameLocale=ForestHunter.ui.gameLocale;
 const gameMessage=gameLocale.message;
@@ -38,9 +38,10 @@ function renderGameMessage(value){
 function applyGameLanguage(language){
   if(appliedGameLanguage===language)return;
   appliedGameLanguage=language;
-  for(const [id,key] of Object.entries({'reload-label':'reload','boss-name':'bossName','esc-hint':'pauseHint','enemy-legend':'enemyLegend'})){
+  for(const [id,key] of Object.entries({'reload-label':'reload','boss-name':'bossName','esc-hint':'hud.pause','hint-target':'hud.target','cash-label':'hud.cashLabel','enemy-legend':'enemyLegend'})){
     document.getElementById(id).textContent=gameText(key);
   }
+  DOM.reloadAction.textContent=gameText('hud.reload');
   for(const [id,key] of Object.entries({score:'score',lvl:'level',bcount:'boars',kcount:'kills'})){
     document.getElementById(id).firstChild.nodeValue=gameText(key);
   }
@@ -116,6 +117,7 @@ if(frameDiagnostics)window.forestPerformanceSnapshot=()=>{
 };
 let sceneDirty=true,lastSceneMode='hidden';
 const HUD_LAST = {};
+let lastHudThreat=-Infinity;
 const WEAPON_MODEL_CACHE = {};
 const _screenCenter = new THREE.Vector2(0,0);
 const _shootRay = new THREE.Raycaster();
@@ -1235,6 +1237,7 @@ class Boar{
     this.chargeCooldown=decision.chargeCooldown;
     this.chargeT=decision.chargeT;
     this.attackCooldown=decision.attackCooldown;
+    if(this.state===BS.CHARGE||this.state===BS.ATTACK)lastHudThreat=runSeconds;
 
     if(this.state===BS.CHASE||this.state===BS.ATTACK||this.state===BS.CHARGE)this.foraging=false;
     if(this.state===BS.ALERT&&prevState!==BS.ALERT){
@@ -2343,6 +2346,7 @@ function shoot(){
   }
 
   shootOnce=false;
+  lastHudThreat=runSeconds;
   w.model?.endInspect?.();
   w.lastShot=now;if(!unlimitedAmmo)w.curAmmo--;
   const rocketShot=w.type==='bazooka';
@@ -2835,6 +2839,7 @@ function destroyScenery(obstacle,direction){
   const r=obstacle.receiver;
   if(!r)return false;
   if(r.ruin){r.ruin.strike(obstacle.point);return true;}
+  if(r.timber)return environment.strikeTimber(r,obstacle.point,direction,FX.blast);
   const site=r.site;
   let kind,owner=impactOwner(r),centre=obstacle.point;
   if(site){
@@ -3456,6 +3461,10 @@ function firstObstacleHit(ray,maxDist,visual=false,rocket=false){
     const t=rayCircleDistanceXZ(ray,c,c.r,maxDist,c.h);
     if(t!==null&&t<best){best=t;bestKind='tree';receiver=c.impact;}
   }
+  if(rocket){
+    const contact=environment.timberHit(ray,Math.min(best,maxDist),FX.surfaceImpact.find);
+    if(contact&&contact.distance<best){best=contact.distance;bestKind='tree';receiver=contact.receiver;}
+  }
   if(!rocket)for(const s of structureBoxes){
     const t=rayCircleDistanceXZ(ray,s,s.r,maxDist,s.h||5);
     if(t!==null&&t<best){best=t;bestKind='structure';receiver=s.impact;}
@@ -3619,6 +3628,7 @@ function playerTakeDmg(amt,fromPos=null,animal=false){
   if(gameOver||deathCinematic||menu.prefs.invulnerable)return;
   // Небольшое окно защиты не даёт нескольким врагам снять всё здоровье в один кадр.
   if(P.damageGrace>0)return;
+  lastHudThreat=runSeconds;
   P.damageGrace=0.18;
   if(fromPos)P.lastDamageSource=fromPos.clone?fromPos.clone():new THREE.Vector3(fromPos.x||0,fromPos.y||0,fromPos.z||0);
   showDamageDirection(fromPos);
@@ -3923,7 +3933,7 @@ function completeContract(){
   // Contracts count toward the boss threshold just like ordinary combat XP.
   // Active/pending boss guards still prevent duplicate spawns.
   grantXP(contract.rewardXp);
-  P.cash+=Math.round(rewardScore/2);
+  P.cash+=contract.rewardCash;
   snd('levelup');
   showMsg(gameMessage('contractAward',{points:rewardScore}),3200);
   addFeed(gameMessage('suppliesAward'),3400);
@@ -4014,38 +4024,71 @@ function showUpgradeMenu(){
 
 // ===== HUD =====
 function updateHUD(){
+  const combat=isCombatHud(runSeconds,lastHudThreat);
+  if(HUD_LAST.combat!==combat){
+    DOM.hud.classList.toggle('combat',combat);HUD_LAST.combat=combat;
+  }
+  if(runSeconds>=7&&!DOM.legend.hidden)DOM.legend.hidden=true;
   const w=P.weapons[P.curWeapon];
   if(w){
     const sled=w.type==='trap';
     const caught=sled?deployables.reduce((n,d)=>n+(d.caughtBoar?1:0),0):0;
     const weaponView=buildWeaponHud(w,P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES,menu.prefs.language,caught);
     const stats=weaponView.stats;
-    const weaponName=gameText('weapon.'+w.type,{},w.name);
+    const weaponName=gameText('hud.model.'+w.type,{},gameText('weapon.'+w.type,{},w.name));
     if(HUD_LAST.wname!==weaponName){DOM.wname.textContent=weaponName;HUD_LAST.wname=weaponName;}
     if(HUD_LAST.wstats!==stats){DOM.wstats.textContent=stats;HUD_LAST.wstats=stats;}
     const ammo=unlimitedArsenalActive?'∞':w.deployable?w.curAmmo+w.totalAmmo:w.curAmmo, reserve=unlimitedArsenalActive?'∞':w.totalAmmo;
-    if(HUD_LAST.curAmmo!==ammo){DOM.curAmmo.textContent=ammo;HUD_LAST.curAmmo=ammo;}
+    if(HUD_LAST.curAmmo!==ammo){
+      DOM.ammo.classList.toggle('infinite',unlimitedArsenalActive);
+      DOM.curAmmo.textContent=ammo;HUD_LAST.curAmmo=ammo;
+    }
     if(HUD_LAST.totalAmmo!==reserve){DOM.totAmmo.textContent=reserve;HUD_LAST.totalAmmo=reserve;}
+    const hint=needsReloadHint(w,unlimitedArsenalActive);
+    if(DOM.reloadHint.hidden===hint)DOM.reloadHint.hidden=!hint;
+    if(hint){
+      const key=menu.keyText(menu.prefs.keys.reload);
+      if(DOM.reloadKey.textContent!==key)DOM.reloadKey.textContent=key;
+    }
     updateReloadBar(w);
   }
   const playerView=buildPlayerHud(P,menu.prefs.language);
   const hpPct=playerView.hpPct;
   if(HUD_LAST.hpPct!==hpPct){DOM.hpFill.style.width=hpPct+'%';HUD_LAST.hpPct=hpPct;}
-  if(DOM.lowHpPulse)DOM.lowHpPulse.classList.toggle('on',hpPct>0&&hpPct<28);
+  const critical=hpPct>0&&hpPct<28;
+  if(DOM.lowHpPulse)DOM.lowHpPulse.classList.toggle('on',critical);
   const hpLabel=playerView.hpLabel;
-  if(HUD_LAST.hpLabel!==hpLabel){DOM.hpText.textContent=hpLabel;HUD_LAST.hpLabel=hpLabel;}
+  if(HUD_LAST.hpLabel!==hpLabel||HUD_LAST.critical!==critical){
+    DOM.health.classList.toggle('critical',critical);
+    DOM.hpCaption.textContent=gameText(critical?'hud.wounded':'hud.health');
+    DOM.hpValue.textContent=Math.ceil(Math.max(0,P.hp));
+    DOM.hpMax.textContent='/ '+P.maxHp;
+    HUD_LAST.hpLabel=hpLabel;HUD_LAST.critical=critical;
+  }
+  DOM.health.classList.toggle('armored',P.armor>0);
   if(P.armor>0){
     const armorLabel=playerView.armorLabel;
     if(HUD_LAST.armorLabel!==armorLabel){DOM.armorText.textContent=armorLabel;HUD_LAST.armorLabel=armorLabel;}
   }
   updateShopHud();
-  if(HUD_LAST.score!==P.score){DOM.scoreSpan.textContent=P.score;HUD_LAST.score=P.score;}
+  if(HUD_LAST.score!==P.score){
+    DOM.scoreSpan.textContent=P.score;HUD_LAST.score=P.score;
+    DOM.scoreSpan.parentElement.classList.toggle('large',P.score>=10000);
+  }
   if(HUD_LAST.kills!==P.kills){DOM.kcountSpan.textContent=P.kills;HUD_LAST.kills=P.kills;}
   if(HUD_LAST.level!==P.level){DOM.lvlSpan.textContent=P.level;HUD_LAST.level=P.level;}
   const xpPct=playerView.xpPct;
   if(HUD_LAST.xpPct!==xpPct){DOM.xpFill.style.width=xpPct+'%';HUD_LAST.xpPct=xpPct;}
-  const contractHtml=buildContractHud(contract,menu.prefs.language);
-  if(HUD_LAST.contractHtml!==contractHtml){DOM.contract.innerHTML=contractHtml;HUD_LAST.contractHtml=contractHtml;}
+  if(HUD_LAST.xp!==P.xp||HUD_LAST.nextXp!==P.xpToNext){
+    DOM.xpValue.textContent=P.xp+' / '+P.xpToNext+' XP';
+    HUD_LAST.xp=P.xp;HUD_LAST.nextXp=P.xpToNext;
+  }
+  if(HUD_LAST.contract!==contract||HUD_LAST.progress!==contract?.progress||
+     HUD_LAST.completed!==contract?.completed||HUD_LAST.language!==menu.prefs.language){
+    DOM.contract.innerHTML=buildContractHud(contract,menu.prefs.language);
+    HUD_LAST.contract=contract;HUD_LAST.progress=contract?.progress;
+    HUD_LAST.completed=contract?.completed;HUD_LAST.language=menu.prefs.language;
+  }
   if(P.combo>=2&&P.comboTimer>0){
     const comboLabel=gameText('combo',{count:P.combo});
     if(HUD_LAST.comboLabel!==comboLabel){DOM.combo.textContent=comboLabel;HUD_LAST.comboLabel=comboLabel;}
@@ -4058,10 +4101,10 @@ function updateHUD(){
   }
 
   // Boar count and slot classes are refreshed less often; this keeps HUD intact but cuts DOM churn.
-  if((PERF.hudTick++%6)===0 || HUD_LAST.weaponIdx!==P.curWeapon || HUD_LAST.weaponLen!==P.weapons.length){
+  if((PERF.hudTick++%6)===0 || HUD_LAST.boarLen!==boars.length || HUD_LAST.weaponIdx!==P.curWeapon || HUD_LAST.weaponLen!==P.weapons.length){
+    HUD_LAST.boarLen=boars.length;
     const aliveCount=countAliveBoars(boars);
     if(HUD_LAST.aliveCount!==aliveCount){DOM.bcountSpan.textContent=aliveCount;HUD_LAST.aliveCount=aliveCount;}
-    if(!DOM.slots)DOM.slots=document.querySelectorAll('.slot');
     DOM.slots.forEach((s,i)=>{
       s.classList.toggle('active',i===P.curWeapon);
       s.classList.toggle('locked',i>=P.weapons.length);
@@ -4071,13 +4114,17 @@ function updateHUD(){
   }
 }
 function updateSlots(){
-  document.querySelectorAll('.slot').forEach((s,i)=>{
-    if(i<P.weapons.length){
-      s.classList.remove('locked');
-      s.querySelector('.snum').textContent=i+1;
-      if(s.children[1])s.children[1].textContent=gameText('weapon.'+P.weapons[i].type,{},P.weapons[i].name).split(' ')[0];
-    }else if(s.children[1]){
-      s.children[1].textContent='🔒';
+  // Shop sales and pickups can put any weapon in any unlocked slot.
+  DOM.slots.forEach((s,i)=>{
+    const w=P.weapons[i],img=s.querySelector('img');
+    s.classList.toggle('locked',!w);
+    const label=w?gameText('weapon.'+w.type,{},w.name):gameText('hud.locked');
+    s.title=label;
+    img.alt=w?label:'';
+    if(s.dataset.type!==(w?.type||'')){
+      s.dataset.type=w?.type||'';
+      if(w)img.src='src/assets/hud-icons/'+w.type+'.png';
+      else img.removeAttribute('src');
     }
   });
   updateHUD();
@@ -4724,10 +4771,12 @@ function shopBlocksAttack(from,to){
   }));
 }
 function updateShopHud(){
-  const el=document.getElementById('shop-hud');if(!el)return;
-  const text=gameText('shopBalance',{cash:P.cash});
-  if(el.textContent!==text)el.textContent=text;
-  if(shopOpen)document.getElementById('shop-balance').textContent=text;
+  if(HUD_LAST.cash!==P.cash||HUD_LAST.cashLanguage!==menu.prefs.language){
+    DOM.cash.textContent=gameText('hud.cash',{cash:P.cash});
+    DOM.cash.parentElement.classList.toggle('large',P.cash>=10000);
+    HUD_LAST.cash=P.cash;HUD_LAST.cashLanguage=menu.prefs.language;
+  }
+  if(shopOpen)document.getElementById('shop-balance').textContent=gameText('shopBalance',{cash:P.cash});
 }
 function shopName(id){return gameText('shopName'+id);}
 function stowGps(immediate=false){

@@ -15,6 +15,7 @@ function createHuntContract(level,lastContractId,serial,rng=Math.random){
   ];
   let choices=pool.filter(c=>c.id!==lastContractId);
   const c={...choices[Math.floor(rng()*choices.length)]};
+  c.rewardCash=Math.round(c.rewardScore/2);
   c.progress=0;c.serial=serial;c.completed=false;
   return c;
 }

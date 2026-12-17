@@ -128,5 +128,5 @@ function pauseStats(p,diff,elapsed,contracts){text('pause-score',fmt(p.score));t
 function duration(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');}
 function focus(id){requestAnimationFrame(()=>$(id)?.focus({preventScroll:true}));}
 function keyAction(code){const entry=Object.entries(prefs.keys).find(([,v])=>v===code);return entry?.[0]||null;}
-ui.menu={init,open,toast,refreshRecords,saveRun,pauseStats,duration,focus,keyAction,prefs,dialogOpen:()=>Boolean(dialog?.open),close:()=>dialog?.open&&dialog.close()};
+ui.menu={init,open,toast,refreshRecords,saveRun,pauseStats,duration,focus,keyAction,keyText,prefs,dialogOpen:()=>Boolean(dialog?.open),close:()=>dialog?.open&&dialog.close()};
 })();

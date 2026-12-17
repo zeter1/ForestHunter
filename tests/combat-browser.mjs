@@ -28,15 +28,47 @@ FX.explosion=function(pos,...args){
  rocketBlasts.push({position:pos.toArray(),damage:boars[0]?.hp,propHp:_propMeshes[0]?.userData.prop.hp});
  originalExplosion.call(this,pos,...args);
 };
-// Save a real forest instance before the isolated combat fixtures clear the list.
-const testTree=_treeColliders.find(t=>Math.max(Math.abs(t.x),Math.abs(t.z))<110&&
-  !_treeColliders.some(c=>c!==t&&Math.hypot(c.x-t.x,c.z-t.z)<6));
+// Match the rendered trees by position before the isolated combat fixtures
+// replace the collision list. Exercise each independent set of branch buffers.
+const groves=scene.children.filter(m=>m.name.startsWith('forest-crown-near-'));
+const testTrees=new Map();
+for(const mesh of groves){
+  const key=mesh.geometry.attributes.position;
+  if(testTrees.has(key))continue;
+  for(let i=0;i<mesh.count;i++){
+    const mat=new THREE.Matrix4();mesh.getMatrixAt(i,mat);
+    const {x,y,z}=new THREE.Vector3().setFromMatrixPosition(mat).add(mesh.position);
+    const tree=_treeColliders.find(t=>Math.hypot(t.x-x,t.z-z)<.001);
+    if(!tree||Math.hypot(x,z)<18||_treeColliders.some(c=>c!==tree&&Math.hypot(c.x-x,c.z-z)<6))continue;
+    testTrees.set(key,{tree,mesh,i,y});break;
+  }
+}
 window.__combatQA={
- treeBreak:()=>{
+ treeCases:()=>Array.from(testTrees.values(),v=>v.mesh.geometry.userData.kind),
+ treeBreak:index=>{
+  const {tree:testTree,mesh,i,y}=Array.from(testTrees.values())[index];
+  const before=groves.map(o=>o.instanceMatrix.array.slice());
+  const existing=new Set(scene.children);
+  const newest=name=>scene.children.find(o=>o.name===name&&!existing.has(o));
   const {x,z,impact}=testTree,base=environment.groundHeight(x,z);
   _treeColliders.length=0;_treeColliders.push(testTree);
-  const height=2*(impact.transform.elements[13]-base),cut=height*.64;
-  const ray=y=>new THREE.Raycaster(new THREE.Vector3(x,base+y,z+4),new THREE.Vector3(0,0,-1),0,6);
+  const height=2*(impact.transform.elements[13]-base),cut=height*(mesh.geometry.userData.kind==='pine'?.77:.64);
+  // Aim through the centre of the bent trunk at this height.
+  const {attributes,userData}=impact.mesh.geometry,p=attributes.position,stride=userData.ringStride;
+  const ring=j=>{
+    const centre=new THREE.Vector3(),v=new THREE.Vector3();
+    for(let k=0;k<stride-1;k++)centre.add(v.fromBufferAttribute(p,j+k));
+    return centre.divideScalar(stride-1).applyMatrix4(impact.transform);
+  };
+  const ray=h=>{
+    let a=ring(0),b;
+    for(let j=stride;j<p.count;j+=stride){
+      b=ring(j);if(b.y>=base+h)break;
+      a=b;
+    }
+    const origin=a.lerp(b,(base+h-a.y)/(b.y-a.y));origin.z+=4;
+    return new THREE.Raycaster(origin,new THREE.Vector3(0,0,-1),0,6);
+  };
   const shoot=rc=>{
     const hit=traceShot(rc,6,true,true,false,true);
     if(hit.first.type!=='obstacle'||hit.obstacle.receiver!==impact)throw Error('Missing trunk');
@@ -46,15 +78,98 @@ window.__combatQA={
   };
   const fires=()=>scene.children.filter(m=>m.visible&&m.name==='grom-fire').map(m=>m.position.y-m.scale.y*.25-base);
   const near=(a,b)=>Math.abs(a-b)<.025;
+  const blocked=()=>isBlocked(new THREE.Vector3(x,base,z),0);
+  if(!blocked())throw Error('Tree missing from movement grid');
+  const original=new THREE.Matrix4();mesh.getMatrixAt(i,original);
+  original.setPosition(new THREE.Vector3().setFromMatrixPosition(original).add(mesh.position));
   shoot(ray(cut));
-  const stump=scene.getObjectByName('tree-standing'),top=scene.getObjectByName('tree-falling');
+  const stump=newest('tree-standing'),top=newest('tree-falling');
   const contact=!!stump&&!!top&&near(stump.position.y-base,cut)&&fires().length===2&&fires().every(y=>near(y,cut));
+  // Compare the actual slice ranges, colour and unrotated placement with
+  // the original instance. A low recut can only detach the retained bands.
+  const layersMatch=(lower,upper,recut)=>[mesh,mesh.children[0]].every(source=>{
+    const g=source.geometry,cutAt=(base+cut-y)/impact.transform.elements[5];
+    const split=g.userData.bands.find(b=>b.y>=cutAt)?.start??g.index.count;
+    const matches=(group,start,count)=>{
+      const part=group.children.find(c=>c.geometry?.index===g.index);
+      if(!count)return !part;
+      if(!part)return false;
+      const local=new THREE.Matrix4();part.getMatrixAt(0,local);
+      const world=new THREE.Matrix4().makeTranslation(x,base+(recut?.73:cut),z).multiply(part.matrix).multiply(local);
+      return world.elements.every((v,n)=>Math.abs(v-original.elements[n])<.001)&&
+        part.geometry.drawRange.start===start&&part.geometry.drawRange.count===count&&
+        part.material===source.material&&[0,1,2].every(j=>part.instanceColor.array[j]===mesh.instanceColor.array[i*3+j]);
+    };
+    return split>0&&split<g.index.count&&(recut
+      ?matches(lower,0,0)&&matches(upper,0,split)
+      :matches(lower,0,split)&&matches(upper,split,g.index.count-split));
+  });
+  const crown=layersMatch(stump,top,false);
+  const quality=SETTINGS.quality;
+  if(index===0)setQuality(quality==='low'?'ultra':'low');
+  const retained=blocked()&&_treeColliders.includes(testTree);
   FX.update(4);
   const landed=top.position.y<base+1&&fires().some(y=>near(y,cut))&&fires().some(y=>y<1.5);
   FX.update(17);
   const out=!fires().length;
   FX.update(10);
-  const gap=!firstObstacleHit(ray(cut+.4).ray,6,true,true)&&!top.parent&&!!stump.parent;
+  const gap=!firstObstacleHit(ray(cut+.4).ray,6,true,true)&&!!top.parent&&!!stump.parent;
+  // Remnants from the earlier test trees still exist. Identify every
+  // piece by its own reference, even if names or source geometry match.
+  function supported(group){
+    group.updateWorldMatrix(true,true);
+    const v=new THREE.Vector3();
+    let min=Infinity;
+    for(const m of group.children)if(m.isInstancedMesh){
+      const g=m.geometry,{start,count}=g.drawRange;
+      for(let j=start;j<Math.min(start+count,g.index.count);j++){
+        v.fromBufferAttribute(g.attributes.position,g.index.getX(j)).applyMatrix4(m.matrixWorld);
+        min=Math.min(min,v.y-environment.groundHeight(v.x,v.z));
+      }
+    }
+    if(min<-.002||min>.22)throw Error('Ground contact '+min);
+  }
+  const fireAt=point=>scene.children.filter(m=>m.visible&&m.name==='grom-fire'&&
+    Math.hypot(m.position.x-point.x,m.position.y-m.scale.y*.25-point.y,m.position.z-point.z)<.06).length;
+  function splitLog(parent){
+    const body=parent.children[0],p=body.geometry.attributes.position;
+    const ringAt=j=>{
+      const c=new THREE.Vector3(),v=new THREE.Vector3();
+      for(let i=0;i<stride-1;i++)c.add(v.fromBufferAttribute(p,j+i));
+      return c.divideScalar(stride-1).applyMatrix4(body.matrixWorld);
+    };
+    const from=ringAt(0).lerp(ringAt(p.count-stride),.46);
+    from.y+=.8;
+    const rc=new THREE.Raycaster(from,new THREE.Vector3(0,-1,0),0,2);
+    const {first,obstacle}=traceShot(rc,2,true,true,false,true);
+    if(first.type!=='obstacle'||obstacle.receiver?.timber?.group!==parent)throw Error('Rocket missed fallen trunk');
+    if(firstObstacleHit(rc.ray,first.distance-.02,true,true))throw Error('Premature hit');
+    const others=new Set(scene.children);
+    launchRocket(rc,from,260,false,7,520);
+    for(let i=0;i<10&&rockets.length;i++)advanceRockets(.01);
+    FX.update(0);
+    const parts=scene.children.filter(m=>m.name==='tree-log'&&!others.has(m));
+    if(parent.parent||parts.length!==2||fireAt(obstacle.point)!==2)throw Error('Missing fracture or ignition');
+    // Measure both fresh ends relative to the actual hit, before separation.
+    const left=parts[0].children[0],right=parts[1].children[0];
+    const end=(m,last)=>{
+      m.updateWorldMatrix(true,false);
+      const points=m.geometry.attributes.position;
+      return new THREE.Vector3().fromBufferAttribute(points,last?points.count-stride:0).applyMatrix4(m.matrixWorld);
+    };
+    const a=end(left,true),b=end(right,false);
+    if(a.distanceTo(b)>.001||Math.abs(parent.worldToLocal(obstacle.point.clone()).y-
+       parent.worldToLocal(a).y)>.002)throw Error('Misplaced cut');
+    FX.update(1);
+    if(end(left,true).distanceTo(end(right,false))<.25)throw Error('Halves did not separate');
+    parts.forEach(supported);
+    return parts;
+  }
+  supported(top);
+  const pair=splitLog(top);
+  const second=splitLog(pair[1]);
+  FX.update(61);
+  const persistent=[stump,pair[0],...second].every(g=>g.parent===scene)&&!fires().length;
   const cap=impact.section.mesh.geometry.attributes.position;
   const centre=new THREE.Vector3(),v=new THREE.Vector3();let n=0;
   for(let i=0;i<cap.count;i++)if(cap.getY(i)===cap.getY(cap.count-1)){
@@ -62,11 +177,19 @@ window.__combatQA={
   }
   centre.divideScalar(n).applyMatrix4(impact.transform);centre.y+=2;
   for(let i=0;i<2;i++)shoot(new THREE.Raycaster(centre,new THREE.Vector3(0,-1,0),0,6));
-  const endGrain=!scene.getObjectByName('tree-falling')&&fires().length===1&&near(fires()[0],cut);
+  const endGrain=!newest('tree-falling')&&fires().length===1&&near(fires()[0],cut);
   shoot(ray(.73));
-  const recut=!stump.parent&&!_treeColliders.includes(testTree)&&fires().every(y=>near(y,.73));
-  FX.update(31);
-  return {contact,landed,out,gap,endGrain,recut,clean:!scene.getObjectByName('tree-standing')&&!scene.getObjectByName('tree-falling')&&!fires().length};
+  const low=newest('tree-standing'),offcut=newest('tree-falling');
+  const recut=!stump.parent&&!_treeColliders.includes(testTree)&&fires().length===2&&fires().every(y=>near(y,.73))&&
+    layersMatch(low,offcut,true);
+  if(index===0)setQuality(quality);
+  FX.update(90);
+  supported(offcut);
+  const neighbors=groves.every((o,n)=>o.instanceMatrix.array.every((a,k)=>
+    o===mesh&&Math.floor(k/16)===i?true:a===before[n][k]));
+  const hidden=mesh.instanceMatrix.array[i*16+13]<-900&&mesh.children[0].instanceMatrix===mesh.instanceMatrix;
+  return {contact,crown,retained,neighbors,hidden,passage:!blocked(),landed,out,gap,endGrain,recut,
+    persistent:persistent&&low.parent===scene&&offcut.parent===scene&&!fires().length};
  },
  collapseShop:()=>{
   const site=shops[0],{x,z,base}=site;
@@ -350,9 +473,13 @@ window.__combatQA={
  assert.deepEqual(collapse,{wasBlocked:true,clear:true,removed:true,anchored:true,stocked:true,solid:true,spread:true,collapsed:true,passage:true,charred:true,settled:true,out:true,clean:true});
  console.log('Shop ignition, progressive roof failure, support, stock and cleanup PASS');
  console.log('Rocket flight, paused travel, simultaneous hit/blast damage and moving target PASS');
- const tree=await page.evaluate(()=>window.__combatQA.treeBreak());
- assert.deepEqual(tree,{contact:true,landed:true,out:true,gap:true,endGrain:true,recut:true,clean:true});
- console.log('Tree fracture, both fires, top and repeated impacts, cleanup PASS');
+ const cases=await page.evaluate(()=>window.__combatQA.treeCases());
+ assert.deepEqual([...cases].sort(),['pine','pine','spruce','young']);
+ for(const [index,name] of cases.entries()){
+   const tree=await page.evaluate(i=>window.__combatQA.treeBreak(i),index);
+   assert.deepEqual(tree,{contact:true,crown:true,retained:true,neighbors:true,hidden:true,passage:true,landed:true,out:true,gap:true,endGrain:true,recut:true,persistent:true},name+' tree '+index+': '+JSON.stringify(tree));
+   console.log('Tree fracture, terrain support, two log hits, anchored fires, recut and persistence PASS',index,name);
+ }
  const upgrade=await page.evaluate(()=>window.__combatQA.upgradeBurst());
  assert.deepEqual(upgrade,{initial:true,damage:true,bounded:true,clear:true});
  console.log('Combat browser regression PASS');

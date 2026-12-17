@@ -18,7 +18,7 @@ await installSafePointerLock(context,true);
 observePage(page,errors);
 const result={browser:browser.version(),difficulty,duration,mode:'unmodified game runtime; simulated browser Pointer Lock and relative mouse input; visible HUD',observations:[],coverage:{}};
 console.log('Natural diagnostic:',JSON.stringify({difficulty,duration,pointerLock:'simulated; no desktop cursor capture'}));
-const snap=()=>page.evaluate(()=>{const t=s=>document.querySelector(s)?.textContent.trim();return {hp:t('#hp-text'),ammo:Number(t('#cur-ammo')),reserve:Number(t('#tot-ammo')),weapon:t('#wname'),kills:Number(t('#kcount span')),score:Number(t('#score span')),level:Number(t('#lvl span')),slots:document.querySelectorAll('.slot:not(.locked)').length,contract:t('#contract'),locked:!!document.pointerLockElement,boss:getComputedStyle(document.querySelector('#boss-wrap')).display!=='none',bossHp:document.querySelector('#boss-hp-fill').style.width,message:t('#msg'),messageVisible:Number(document.querySelector('#msg').style.opacity)>0,contractTitle:t('#contract strong'),slotNames:[...document.querySelectorAll('.slot:not(.locked)')].map(e=>e.children[1]?.textContent),activeSlot:[...document.querySelectorAll('.slot')].findIndex(e=>e.classList.contains('active'))};});
+const snap=()=>page.evaluate(()=>{const t=s=>document.querySelector(s)?.textContent.trim();return {hp:t('#hp-text'),ammo:Number(t('#cur-ammo')),reserve:Number(t('#tot-ammo')),weapon:t('#wname'),kills:Number(t('#kcount span')),score:Number(t('#score span')),level:Number(t('#lvl span')),slots:document.querySelectorAll('.slot:not(.locked)').length,contract:t('#contract'),locked:!!document.pointerLockElement,boss:getComputedStyle(document.querySelector('#boss-wrap')).display!=='none',bossHp:document.querySelector('#boss-hp-fill').style.width,message:t('#msg'),messageVisible:Number(document.querySelector('#msg').style.opacity)>0,contractTitle:t('#contract strong'),slotTypes:[...document.querySelectorAll('.slot:not(.locked)')].map(e=>e.dataset.type),activeSlot:[...document.querySelectorAll('.slot')].findIndex(e=>e.classList.contains('active'))};});
 const note=async name=>{const state=await snap();result.observations.push({name,state});console.log(name,JSON.stringify(state));return state;};
 const shot=async name=>page.screenshot({path:join(out,name+'.png')});
 const wait=ms=>page.waitForTimeout(ms);
@@ -106,12 +106,12 @@ try{
   const f=325/Math.tan(75*Math.PI/360);
   await turn(Math.atan((target.x-500)/f)/.002,horizontalOnly?pitchEstimate/.002:Math.atan((target.y-325)/f)/.002);
  };
- const tacticalIndex=state=>state.slotNames.findIndex(name=>name==='Мина'||name==='Капкан');
+ const tacticalIndex=state=>state.slotTypes.findIndex(name=>name==='mine'||name==='trap');
  result.strategy='visible health-bar center including dark HP tail, targeted trap/mine deployment, retreat and follow-up shots; no runtime hooks';
  result.combatActions=[];
  const switchAvailable=async state=>{
-   const n=state.slotNames.length;if(n<2)return false;
-   const best=state.slotNames.findIndex((name,i)=>i!==state.activeSlot&&/^(АКМ|СВД|Дробовик|ПП|Арбалет|Базука)$/.test(name));
+   const n=state.slotTypes.length;if(n<2)return false;
+   const best=state.slotTypes.findIndex((name,i)=>i!==state.activeSlot&&/^(rifle|sniper|shotgun|smg|crossbow|bazooka)$/.test(name));
    await page.keyboard.press('Digit'+((best>=0?best:(state.activeSlot+1)%n)+1));return true;
  };
  while(Date.now()<deadline&&!await page.locator('#death-screen').isVisible()){
@@ -127,7 +127,7 @@ try{
      // Aim from the game's on-screen damage-direction indicator. This only reads
      // visible HUD data and sends normal pointer-lock mouse input.
      const direction=await page.locator('#damage-arrow').evaluate(el=>({visible:el.classList.contains('show'),angle:Number(el.style.transform.match(/rotate\((-?[\d.]+)deg\)/)?.[1])}));
-     const tactical=last.weapon==='Мина «Крот»'||last.weapon==='Капкан';
+     const tactical=['mine','trap'].includes(last.slotTypes[last.activeSlot]);
      if(tactical){
        if(direction.visible&&Number.isFinite(direction.angle)&&Date.now()-turnAt>1000){
          await turn(direction.angle*Math.PI/180/.002,0);turnAt=Date.now();

@@ -202,37 +202,82 @@
     for(const tex of [map,relief]){tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.anisotropy=4;}
     map.encoding=T.sRGBEncoding;return {map,relief};
   }
+  // One draw for all the gravel. Scattered chips share the original pebble
+  // geometry allocation so decoration never advances the world's random stream.
+  function gravelGeometry(T){
+    const g=new T.IcosahedronGeometry(1,0),v=g.attributes.position;
+    const positions=[],colors=[];
+    for(let i=0;i<8;i++){
+      const angle=i*2.3999,r=i===0?0:1.55+i*.68;
+      const sx=i===0?.85:.19+.42*hash(i,6,9),sz=sx*(.58+hash(i,3,7)*.81);
+      const shade=.55+hash(i,5,45)*.82;
+      for(let j=0;j<v.count;j++){
+        positions.push(Math.cos(angle)*r+v.getX(j)*sx,
+          (v.getY(j)*.7+.3)*sx,Math.sin(angle)*r+v.getZ(j)*sz);
+        colors.push(shade,shade,shade*(.82+hash(i,1,39)*.3));
+      }
+    }
+    g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
+    g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+    g.deleteAttribute('normal');g.deleteAttribute('uv');g.computeVertexNormals();
+    return g;
+  }
   function leafGeometry(T){
     const p=[],c=[],idx=[];
-    const shades=[0x8e643c,0xa07949,0x69492d,0x9b7c48,0x667143];
+    const shades=[0xb68b48,0xd3a959,0x74512d,0xad8a4c,0x787839];
     for(let i=0;i<9;i++){
       const a=hash(i,9,21)*Math.PI*2,x=(hash(i,10,21)-.5)*.49,z=(hash(i,11,21)-.5)*.49;
       const l=.075+hash(i,12,21)*.10,w=l*.31,k=p.length/3,dx=Math.cos(a),dz=Math.sin(a);
-      p.push(x-dx*l/2,.006,z-dz*l/2,x-dz*w,.018,z+dx*w,x+dx*l/2,.012,z+dz*l/2,x+dz*w,.013,z-dx*w,x,.030,z);
-      idx.push(k,k+1,k+4,k+1,k+2,k+4,k+2,k+3,k+4,k+3,k,k+4);
+      p.push(x,.009,z);
+      for(let j=0;j<8;j++){
+        const u=Math.cos(j*Math.PI/4),v=Math.sin(j*Math.PI/4);
+        const a=u*l*.5,b=v*w*(1-.38*u);
+        p.push(x+dx*a-dz*b,.011+Math.abs(v)*.008+u*.006,z+dz*a+dx*b);
+        idx.push(k,k+1+(j+1)%8,k+1+j);
+      }
       const col=new T.Color(shades[i%shades.length]);
-      for(let j=0;j<5;j++)c.push(col.r*(j===4?1.12:.9),col.g*(j===4?1.12:.9),col.b*(j===4?1.12:.9));
+      for(let j=0;j<9;j++){
+        const shade=j===0?.69:.79+.3*hash(i,j,37);
+        c.push(col.r*shade,col.g*shade,col.b*shade);
+      }
     }
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.setIndex(idx);g.computeVertexNormals();return g;
   }
   function rootGeometry(T){
     const p=[],c=[],idx=[];
     // Low, irregular woody twig silhouette. Ends taper into the soil.
-    const n=7,segments=8,col=new T.Color(0x67503a);
+    const n=9,segments=5,col=new T.Color(0x785f4a);
     for(let i=0;i<n;i++){
-      const t=i/(n-1),x=(t-.5)*.66,z=Math.sin(t*5)*.065,r=.008+Math.sin(t*Math.PI)*.035;
+      const t=i/(n-1),x=(t-.5)*.89,z=Math.sin(t*7)*.055+Math.sin(t*15)*.024,r=.012+(1-t)*.019;
       for(let j=0;j<segments;j++){
         const a=j/segments*Math.PI*2;
-        p.push(x,Math.sin(t*Math.PI)*.035+Math.cos(a)*r, z+Math.sin(a)*r);
+        p.push(x,.009+Math.sin(t*Math.PI)*.024+Math.cos(a)*r,z+Math.sin(a)*r);
         const s=.68+.32*hash(i,j,55);c.push(col.r*s,col.g*s,col.b*s);
         if(i<n-1){const k=i*segments+j,q=i*segments+(j+1)%segments;idx.push(k,q,k+segments,q,q+segments,k+segments);}
+      }
+    }
+    // Two broken lateral spurs interrupt the silhouette of the fallen twig.
+    for(const [section,side] of [[3,1],[6,-1]]){
+      const offset=section*segments*3,k=p.length/3;
+      for(let j=0;j<3;j++){
+        const f=j*.5,r=.015-.011*f;
+        for(let l=0;l<4;l++){
+          const a=l*Math.PI/2;
+          p.push(p[offset]+f*.17+Math.sin(a)*r,p[offset+1]-.02+Math.cos(a)*r,p[offset+2]+side*(.21*f-.04*f*f));
+          c.push(col.r*.72,col.g*.69,col.b*.64);
+          if(j){const b=k+j*4+l,n=k+j*4+(l+1)%4;idx.push(b-4,n-4,b,b,n-4,n);}
+        }
       }
     }
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.setIndex(idx);g.computeVertexNormals();return g;
   }
   ns.createTerrainDetail=(T,scene,size,heightAt,ground,exclude=()=>false)=>{
     const legacy={map:ground.material.map,vertexColors:ground.material.vertexColors};
-    const tex=tiles(T),repeat=size/2.5;
+    const repeat=size/2.5;
+    // Skip the old CPU normal-map bake when the new textures decoded at boot.
+    const ready=ns.soilScans?.every(img=>img.complete&&img.naturalWidth);
+    const tex=ready?{map:new T.Texture(ns.soilScans[0]),relief:new T.Texture(ns.soilScans[1])}:tiles(T);
+    tex.map.encoding=T.sRGBEncoding;
     tex.map.repeat.set(repeat,repeat);tex.relief.repeat.set(repeat,repeat);
     const originalColors=ground.geometry.attributes.color.clone();
     const brighter=originalColors.clone();
@@ -244,13 +289,16 @@
       brighter.setXYZ(i,(.54+v*1.45)*macro,(.52+v*1.65)*macro,(.52+v*1.05)*macro);
     }
     const mat=ground.material;
-    // Reuse the existing albedo sample for a restrained roughness variation;
-    // no additional ground sampler or render pass. High-only with the normal map.
-    mat.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace("#include <roughnessmap_fragment>",
-        "#include <roughnessmap_fragment>\n#ifdef USE_NORMALMAP\nroughnessFactor*=mix(.84,1.,clamp(dot(diffuseColor.rgb,vec3(.2126,.7152,.0722))*3.,0.,1.));\n#endif");
-    };
-    mat.customProgramCacheKey=()=> "forest-ground-surface-2I";
+    let field=null,soil=null,canUseNormals=true;
+    // Keep the original material & height mesh. The visual pass runs after tree
+    // and shop placement and doesn't consume any world-generation random draws.
+    function attachHabitat(habitat,textureUnits){
+      canUseNormals=textureUnits>=11;
+      field=habitat;
+      soil=ns.woodland.soil(T,field,size,tex);
+      mat.onBeforeCompile=shader=>{if(enabled)soil.compile(shader);};
+      mat.customProgramCacheKey=()=>enabled?'woodland-soil-1':'plain-floor';
+    }
     const batches=[];
     const make=(key,g,max,opts)=>{
       const m=new T.InstancedMesh(g,new T.MeshLambertMaterial(opts),max);
@@ -259,16 +307,16 @@
       m.setColorAt(0,new T.Color(0xffffff));m.count=0;
       m.instanceMatrix.setUsage(T.DynamicDrawUsage);scene.add(m);batches.push({key,m,max});return m;
     };
-    make('litter',leafGeometry(T),240,{color:0x66513b,vertexColors:true,side:T.DoubleSide});
-    make('pebbles',new T.IcosahedronGeometry(1,0),100,{color:0x777368});
-    make('twigs',rootGeometry(T),44,{color:0x594431,vertexColors:true,side:T.DoubleSide});
+    make('litter',leafGeometry(T),240,{color:0x705e43,vertexColors:true,side:T.DoubleSide});
+    make('pebbles',gravelGeometry(T),100,{color:0x514d47,vertexColors:true});
+    make('twigs',rootGeometry(T),44,{color:0x665d54,vertexColors:true,side:T.DoubleSide});
     const dummy=new T.Object3D(),tint=new T.Color();
     let quality='medium',level=0,lastX=Infinity,lastZ=Infinity,enabled=true;
     function apply(){
       ground.geometry.setAttribute('color',enabled?brighter:originalColors);
       mat.map=enabled?tex.map:legacy.map;
-      mat.normalMap=enabled&&globalThis.ForestHunter.game.graphicsProfile(quality,level).rank>=2&&level===0?tex.relief:null;
-      mat.normalScale.set(.65,.65);mat.needsUpdate=true;
+      mat.normalMap=enabled&&canUseNormals&&globalThis.ForestHunter.game.graphicsProfile(quality,level).rank>=2&&level===0?tex.relief:null;
+      mat.normalScale.set(.78,.78);mat.needsUpdate=true;
       for(const {m} of batches)m.visible=enabled&&m.count>0;
     }
     function update(x,z,force=false){
@@ -277,27 +325,40 @@
       const limits=globalThis.ForestHunter.game.graphicsProfile(quality,level).terrain;
       const budget=[1,.72,.44][level];
       for(const [index,b] of batches.entries()){
-        const count=Math.floor(limits[index]*budget),grid=index===0?.85:index===1?1.15:1.75;
+        const count=Math.floor(limits[index]*budget),grid=index===0?.73:index===1?.83:1.59;
         const salt=101+index*17;
         const radius=grid*(2+Math.sqrt(count/(Math.PI*.71)));
         const candidates=[];
         for(let iz=Math.floor((z-radius)/grid);iz<=Math.floor((z+radius)/grid);iz++){
           for(let ix=Math.floor((x-radius)/grid);ix<=Math.floor((x+radius)/grid);ix++){
-            const v=hash(ix,iz,salt);if(v<.29)continue;
+            const v=hash(ix,iz,salt);if(index!==1&&v<.29)continue;
             const px=(ix+hash(ix,iz,salt+1)*.84)*grid,pz=(iz+hash(ix,iz,salt+2)*.84)*grid;
             if(Math.abs(px)>size/2-1||Math.abs(pz)>size/2-1||exclude(px,pz))continue;
+            const trail=field?.at(px,pz,2)||0,wood=field?.at(px,pz,0)||0;
+            // Fewer leaves on the trail, more gravel along its margins.
+            if(index===1&&hash(ix,iz,181)<.62-.62*trail)continue;
+            if(index!==1&&hash(ix,iz,177+index)<.12+.55*trail-.23*wood)continue;
             const distance=Math.hypot(px-x,pz-z);
             if(distance<radius)candidates.push({ix,iz,px,pz,v,distance});
           }
         }
-        const n=forEachSceneryInstance(candidates,count,radius,Math.min(3,radius*.45),({ix,iz,px,pz,v},fade,i)=>{
+        if(index===2&&field){
+          // A few thicker broken branches on the verges of the approach.
+          for(const [dz,side] of [[14.53,-1.64],[15.11,2.4],[6.85,-1.35],[3.15,1.31]]){
+            const pz=field.porchZ+dz,px=field.center(pz)+side;
+            const distance=Math.hypot(px-x,pz-z);
+            if(distance<radius)candidates.push({px,pz,v:1,angle:side*.19,distance});
+          }
+        }
+        const n=forEachSceneryInstance(candidates,count,radius,Math.min(3,radius*.45),({ix,iz,px,pz,v,angle},fade,i)=>{
           const y=heightAt(px,pz);
-          dummy.position.set(px,y+(index===1?.035:.011),pz);
-          const s=(.55+v*.48)*(index===2?.66:1)*fade;
+          dummy.position.set(px,y+(index===1?.003:.009),pz);
+          const s=(.46+v*.48)*(index===2?1.19:index===1?.96:1.04)*fade;
           dummy.scale.set(index===1?.055*s:s,index===1?.047*s:s,index===1?.075*s:s);
-          dummy.rotation.set(0,hash(ix,iz,salt+3)*Math.PI*2,0);dummy.updateMatrix();
+          dummy.rotation.set(0,angle??hash(ix,iz,salt+3)*Math.PI*2,0);dummy.updateMatrix();
           b.m.setMatrixAt(i,dummy.matrix);
-          tint.setRGB(.52+v*.35,.49+v*.30,.45+v*.31);b.m.setColorAt(i,tint);
+          const light=(field?.at(px,pz,3)??1)*(.57+v*.52);
+          tint.setRGB(light,light*.97,light*.94);b.m.setColorAt(i,tint);
         });
         b.m.count=n;b.m.visible=enabled&&n>0;b.m.instanceMatrix.needsUpdate=true;
         if(b.m.instanceColor)b.m.instanceColor.needsUpdate=true;
@@ -306,10 +367,11 @@
     function budget(q,l,x,z,maxAnisotropy=4){
       quality=q;level=Math.max(0,Math.min(2,l));
       const anisotropy=Math.min(maxAnisotropy,globalThis.ForestHunter.game.graphicsProfile(q,level).anisotropy);
-      for(const t of [tex.map,tex.relief])if(t.anisotropy!==anisotropy){t.anisotropy=anisotropy;t.needsUpdate=true;}
+      if(soil)soil.budget(anisotropy);
+      else for(const t of [tex.map,tex.relief])if(t.anisotropy!==anisotropy){t.anisotropy=anisotropy;t.needsUpdate=true;}
       apply();update(x,z,true);
     }
     function setEnabled(v){enabled=Boolean(v);apply();}
-    return {update,budget,setEnabled,stats:()=>({enabled,quality,level,normal:!!mat.normalMap,repeat,mapSize:tex.map.image.width,batches:batches.map(({key,m,max})=>({key,count:m.count,max,visible:m.visible,colorCapacity:m.instanceColor.count,triangles:(m.geometry.index?.count||m.geometry.attributes.position.count)/3*m.count}))})};
+    return {update,budget,setEnabled,attachHabitat,stats:()=>({enabled,quality,level,normal:!!mat.normalMap,repeat,mapSize:tex.map.image.width,batches:batches.map(({key,m,max})=>({key,count:m.count,max,visible:m.visible,colorCapacity:m.instanceColor.count,triangles:(m.geometry.index?.count||m.geometry.attributes.position.count)/3*m.count}))})};
   };
 })();

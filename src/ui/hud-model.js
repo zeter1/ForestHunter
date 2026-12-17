@@ -7,6 +7,13 @@
 })(typeof globalThis!=='undefined'?globalThis:this,function createForestHudModel(locale){
   'use strict';
   const pct=(value,total)=>Number(total)>0?Math.max(0,Math.min(100,Number(value||0)/Number(total)*100)):0;
+  // Both timestamps use active hunt time. Pauses never consume the grace interval.
+  function isCombatHud(now,lastThreat){
+    return now>=lastThreat&&now-lastThreat<4;
+  }
+  function needsReloadHint(w,unlimited){
+    return !!w&&!unlimited&&!w.deployable&&!w.reloading&&w.totalAmmo>0&&w.curAmmo<=w.magazine*.25;
+  }
   function buildPlayerHud(player,language='ru'){
     return {
       hpPct:pct(player?.hp,player?.maxHp),
@@ -19,15 +26,26 @@
     const dmgTxt=Math.round((Number(weapon?.dmg)||0)*(Number(dmgMult)||1));
     const ammo=locale.format('ammo.'+weapon?.type,{},language,ammoNames?.[weapon?.type]||'');
     if(weapon?.type==='trap')return {damage:dmgTxt,stats:locale.format('sledStats',{installed,caught},language)};
-    const stats=weapon?.deployable?locale.format('deployableStats',{installed:Number(installed)||0},language):locale.format('weaponStats',{damage:dmgTxt,ammo},language);
-    return {damage:dmgTxt,stats};
+    if(weapon?.deployable)return {damage:dmgTxt,stats:locale.format('deployableStats',{installed:Number(installed)||0},language)};
+    const type=weapon?.type;
+    const label=locale.format('hud.class.'+type,{},language,locale.format('weapon.'+type,{},language));
+    const caliber=locale.format('hud.ammo.'+type,{},language,ammo);
+    const stats=locale.format('weaponStats',{damage:dmgTxt,ammo:caliber},language);
+    return {damage:dmgTxt,stats:label?label+' · '+stats:stats};
   }
   function buildContractHud(contract,language='ru'){
     const t=(key,args={},fallback='')=>locale.format(key,args,language,fallback);
     if(!contract)return `<strong>${t('contract')}</strong><span>${t('contractWaiting')}</span>`;
-    const title=contract.completed?t('contractCompleted'):t('contract.title.'+contract.id,{},contract.title||'').toUpperCase();
-    const description=t('contract.desc.'+contract.id,{},contract.desc||'');
-    return `<strong>${title}</strong><span>${t('contractProgress',{description,progress:contract.progress,target:contract.target})}<br>${t('contractReward',{score:contract.rewardScore})}</span>`;
+    const title=contract.completed?t('contractCompleted'):t('contract.title.'+contract.id,{},t('contract')).toUpperCase();
+    const description=t('contract.desc.'+contract.id);
+    const icon=id=>`<svg aria-hidden="true"><use href="#fh-${id}"/></svg>`;
+    const target=Number(contract.target),progress=Number(contract.progress);
+    const segments='<i class="done"></i>'.repeat(progress)+'<i></i>'.repeat(target-progress);
+    const points=t('hud.points',{score:Number(contract.rewardScore)});
+    const cash=t('hud.cash',{cash:Number(contract.rewardCash)});
+    return `<strong>${icon('sight')}${title}</strong><span class="objective">${description}<b>${progress} / ${target}</b></span>`+
+      `<div class="segments" aria-hidden="true">${segments}</div>`+
+      `<div class="prize">${t('hud.reward')}<b>${icon('trophy')}${points}</b><b>${icon('coins')}${cash}</b></div>`;
   }
   function buildDeployableHud(traps,mines,cfg){
     const tc=Number(traps)||0,mc=Number(mines)||0;
@@ -60,5 +78,5 @@
       }
     };
   }
-  return {buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars,selectNavigatorShop,buildNavigatorModel,createShopGuideState};
+  return {buildPlayerHud,buildWeaponHud,buildContractHud,buildDeployableHud,countAliveBoars,selectNavigatorShop,buildNavigatorModel,createShopGuideState,isCombatHud,needsReloadHint};
 });

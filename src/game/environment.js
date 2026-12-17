@@ -30,6 +30,7 @@
           globalThis.ForestHunter.assets.boarShadows(THREE,scene,contactHeight||groundHeight));
         contactShadows(getBoars(),getPlayer().position);
       }
+      cullWoodland(camera);
       volumetric.render(scene,camera,sunDirection,getSunLight(),skyDome.material.uniforms.cloudCover.value,weather?.rainAmount()||0);
     }
     const shadowRight=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),sunDirection).normalize();
@@ -85,7 +86,7 @@
       const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
       g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(idx);g.computeVertexNormals();return g;
     }
-    function registerForestBatch(trunks,crowns,radius,height){
+    function registerForestBatch(trunks,crowns,radius,height,kind){
       const count=trunks.count,records=[];
       const solid=solidCrown(radius,height),solidMat=new THREE.MeshLambertMaterial({color:0x293f2d,vertexColors:true});
       const billboard=new THREE.PlaneGeometry(radius*2,height);
@@ -96,12 +97,19 @@
         const x=trunk.elements[12],z=trunk.elements[14],y=groundHeight(x,z);
         trunk.elements[13]+=y;crown.elements[13]+=y;
         trunks.setMatrixAt(i,trunk);
-        records.push({x,z,trunk,crown});
+        // One immutable silhouette and palette per instance, shared by
+        // standing and falling parts. Never draw from the gameplay RNG.
+        const ix=Math.round(x*11),iz=Math.round(z*11);
+        const width=.83+.24*cellHash(ix,iz,294),tone=.79+.35*cellHash(ix,iz,381);
+        crown.scale(new THREE.Vector3(width,1,width*(.87+.22*cellHash(ix,iz,94))));
+        const tint=new THREE.Color().setRGB(tone*(.86+.25*cellHash(ix,iz,74)),tone,tone*(.86+.34*cellHash(ix,iz,31)));
+        const form=kind==='young'&&cellHash(ix,iz,537)<.26?'pine':kind;
+        records.push({x,z,trunk,crown,tint,form});
       }
       // The records retain complete collision-consistent world positions.
       crowns.instanceColor=null;
       for(const mesh of [trunks,crowns,far]){mesh.frustumCulled=false;mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.instanceMatrix.needsUpdate=true;canopyMeshes.push(mesh);}
-      scene.add(trunks,crowns,far);forestBatches.push({trunks,crowns,far,records,solid,solidMat,billboard,radius,height});
+      scene.add(trunks,crowns,far);forestBatches.push({kind,trunks,crowns,far,records,solid,solidMat,billboard,radius,height});
     }
     // Small rocks and camp props are visible but deliberately absent from movement collisions.
     // Cache their world bounds once. Never expose this list to movement or spawning.
@@ -145,17 +153,16 @@
     }
     // Each bough belongs to the height at which it joins the trunk. Reuse
     // vertex/index buffers for all trees, with a draw range per band interval.
-    function crownSlice(batch,lo,hi){
-      const base=batch.crownProfiles[Math.min(2,graphicsProfile(forestQuality,0).rank)];
+    function crownSlice(batch,base,lo,hi){
       const offset=y=>base.userData.bands.find(b=>b.y>=y)?.start??base.index.count;
       const first=offset(lo),last=offset(hi);
       if(last<=first)return null;
-      const cache=batch.slices??=new Map(),key=first+':'+last;
+      const cache=batch.slices??=new Map(),key=base.id+':'+first+':'+last;
       if(!cache.has(key)){
         const g=new THREE.BufferGeometry();
         for(const [name,attr] of Object.entries(base.attributes))g.setAttribute(name,attr);
         g.setIndex(base.index);g.setDrawRange(first,last-first);
-        g.userData.forestVolume=true;
+        g.userData.forestVolume=!!base.userData.forestVolume;
         g.boundingSphere=base.boundingSphere;
         cache.set(key,g);
       }
@@ -163,12 +170,12 @@
     }
     // Interpolate the actual rings instead of scaling a full trunk down to
     // stump height. Both halves meet at the same radius and bark UV.
-    function trunkSlice(source,lo,hi,cut){
+    function trunkSlice(source,lo,hi,cut,second){
       const {position,uv,color}=source.attributes;
       const stride=source.userData.ringStride;
       const levels=Array.from({length:position.count/stride},(_,i)=>position.getY(i*stride));
       const edge=cut===lo?lo+.32:hi-.32;
-      const rings=[lo,...[...levels,edge].filter(y=>y>lo&&y<hi).sort((a,b)=>a-b),hi];
+      const rings=[lo,...[...new Set([...levels,edge,...(second?[hi-.32]:[])])].filter(y=>y>lo&&y<hi).sort((a,b)=>a-b),hi];
       const p=[],indices=[],tex=[],tint=[];
       for(const [row,y] of rings.entries()){
         let next=1;while(next<levels.length-1&&y>levels[next])next++;
@@ -178,7 +185,7 @@
           const sample=(attr,axis)=>THREE.MathUtils.lerp(attr[axis](a),attr[axis](b),t);
           p.push(sample(position,'getX'),y,sample(position,'getZ'));
           tex.push(sample(uv,'getX'),sample(uv,'getY'));
-          const char=.09+.91*THREE.MathUtils.smoothstep(Math.abs(y-cut),0,.32);
+          const char=.09+.91*THREE.MathUtils.smoothstep(Math.min(Math.abs(y-cut),second?hi-y:Infinity),0,.32);
           tint.push(sample(color,'getX')*char,sample(color,'getY')*char,sample(color,'getZ')*char);
           const k=row*stride+i;
           if(row&&i)indices.push(k-stride-1,k-1,k-stride,k-stride,k-1,k);
@@ -199,22 +206,191 @@
         const relative=part.matrix.copy(matrix);
         relative.elements[12]-=anchor.x;relative.elements[13]-=anchor.y;relative.elements[14]-=anchor.z;
         part.setMatrixAt(0,new THREE.Matrix4());part.frustumCulled=true;part.raycast=()=>{};
-        group.add(part);
+        group.add(part);return part;
       }
       const centre=record.trunk.elements[13]-base,canopy=record.crown.elements[13]-base;
-      const body=trunkSlice(batch.detailTrunk,(lo-centre)/size,(Math.min(hi,2*centre)-centre)/size,((lo===0?hi:lo)-centre)/size);
+      const body=trunkSlice(batch.detailTrunk,(lo-centre)/size,(Math.min(hi,2*centre)-centre)/size,((lo===0?hi:lo)-centre)/size,lo>0&&hi<2*centre);
       add(body,batch.trunks.material,record.trunk);
-      const needles=crownSlice(batch,(lo-canopy)/size,(hi-canopy)/size);
-      if(needles)add(needles,batch.crowns.material,record.crown);
+      const rank=Math.min(2,graphicsProfile(forestQuality,0).rank);
+      for(const source of [record.profiles[rank],record.profiles[2].sprigs]){
+        const segment=crownSlice(batch,source,(lo-canopy)/size,(hi-canopy)/size);
+        if(!segment)continue;
+        const part=add(segment,source===record.profiles[rank]?batch.crowns.material:batch.sprayMaterial,record.crown);
+        part.setColorAt(0,record.tint);
+      }
       scene.add(group);
       return group;
     }
     function clearSection(group){
       scene.remove(group);
       group.children[0].geometry.dispose();
-      for(const part of group.children)if(part.isInstancedMesh)part.dispose();
+      for(const part of group.children)if(part.isInstancedMesh){
+        if(part.restShape){
+          // Release the private position only. Attributes and indices owned
+          // by the forest are still used by neighboring trees.
+          const g=part.geometry;
+          g.setIndex(null);
+          for(const name of Object.keys(g.attributes))if(name!=='position')g.deleteAttribute(name);
+          g.dispose();
+        }
+        part.dispose();
+      }
     }
-    const falling=[];
+    // Only the moving pieces are integrated. Resting wood stays in this
+    // hunt's rocket targets, separate from the movement grid.
+    const timber=new Set(),falling=[];
+    const logMatrix=new THREE.Matrix4(),logVertex=new THREE.Vector3();
+    function registerTimber(group,b,r,base,size,lo,hi,flame,stump=false){
+      const mesh=group.children[0];
+      mesh.geometry.computeBoundingBox();
+      const receiver={mesh,transform:new THREE.Matrix4(),kind:'bark'};
+      const log=receiver.timber={group,b,r,base,size,lo,hi,stump,box:new THREE.Box3(),flames:flame?[flame]:[]};
+      timber.add(receiver);
+      updateTimberBounds(log);
+      return receiver;
+    }
+    function updateTimberBounds(log){
+      const group=log.group,body=group.children[0];
+      group.updateMatrix();
+      logMatrix.multiplyMatrices(group.matrix,body.matrix);
+      log.box.copy(body.geometry.boundingBox).applyMatrix4(logMatrix);
+    }
+    function timberHit(ray,range,find){
+      let nearest=null;
+      for(const receiver of timber){
+        if(!ray.intersectsBox(receiver.timber.box))continue;
+        const contact=find(ray,receiver,0,range,range);
+        if(contact&&contact.hit.distance<=range){
+          range=contact.hit.distance;nearest={distance:range,receiver};
+        }
+      }
+      return nearest;
+    }
+
+    // Only a flexing branch needs private positions. The draw interval,
+    // UVs, indices, tint and rest pose still belong to the shared template.
+    function bendBoughs(part,group,side){
+      const source=part.restShape||part.geometry;
+      const pos=source.attributes.position,rest=pos.array,index=source.index.array;
+      const {start,count}=source.drawRange;
+      // The generator appends complete limbs in attachment order.
+      const first=index[start]*3,end=start+count<index.length?index[start+count]*3:rest.length;
+      const e=logMatrix.multiplyMatrices(group.matrix,part.matrix).elements;
+      const invX=1/(e[0]**2+e[1]**2+e[2]**2),invY=1/(e[4]**2+e[5]**2+e[6]**2),invZ=1/(e[8]**2+e[9]**2+e[10]**2);
+      let dst=part.restShape?part.geometry.attributes.position:null;
+      const sx=side.x,sz=side.z;
+      for(let j=first;j<end;j+=3){
+        const x=rest[j],y=rest[j+1],z=rest[j+2];
+        const wy=e[1]*x+e[5]*y+e[9]*z+e[13];
+        if(dst){dst.array[j]=x;dst.array[j+1]=y;dst.array[j+2]=z;}
+        if(wy>1.5)continue;
+        const wx=e[0]*x+e[4]*y+e[8]*z+e[12],wz=e[2]*x+e[6]*y+e[10]*z+e[14];
+        const gap=wy-groundHeight(wx,wz);
+        if(gap>=.24)continue;
+        if(!dst){
+          const g=new THREE.BufferGeometry();
+          for(const [key,a] of Object.entries(source.attributes))g.setAttribute(key,a);
+          dst=pos.clone().setUsage(THREE.DynamicDrawUsage);
+          g.setAttribute('position',dst);g.setIndex(source.index);g.setDrawRange(start,count);
+          g.boundingSphere=source.boundingSphere.clone();g.boundingSphere.radius+=1;
+          g.userData=source.userData;
+          part.restShape=source;part.geometry=g;
+        }
+        // The underside folds out to either side of the trunk. Re-sample
+        // the actual terrain after spreading, including across slope seams.
+        const lateral=(wx-group.position.x)*sx+(wz-group.position.z)*sz;
+        const spread=Math.max(0,-gap)*.53*THREE.MathUtils.clamp(lateral*1.6,-1,1);
+        const dx=sx*spread,dz=sz*spread;
+        const dy=groundHeight(wx+dx,wz+dz)+.024+.216*.216/(.456-gap)-wy;
+        dst.array[j]=x+(dx*e[0]+dy*e[1]+dz*e[2])*invX;
+        dst.array[j+1]=y+(dx*e[4]+dy*e[5]+dz*e[6])*invY;
+        dst.array[j+2]=z+(dx*e[8]+dy*e[9]+dz*e[10])*invZ;
+      }
+      if(dst){
+        dst.updateRange.offset=first;dst.updateRange.count=end-first;dst.needsUpdate=true;
+      }
+    }
+    function seatTimber(log,side){
+      const {group}=log,body=group.children[0],p=body.geometry.attributes.position;
+      group.updateMatrix();
+      logMatrix.multiplyMatrices(group.matrix,body.matrix);
+      let lift=0;
+      for(let i=0;i<p.count;i++){
+        const v=logVertex.fromBufferAttribute(p,i).applyMatrix4(logMatrix);
+        lift=Math.max(lift,groundHeight(v.x,v.z)+.012-v.y);
+      }
+      group.position.y+=lift;
+      updateTimberBounds(log);
+      for(const part of group.children){
+        if(part!==body&&part.isInstancedMesh)bendBoughs(part,group,side);
+      }
+    }
+    function fireOnWood(group,point,power){
+      const mesh=new THREE.Object3D();
+      mesh.position.copy(point);group.worldToLocal(mesh.position);group.add(mesh);
+      return {mesh,size:power,timber:true,life:20};
+    }
+    function strikeTimber(receiver,point,direction,blast){
+      if(!timber.has(receiver))return false;
+      const {group,b,r,base,size,lo,hi,stump,flames}=receiver.timber;
+      const local=group.worldToLocal(point.clone());
+      const cut=lo+local.y;
+      const trunkTop=2*(r.trunk.elements[13]-base);
+      blast.wreck(point,'wood');
+      if(stump||Math.min(cut-lo,Math.min(hi,trunkTop)-cut)<.24){
+        // A hit on an existing end throws chips without spawning zero-length logs.
+        for(const flame of flames)group.remove(flame.mesh);
+        blast.forgetPieces(flames);
+        flames.length=0;flames.push(fireOnWood(group,point,1.52));blast.ignitePieces(flames);
+        return true;
+      }
+      const along=new THREE.Vector3(0,1,0).applyQuaternion(group.quaternion);
+      timber.delete(receiver);
+      const oldFlames=flames.map(f=>({fire:f,position:f.mesh.getWorldPosition(new THREE.Vector3()),at:lo+f.mesh.position.y}));
+      const fires=[];
+      for(const sign of [-1,1]){
+        const a=sign<0?lo:cut,c=sign<0?cut:hi;
+        const anchor=new THREE.Vector3(r.x,base+a,r.z);
+        const piece=treeSection(b,r,base,a,c,size,anchor);
+        piece.name='tree-log';
+        const start=group.position.clone().addScaledVector(along,a-lo);
+        piece.position.copy(start);piece.quaternion.copy(group.quaternion);
+        const fire=fireOnWood(piece,point,1.44);fires.push(fire);
+        const next=registerTimber(piece,b,r,base,size,a,c,fire);
+        for(const {fire:old,position,at} of oldFlames){
+          if((at<cut?-1:1)!==sign)continue;
+          if(position.distanceToSquared(point)<.25||next.timber.flames.length>=2){blast.forgetPieces([old]);continue;}
+          old.mesh.position.copy(piece.worldToLocal(position));piece.add(old.mesh);
+          next.timber.flames.push(old);
+        }
+        // A short impulse separates the two new end faces. Both halves
+        // remain independently hittable while travelling and after settling.
+        const away=along.clone();away.y=0;
+        if(away.lengthSq()<.0001)away.set(1,0,0);
+        away.normalize();
+        const side=new THREE.Vector3(away.z,0,-away.x);
+        const target=start.clone().addScaledVector(away,sign*.40).addScaledVector(side,sign*.21);
+        target.x+=direction.x*.27;target.z+=direction.z*.27;
+        const length=Math.min(c,trunkTop)-a;
+        const floor=groundHeight(target.x,target.z);
+        const endY=groundHeight(target.x+away.x*length,target.z+away.z*length);
+        const covered=piece.children.some(o=>o.geometry?.userData.forestVolume);
+        target.y=floor+(covered?.32:.08)*size;
+        const tilt=THREE.MathUtils.clamp((endY-floor+(covered?.16:-.06))/length,-.27,.28);
+        const finish=new THREE.Quaternion().setFromAxisAngle(side,Math.acos(tilt));
+        let age=0;
+        falling.push(dt=>{
+          if(!timber.has(next))return false;
+          const t=Math.min(1,(age+=dt)/.54),ease=t*(2-t);
+          piece.position.lerpVectors(start,target,ease);piece.position.y+=1.36*t*(1-t);
+          piece.quaternion.copy(group.quaternion).slerp(finish,ease);
+          seatTimber(next.timber,side);
+          return t<1;
+        });
+      }
+      clearSection(group);blast.ignitePieces(fires);
+      return true;
+    }
     function fellTree(collider,point,direction,blast,isBlocked){
       const receiver=collider.impact;
       const b=forestBatches.find(batch=>batch.trunks===receiver.mesh);
@@ -249,13 +425,10 @@
       for(let i=bark.count-sides-1;i<bark.count-1;i++)centre.add(probeVertex.fromBufferAttribute(bark,i));
       centre.multiplyScalar(1/sides).applyMatrix4(r.trunk);
       const radius=Math.max(.045,Math.hypot(point.x-centre.x,point.z-centre.z));
-      function burn(parent,power){
-        const mesh=new THREE.Object3D();
-        mesh.position.subVectors(point,origin);parent.add(mesh);
-        return {mesh,size:power,timber:true,life:20};
-      }
-      r.flame=burn(lower,1.9+radius);
-      const moving=burn(upper,1.45);
+      r.flame=fireOnWood(lower,point,1.9+radius);
+      const moving=fireOnWood(upper,point,1.45);
+      if(!standing)registerTimber(lower,b,r,base,size,0,cut,r.flame,true);
+      const wood=registerTimber(upper,b,r,base,size,cut,height,moving);
       blast.ignitePieces([r.flame,moving]);
       blast.snapTree(centre,radius,r);
       const length=height-cut;
@@ -280,8 +453,8 @@
       const reach=Math.max(.15,length*.68);
       const slide=standing?Math.min(2.7,.76+cut*.26):.58;
       const groundAt=d=>groundHeight(r.x+d*away.x,r.z+d*away.z);
-      const startY=groundAt(slide)+radius;
-      const cushion=upper.children.some(p=>p.geometry?.userData.forestVolume)?Math.min(length*.21,b.radius*size*.34):.08;
+      const startY=groundAt(slide)+radius+.035;
+      const cushion=upper.children.some(p=>p.geometry?.userData.forestVolume)?Math.min(length*.24,b.radius*size*.44):.08;
       const top=Math.max(groundAt(slide+reach)+cushion,groundAt(slide+length)+.08);
       const stop=Math.acos(THREE.MathUtils.clamp((top-startY)/reach,-.25,.46));
       const tip=new THREE.Vector3();
@@ -289,32 +462,24 @@
       const time=Math.max(swing,swing*.5+drop);
       let age=0,landed=false;
       function tick(dt){
+        if(!timber.has(wood))return false;
         age+=dt;
-        if(age>=30){
-          clearSection(upper);
-          if(!standing){
-            clearSection(lower);r.stump=null;r.flame=null;
-            rootMesh.setMatrixAt(r.rootIndex,buried);rootMesh.instanceMatrix.needsUpdate=true;
-          }
-          return false;
-        }
-        if(landed&&age-dt>time+.85&&age<28)return true;
         const t=Math.min(1,age/time),bounce=Math.max(0,age-time);
-        const angle=stop*(.18*t+.82*t*t)-.096*Math.abs(Math.sin(bounce*10))*Math.exp(-5*bounce);
+        const angle=stop*(.18*t+.82*t*t)-(bounce<.75?.096*Math.abs(Math.sin(bounce*10))*Math.exp(-5*bounce):0);
         const slip=THREE.MathUtils.smoothstep(t,.22,1);
         const fall=Math.max(0,(Math.min(age,time)-swing*.5)/(time-swing*.5));
         const y=origin.y+(startY-origin.y)*fall*fall;
-        const fade=THREE.MathUtils.smoothstep(age,28,30);
         upper.quaternion.setFromAxisAngle(axis,angle);
         upper.position.copy(origin).addScaledVector(away,slide*slip);
-        upper.position.y=y-fade*3.4*size;
-        if(!standing)lower.position.y=origin.y-fade*(cut+.25);
+        upper.position.y=y;
+        if(angle>.16)seatTimber(wood.timber,axis);
+        else updateTimberBounds(wood.timber);
         if(t===1&&!landed){
           landed=true;tip.copy(upper.position).addScaledVector(away,reach);
           tip.y=groundHeight(tip.x,tip.z)+.24;
           blast.shakeCrown(tip,Math.min(length,b.radius*size));
         }
-        return true;
+        return bounce<.75;
       }
       falling.push(tick);tick(0);
       return standing;
@@ -440,11 +605,11 @@
       g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();return g;
     }
     function trunkGeometry(bottom,top,height,phase,detail){
-      const p=[],uv=[],idx=[],sides=detail?6:5,levels=detail?[0,.065,.37,1]:[0,.21,1];
+      const p=[],uv=[],idx=[],sides=detail?10:5,levels=detail?[0,.035,.095,.37,1]:[0,.21,1];
       for(let j=0;j<levels.length;j++){
         const t=levels[j],r=bottom*Math.pow(1-t,1.35)+top*t;
         for(let i=0;i<=sides;i++){
-          const a=i/sides*Math.PI*2,k=1+.09*Math.sin(a*3+phase);
+          const a=i/sides*Math.PI*2,k=1+.09*Math.sin(a*3+phase)+(detail?.44*Math.max(0,1-t*15)*(.79+.21*Math.cos(5*a+phase)):0);
           p.push(Math.cos(a)*r*k+Math.sin(phase+t*1.6)*t*t*.20,t*height-height*.5,Math.sin(a)*r*k+Math.cos(phase+t*1.3)*t*t*.13);
           uv.push(i/sides,t*2);
           if(j<levels.length-1&&i<sides){const n=j*(sides+1)+i;idx.push(n,n+sides+1,n+1,n+1,n+sides+1,n+sides+2);}
@@ -455,182 +620,406 @@
       return g;
     }
 
-    function tieredCrown(radius,height,phase,detail=2){
-      // Actual closed 3D wood and needle volumes, no alpha cards or billboards.
-      // Dimensions are in metres in the existing local crown coordinate space.
-      const p=[],idx=[],c=[];
+    // Fine crevices between needles on the solid sprays. One shared,
+    // mipmapped ambient-occlusion map; the bare wood samples the clear rim.
+    function needleOcclusion(){
+      const sheet=document.createElement('canvas');
+      sheet.width=128;sheet.height=256;
+      const ctx=sheet.getContext('2d');
+      ctx.fillStyle='#414141';ctx.fillRect(0,0,128,256);
+      for(let j=0;j<3;j++)for(let i=0;i<92;i++){
+        const k=i+j*92,side=i%2?1:-1,y=244-i*2.85;
+        const x=64+side*cellHash(k,31,9)*15,amount=.51+cellHash(k,70,6)*.49;
+        ctx.beginPath();ctx.moveTo(x,y+47);
+        ctx.quadraticCurveTo(x+side*11,y+18,x+side*63*amount,y-13-cellHash(k,81,3)*47);
+        const l=Math.round(65+cellHash(k,44,21)*187);
+        ctx.strokeStyle='rgb('+l+','+l+','+l+')';ctx.lineWidth=3.6-j*1.15;ctx.stroke();
+      }
+      ctx.fillStyle='#ededed';ctx.fillRect(0,0,7,256);
+      return new THREE.CanvasTexture(sheet);
+    }
+
+    // The branch skeleton is identical on every preset. Only the number
+    // of solid needle clusters changes. Keep each complete limb (even its
+    // lowest hanging twigs) in the band of its attachment to the trunk.
+    function tieredCrown(batch,kind,phase,detail){
+      const {radius,height,detailTrunk}=batch;
+      const pine=kind==='pine',young=kind==='young';
+      const p=[],idx=[],c=[],bands=[],uv=[];
+      const blades=[],tex=[],color=[],faces=[],joins=[];
       const V=(x,y,z)=>new THREE.Vector3(x,y,z),up=V(0,1,0);
       let seed=(0x9e3779b9+Math.round(phase*1000))>>>0;
       const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
       const mix=(a,b,t)=>a+(b-a)*t;
-      const vertex=(v,col)=>{const k=p.length/3;p.push(v.x,v.y,v.z);c.push(...col);return k;};
-      const basis=dir=>{
-        const a=new THREE.Vector3().crossVectors(dir,Math.abs(dir.y)>.94?V(1,0,0):up).normalize();
-        return [a,new THREE.Vector3().crossVectors(dir,a).normalize()];
+      const basis=d=>{
+        const u=new THREE.Vector3().crossVectors(d,Math.abs(d.y)>.94?V(1,0,0):up).normalize();
+        return [u,new THREE.Vector3().crossVectors(d,u)];
       };
-      const wood=[.105,.075,.039];
+      const vertex=(v,col,k,x=0,y=.5)=>{p.push(v.x,v.y,v.z);c.push(col[0]*k,col[1]*k,col[2]*k);uv.push(x,y);};
+      const bark=pine?[.15,.077,.038]:[.105,.068,.039];
       let woodSegments=0,needles=0,shoots=0;
-      function tube(a,b,r0,r1,sides=5,emit=true){
-        const d=b.clone().sub(a).normalize(),[u,v]=basis(d),k=p.length/3;
-        const shade=.78+rnd()*.38;
-        // Consume the same local PRNG draw even when tiny wood is omitted.
-        if(!emit)return;
+      function tube(a,b,r0,r1,sides=4,cap=true){
+        const dir=b.clone().sub(a).normalize(),[u,v]=basis(dir),k=p.length/3;
         for(const [center,rad] of [[a,r0],[b,r1]])for(let i=0;i<sides;i++){
           const ang=i*2*Math.PI/sides;
-          vertex(center.clone().addScaledVector(u,Math.cos(ang)*rad).addScaledVector(v,Math.sin(ang)*rad),wood.map(n=>n*shade));
+          vertex(center.clone().addScaledVector(u,Math.cos(ang)*rad).addScaledVector(v,Math.sin(ang)*rad),bark,.84+.19*Math.cos(ang));
         }
         for(let i=0;i<sides;i++){
           const n=(i+1)%sides;idx.push(k+i,k+n,k+sides+i,k+n,k+sides+n,k+sides+i);
         }
-        for(let i=1;i<sides-1;i++){idx.push(k,k+i+1,k+i,k+sides,k+sides+i,k+sides+i+1);}
+        if(cap)for(let i=1;i<sides-1;i++)idx.push(k,k+i+1,k+i,k+sides,k+sides+i,k+sides+i+1);
         woodSegments++;
       }
-      function needle(base,direction,len,width,col){
-        const d=direction.clone().normalize(),[u,v]=basis(d),k=p.length/3;
-        // A solid tapered needle bundle with a triangular cross section.
-        // Narrow tips point along the twig and overlap adjacent bundles.
+      function needle(base,direction,len,width,col,light){
+        const d=direction.normalize(),[u,v]=basis(d),k=p.length/3;
         for(let i=0;i<3;i++){
           const a=i*2*Math.PI/3;
-          vertex(base.clone().addScaledVector(u,Math.cos(a)*width).addScaledVector(v,Math.sin(a)*width),col.map(x=>x*(.79+.10*i)));
+          vertex(base.clone().addScaledVector(u,Math.cos(a)*width).addScaledVector(v,Math.sin(a)*width),col,light*(.67+.12*i),.08+i*.45,0);
         }
-        vertex(base.clone().addScaledVector(d,len),col.map(x=>x*1.14));
+        vertex(base.clone().addScaledVector(d,len),col,light*1.5,.51,1);
         idx.push(k,k+1,k+3,k+1,k+2,k+3,k+2,k,k+3,k+2,k+1,k);
         needles++;
       }
-      function spray(a,b,size,tint){
-        const dir=b.clone().sub(a).normalize(),[u,v]=basis(dir);
-        const end=b.clone().addScaledVector(dir,size*.11),spin=rnd()*Math.PI*2;
-        tube(a,b,.012*size,.0025*size,3,detail!==0);
-        // Five tight staggered whorls of narrow pointed solid needle bundles.
-        // Radial directions alternate, creating a feathery 3D spruce shoot
-        // with no opaque leaf-shaped blob or transparent card.
-        for(let ring=0;ring<5;ring++){
-          const t=.08+ring*.18,center=a.clone().lerp(end,t);
-          for(let j=0;j<3;j++){
-            const angle=spin+ring*1.27+j*2*Math.PI/3+(rnd()-.5)*.28;
-            const outward=u.clone().multiplyScalar(Math.cos(angle)).addScaledVector(v,Math.sin(angle));
-            const d=dir.clone().multiplyScalar(.60+rnd()*.27).addScaledVector(outward,.90+rnd()*.23);
-            const l=size*(.28+rnd()*.12)*(1-.32*t),w=size*(.036+rnd()*.015)*(1-.18*t);
-            const q=tint*(.81+rnd()*.36)*(.93+.19*t);
-            // All presets consume identical random draws and keep the same
-            // bough/shoot axes. Low/Medium use fewer, wider closed bundles.
-            // Full detail is byte-identical to the original High/Ultra.
-            if(detail===2)needle(center,d,l,w,[.052*q,.122*q,.036*q]);
-            else if(detail===1&&ring%2===0&&j!==ring/2)
-              needle(center,d,l*1.04,w*1.48,[.052*q,.122*q,.036*q]);
-            else if(detail===0&&ring%2===0&&j===ring/2)
-              needle(center,d,l*1.10,w*2.35,[.052*q,.122*q,.036*q]);
+      // Darker older needles at the collar, yellow-green current growth at
+      // the tips. Whole sprays share one hue so the layers read at a distance.
+      const shade=pine?[.051,.087,.052]:young?[.051,.095,.037]:[.05,.091,.038];
+      const sun=pine?[.172,.237,.126]:young?[.202,.28,.086]:[.206,.253,.081];
+      function spray(a,b,girth,light,fresh){
+        const dir=b.clone().sub(a).normalize(),[u,v]=basis(dir),spin=rnd()*6.28;
+        const col=shade.map((n,i)=>mix(n,sun[i],fresh));
+        if(detail===2){
+          // A folded outer layer on the solid twig; its ridge follows the
+          // growing axis and its sides curve back into the inner needles.
+          const right=u.clone().multiplyScalar(Math.cos(spin)).addScaledVector(v,Math.sin(spin));
+          const lift=new THREE.Vector3().crossVectors(dir,right);
+          const mature=spin>(pine?3.47:young?3.16:2.86);
+          const length=a.distanceTo(b)+girth*(mature?.29:.235);
+          const w=Math.min(length*.50,girth*(mature?.37:.213));
+          const k=blades.length/3;
+          for(let row=0;row<2;row++)for(let j=-1;j<2;j++){
+            const point=a.clone().addScaledVector(dir,length*row)
+              .addScaledVector(right,j*w).addScaledVector(lift,j===0?w*.29:-w*.19);
+            blades.push(point.x,point.y,point.z);tex.push((mature?.75:.25)+j*.248,row);
+            const tone=light*(.52+fresh*.65)*(.67+.48*row);
+            if(mature)color.push(tone*(pine?.54:.90),tone*(pine?1.08:1.18),tone*(pine?.94:.56));
+            else color.push(tone*(pine?.47:.77),tone*(pine?.48:.55),tone*(pine?1.48:.91));
           }
+          faces.push(k,k+1,k+3,k+1,k+4,k+3,k+1,k+2,k+4,k+2,k+5,k+4);
         }
-        needle(b,dir,size*.24,size*.031*(detail===0?2:detail===1?1.35:1),[.079*tint,.163*tint,.045*tint]);
+        if(detail!==0)tube(a,b,.010*girth,.003*girth,3,false);
+        // Keep the spine and alternate sides visible even on Low. Consume
+        // the same local random samples for all quality profiles.
+        for(let i=0;i<8;i++){
+          const t=(i+.3)/8,angle=spin+i*2.4+rnd()*.27;
+          const len=girth*(.149+.086*rnd())*(1-.29*t),w=girth*(.016+.009*rnd())*(1-.22*t);
+          const lightAtTip=light*(.63+.58*t)*(.81+.37*rnd());
+          if(detail===0?i!==1:detail===1?i!==1&&i!==5:i===2||i===6)continue;
+          const d=dir.clone().multiplyScalar(1.02+.5*t).addScaledVector(u,Math.cos(angle)).addScaledVector(v,Math.sin(angle));
+          needle(a.clone().lerp(b,t),d,len,w*(detail===0?2.36:detail===1?1.70:1.04),col,lightAtTip);
+        }
+        needle(a.clone().lerp(b,.83),dir,girth*.19,girth*(detail===0?.033:.017),col,light*1.19);
         shoots++;
       }
-      // Slightly bowed central leader extends through the narrow top.
-      const center=y=>V(.085*Math.sin(y*.62+phase),y,.065*Math.cos(y*.67+phase));
-      const low=-height*.47,high=height*.51;
-      for(let j=0;j<12;j++){
-        const t=j/12,u=(j+1)/12;
-        tube(center(mix(low,high,t)),center(mix(low,high,u)),mix(.10,.008,t),mix(.10,.008,u),5);
+
+      // Anchor every branch to the real, bent trunk. Extend only the wood
+      // above the last ring so a high rocket cut leaves no second upright.
+      const first=batch.records[0],stride=detailTrunk.userData.ringStride,pos=detailTrunk.attributes.position;
+      const offset=(first.trunk.elements[13]-first.crown.elements[13])/first.trunk.elements[5];
+      const spine=[];
+      for(let j=0;j<pos.count;j+=stride){
+        const center=V(0,0,0);
+        for(let i=0;i<stride-1;i++)center.add(new THREE.Vector3().fromBufferAttribute(pos,j+i));
+        center.multiplyScalar(1/(stride-1));center.y+=offset;spine.push(center);
       }
-      // Interleave the centre stem with the tiers without changing the
-      // seeded generation order or duplicating the needle buffers.
-      const leader=idx.splice(0),step=leader.length/12,bands=[];
-      const tiers=15;
+      const top=spine[spine.length-1],tip=height*(pine?.475:.507);
+      for(let i=1;i<=5;i++){
+        const t=i/5,lean=pine?.40:.092;
+        spine.push(V(top.x+Math.sin(phase+t*2.2)*lean*t,mix(top.y,tip,t),top.z+Math.cos(phase+t*1.4)*lean*t));
+      }
+      function axis(y){
+        let i=1;while(i<spine.length-1&&spine[i].y<y)i++;
+        const a=spine[i-1],b=spine[i];
+        return a.clone().lerp(b,(y-a.y)/(b.y-a.y));
+      }
+      const baseY=spine[0].y;
+      const liveY=pine?baseY+height*.625:baseY+(young?2.15:2.76);
+      const tiers=pine?10:13;
+      // Stagger the attachment heights, rather than clipping branches at
+      // the cut plane. Sort once so a fracture needs two draw ranges only.
+      const limbs=[];
+      for(let j=0;j<(pine?15:7);j++){
+        const y=mix(baseY+1.12,liveY-.08,(j+rnd())/(pine?15:7));
+        limbs.push({y,angle:j*2.4+phase+rnd()*.6,dry:true});
+      }
       for(let j=0;j<tiers;j++){
-        const t=j/tiers,y=mix(-height*.465,height*.445,t);
-        // Mature spruce: uneven long drooping boughs below, short upswept tips.
-        const envelope=radius*Math.pow(1-t,.86)*(j===0?.83:j===1?.96:1)*(.99+.10*Math.sin(j*2.7+phase));
-        bands.push({y,start:idx.length});
-        const a=Math.floor(j*12/tiers),b=Math.floor((j+1)*12/tiers);
-        idx.push(...leader.slice(a*step,b*step));
-        const count=j<7?6:j<12?5:4;
+        const t=j/tiers,y=mix(liveY,tip-.08,t);
+        const count=pine?(j<3?2:j<7?3:4):j<6?6:j<10?5:4;
+        const rotate=phase+j*2.399963+rnd()*.55;
+        const size=.84+.26*rnd();
         for(let i=0;i<count;i++){
-          const angle=phase+j*2.399963+i*Math.PI*2/count+(rnd()-.5)*.37;
-          const d=V(Math.cos(angle),0,Math.sin(angle)),side=V(-d.z,0,d.x);
-          const length=envelope*(.85+rnd()*.24),base=center(y+(rnd()-.5)*height*.042);
-          const sag=length*(.20+.12*(1-t)),rise=length*(.06+.19*t);
-          const bend=(rnd()-.5)*length*.16;
-          const path=u=>base.clone().addScaledVector(d,length*u).addScaledVector(side,bend*Math.sin(u*Math.PI)).addScaledVector(up,-sag*Math.sin(u*Math.PI*.82)+rise*u);
-          for(let k=0;k<3;k++){
-            const u=k/3,w=(k+1)/3;
-            tube(path(u),path(w),Math.max(.007,length*.032*(1-u)),Math.max(.003,length*.032*(1-w)),5);
-          }
-          // Staggered second-order shoots on both sides. Each contains
-          // individual solid needles with different angles, lengths and hues.
-          const n=j<10?7:5;
-          for(let k=0;k<n;k++){
-            const u=.13+.78*k/(n-1),sign=(k%2?1:-1),a=path(u);
-            const span=length*(.43-.19*u)*(.83+rnd()*.34);
-            const tip=a.clone().addScaledVector(d,span*(.57+rnd()*.26)).addScaledVector(side,span*sign).addScaledVector(up,span*(-.60+.68*rnd()));
-            const size=Math.max(.23+.10*(1-t),Math.min(1.24,span*1.58+.31)),tint=(.79+.31*rnd())*(.90+.24*u+.12*t);
-            spray(a,tip,size,tint);
-          }
-          // Interior and top shoots close holes along the parent bough.
-          for(let k=0;k<3;k++){
-            const u=.18+k*.27,a=path(u);
-            const w=Math.min(1,u+.24),end=path(w).addScaledVector(up,length*(k===1?.10:-.065));
-            spray(a,end,Math.max(.23+.10*(1-t),Math.min(1.15,length*(.43-.075*k))),.82+.14*k);
-          }
-          const end=path(1),terminal=end.clone().addScaledVector(d,length*.12).addScaledVector(up,length*.07);
-          spray(path(.87),terminal,Math.max(.24+.09*(1-t),Math.min(1.15,length*.40)),1.12);
+          const angle=rotate+i*2*Math.PI/count+(rnd()-.5)*.49;
+          limbs.push({y:y+(rnd()-.5)*(pine?.54:young?.73:.51),angle,t,size});
         }
       }
-      // Independent upright shoots fill the leader without an image plane.
-      for(let j=0;j<5;j++){
-        const y=height*(.35+j*.032),a=phase+j*2.399963;
-        const base=center(y),tip=base.clone().add(V(Math.cos(a)*radius*.10,height*.06,Math.sin(a)*radius*.10));
-        spray(base,tip,.29-j*.025,1.05);
+      limbs.sort((a,b)=>a.y-b.y);
+      let stem=spine.indexOf(top);
+      for(const {y,angle,t,size,dry} of limbs){
+        const d=V(Math.cos(angle),0,Math.sin(angle)),side=V(-d.z,0,d.x),base=axis(y);
+        bands.push({y,start:idx.length});
+        if(detail===2)joins.push({y,start:faces.length});
+        if(dry){
+          const l=(.16+.44*rnd())*(pine?1.22:1),out=base.clone().addScaledVector(d,l).addScaledVector(up,-l*(.12+.54*rnd()));
+          tube(base,out,.030,.009);
+          tube(base.clone().lerp(out,.66),out.clone().addScaledVector(side,l*.37).addScaledVector(up,l*.17),.012,.003,3);
+          continue;
+        }
+        while(stem+1<spine.length&&spine[stem].y<=y){
+          const n=spine.length-stem-1;
+          tube(spine[stem],spine[stem+1],.005+.005*n,.005*n,5);stem++;
+        }
+        const exposure=.5+.5*Math.cos(angle+phase-.5);
+        const envelope=pine?(.79+.23*Math.sin(t*4.9)):(1-t)**(young?.795:.76);
+        const len=radius*envelope*size*(.71+.34*rnd()+.16*exposure)*(pine?1.10:young?1.01:1.13);
+        const sag=pine?.12:young?.21:.305,down=len*sag*(1-.33*t)*(.74+.45*rnd());
+        const lift=pine?(-.21+1.39*rnd())*(1-.53*t):len*(.006+.14*t+.14*rnd()-(young?0:.075));
+        const bend=len*(rnd()-.5)*(pine?.79:.27);
+        const path=u=>base.clone().addScaledVector(d,len*u).addScaledVector(side,bend*Math.sin(u*2.85))
+          .addScaledVector(up,lift*u-down*Math.sin(u*2.32));
+        for(let j=0;j<3;j++){
+          const thick=len*(pine?.029:.022)+.007;
+          tube(path(j/3),path((j+1)/3),thick*(1-j*.30),thick*(.7-j*.30),5);
+        }
+        const lit=(.77+.34*rnd())*(.93+.26*t+.23*exposure);
+        if(pine){
+          // Scots pine: exposed crooked scaffold, forked fans at the outer
+          // ends and upright tufts. Leave sky between the asymmetric fans.
+          for(let k=0;k<8;k++){
+            const u=.34+.66*k/7,sign=k%2?1:-1,a=path(u);
+            const span=(.22+.22*len)*(.70+.51*rnd())*(1.20-.38*u);
+            const end=a.clone().addScaledVector(side,span*sign).addScaledVector(d,span*(.21+.55*rnd())).addScaledVector(up,span*(.09+.43*rnd()));
+            tube(a,end,.022,.006);
+            for(let f=-1;f<=1;f++){
+              const start=a.clone().lerp(end,f===0?.82:.55);
+              const sprout=end.clone().addScaledVector(d,f*span*.48).addScaledVector(side,sign*span*rnd()*.43).addScaledVector(up,span*(.05+.31*rnd()));
+              spray(start,sprout,.61+span*.80,lit*(.64+.47*u),.10+.47*u+.21*rnd());
+            }
+          }
+        }else{
+          // Norway spruce: two broken curtains of secondary twigs. Long
+          // downward combs start behind the turned-up terminal shoots.
+          const n=t<.50?6:t<.77?5:3;
+          for(let k=0;k<n;k++){
+            const u=.12+.80*(k+rnd()*.46)/n;
+            for(const sign of [-1,1]){
+              const a=path(u+sign*.026),span=len*(.36-.21*u)*(.68+.49*rnd());
+              const drape=(.16+span*(young?.70:.86))*(.51+.77*rnd())*(1-.53*t);
+              const end=a.clone().addScaledVector(d,span*(.55+.34*rnd())).addScaledVector(side,sign*span).addScaledVector(up,-drape*.40+.16*t);
+              const tail=end.clone().addScaledVector(d,span*.38).addScaledVector(side,sign*span*.21).addScaledVector(up,-drape*.77);
+              const girth=Math.min(1.28,.44+span*1.29);
+              const light=lit*(.52+.77*u)*(.88+.21*rnd()),fresh=.08+.29*t+.43*u+.11*rnd();
+              spray(a,end,girth,light,fresh);
+              if(!young||k%2===0)spray(end,tail,girth*.81,light*.90,fresh*.81);
+            }
+          }
+          for(let j=0;j<4;j++){
+            const u=.22+.20*j,a=path(u),end=path(u+.21).addScaledVector(up,.038+.023*j);
+            spray(a,end,Math.min(1.08,.31+len*.35),lit*(.62+.19*j),.18+.21*j);
+          }
+        }
+      }
+      // The tip and all leader wood live above the breakable trunk.
+      const tipBase=axis(tip);
+      tube(spine[stem],tipBase,.013,.003);
+      for(let i=0;i<6;i++){
+        const a=phase+i*2.4,base=axis(tip-i*.078);
+        const end=base.clone().add(V(Math.cos(a)*i*.052,.16,Math.sin(a)*i*.052));
+        spray(base,end,pine?.84:.32,1.08,.94);
       }
       const g=geometry(p,idx,null,c);
-      g.userData={forestVolume:true,bands,woodSegments,needles,shoots,triangles:idx.length/3};
+      g.setAttribute('uv2',new THREE.Float32BufferAttribute(uv,2));
+      if(detail===2){
+        g.sprigs=geometry(blades,faces,tex,color);
+        g.sprigs.userData.bands=joins;
+        g.sprigs.computeBoundingBox();
+      }
+      g.userData={forestVolume:true,kind,bands,woodSegments,needles,shoots,triangles:idx.length/3};
       return g;
     }
     function createCrownTiles(batch,batchIndex){
       // Three.js r128 culls by the geometry bounding sphere. Each tile has
       // one immutable wrapper per preset, sharing the corresponding base
       // attributes/index across all tiles, and a single instance buffer.
-      const bases=batch.crownProfiles,size=48,tiles=new Map();
-      const crownBound=Math.max(...bases.map(g=>g.boundingSphere.radius+g.boundingSphere.center.length()));
+      const size=40,tiles=new Map();
       for(const rec of batch.records){
-        const tx=Math.floor(rec.x/size),tz=Math.floor(rec.z/size),key=tx+','+tz;
+        const tx=Math.floor(rec.x/size),tz=Math.floor(rec.z/size),key=rec.form+','+tx+','+tz;
         if(!tiles.has(key))tiles.set(key,{x:(tx+.5)*size,z:(tz+.5)*size,records:[]});
         tiles.get(key).records.push(rec);
       }
       batch.crownTiles=[];
       let i=0;
       for(const tile of tiles.values()){
-        const profiles=bases.map(base=>{
+        const bases=tile.records[0].profiles;
+        const extent=new THREE.Box3();
+        const wrap=base=>{
           const g=new THREE.BufferGeometry();
           for(const [name,attribute] of Object.entries(base.attributes))g.setAttribute(name,attribute);
           g.setIndex(base.index);g.userData=base.userData;return g;
-        });
+        };
+        const profiles=bases.map(wrap);
+        const outer=wrap(bases[2].sprigs);
         const m=new THREE.InstancedMesh(profiles[2],batch.crowns.material,tile.records.length);
         m.userData.crownProfiles=profiles;
         m.name='forest-crown-near-'+batchIndex+'-'+i++;m.position.set(tile.x,0,tile.z);
         m.frustumCulled=true;m.raycast=()=>{};
-        let bound=0;
+        const bounds=new THREE.Box3();
+        for(const g of bases)bounds.union(g.boundingBox);
+        bounds.union(bases[2].sprigs.boundingBox);
+        const box=new THREE.Box3();
         for(let j=0;j<tile.records.length;j++){
           tile.records[j].tile=m;tile.records[j].tileIndex=j;
           const mat=tile.records[j].crown.clone(),e=mat.elements;
-          e[12]-=tile.x;e[14]-=tile.z;m.setMatrixAt(j,mat);
-          const scale=Math.hypot(e[0],e[1],e[2]);
-          bound=Math.max(bound,Math.hypot(e[12],e[13],e[14])+scale*crownBound);
+          e[12]-=tile.x;e[14]-=tile.z;m.setMatrixAt(j,mat);m.setColorAt(j,tile.records[j].tint);
+          extent.union(box.copy(bounds).applyMatrix4(mat));
         }
-        for(const g of profiles)g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),bound+.1);
+        // Keep a tight bound for sparse edge sectors and all presets.
+        const sphere=extent.getBoundingSphere(new THREE.Sphere());
+        sphere.radius+=.35;
+        for(const g of profiles)g.boundingSphere=sphere;
+        outer.boundingSphere=sphere;
+        // One transform buffer. A cut hides both layers on the same frame.
+        const tips=new THREE.InstancedMesh(outer,batch.sprayMaterial,m.count);
+        tips.instanceMatrix=m.instanceMatrix;tips.instanceColor=m.instanceColor;
+        tips.frustumCulled=true;tips.raycast=()=>{};m.add(tips);
         m.instanceMatrix.needsUpdate=true;scene.add(m);canopyMeshes.push(m);batch.crownTiles.push(m);
       }
       scene.remove(batch.crowns);batch.crowns.visible=false;
       batch.far.count=0;batch.far.visible=false;
     }
-    const {shrubGeometry,curvedGrass,foldedGrass,foldedFern,fernGeometry}=globalThis.ForestHunter.assets.createGroundCoverGeometry(geometry);
+    const wood=globalThis.ForestHunter.assets.woodland;
+    let habitat=null;
+    const windLeaves=[],coverRange=[];
+    function woodlandFloor(){
+      habitat=wood.habitat(THREE,CFG.worldSize,site,groundHeight);
+      terrainDetail.attachHabitat(habitat,renderer.capabilities.maxTextures);
+      const species=new Map(),rand=wood.hash;
+      function plant(name,x,z,s,angle){
+        if(Math.max(Math.abs(x),Math.abs(z))>CFG.worldSize/2-1||
+           shopFootprint(x,z)||habitat.at(x,z,2)>.14)return;
+        if(!species.has(name))species.set(name,[]);
+        const list=species.get(name);
+        list.push({x,z,s,angle});
+        const r=name==='cones'?.22:name==='snag'?.95:.73;
+        habitat.stamp(x,z,r*s,.58,name==='cones'?0:.64);
+      }
+      // The starting clearing stays traversable. Its low side groups are placed
+      // by the same method as the plant communities along the woodland edge.
+      for(const [x,z,k] of [[-2.15,-6.47,1],[9.12,-3.01,-1],[-7.55,-13.7,1],[8.95,-18.95,-1]]){
+        habitat.stamp(x,z,2.1,.29,.88);
+        plant('mossRock',x,z,.98,1.8);
+        plant('mossRock',x+.49*k,z+.04,.52,.79);
+        plant('bilberry',x-.71*k,z-.22,1.38,1.6);
+        plant('bilberry',x-.96*k,z+.18,.79,3.8);
+        plant('lingonberry',x+.49*k,z-.32,.82,2.5);
+        plant('cones',x+.33*k,z+.58,.85,1.4);
+      }
+      for(const batch of forestBatches)for(const rec of batch.records){
+        const {x,z}=rec,ix=Math.round(x*11),iz=Math.round(z*11);
+        const scale=Math.hypot(rec.trunk.elements[0],rec.trunk.elements[2]);
+        // Soft occlusion in the litter and at the roots; no extra floor pass.
+        habitat.stamp(x,z,(rec.form==='pine'?2.8:3.58)*scale,.42,.89);
+        habitat.stamp(x+rand(ix,iz,91)*2-1,z+rand(ix,iz,63)*2-1,2.75,.22,.85);
+        habitat.stamp(x,z,1.58*scale,.71);
+        for(let arm=0;arm<5;arm++){
+          const az=arm*2.399963+rand(ix,iz,108),r=scale*(.78+.72*rand(ix+arm,iz,419));
+          habitat.stamp(x+Math.cos(az)*r,z+Math.sin(az)*r,1.25*scale,.21);
+        }
+        const a=rand(ix,iz,381)*Math.PI*2;
+        const nearby=(kind,r,offset,s)=>plant(kind,x+Math.cos(a+offset)*r,z+Math.sin(a+offset)*r,s,a);
+        const seed=rand(ix,iz,165);
+        if(seed<.47)nearby(seed<.26?'bilberry':'lingonberry',1.68,0,.68+.46*rand(ix,iz,63));
+        if(seed>.89)nearby('spruce',2.45,.84,.59+.47*rand(ix,iz,75));
+        if(seed>.58&&seed<.73)nearby('juniper',2.13,.53,.9);
+        if(rand(ix,iz,28)<.47)nearby('cones',1.14,1.5,.87);
+        if(rand(ix,iz,64)<.48)nearby('mossRock',1.72,-.6,.52+rand(ix,iz,33)*.57);
+        if(rand(ix,iz,94)<.19)nearby(seed<.5?'snag':'stump',1.52,2.5,.68+rand(ix,iz,36)*.38);
+      }
+      for(const name of ['forest-rocks','forest-boulders']){
+        const m=scene.getObjectByName(name);
+        if(!m)continue;
+        for(let i=0;i<m.count;i++){
+          m.getMatrixAt(i,forestDummy.matrix);
+          const e=forestDummy.matrix.elements;
+          habitat.stamp(e[12],e[14],Math.max(.5,Math.hypot(e[0],e[1],e[2])*1.72),.49,.81);
+        }
+      }
+      for(const [name,items] of species){
+        const g=wood.specimen(THREE,name);
+        const foliage=['spruce','juniper','bilberry','lingonberry'].includes(name);
+        const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+        if(['mossRock','stump','snag'].includes(name)){
+          const p=g.attributes.position,c=g.attributes.color,uv=[];
+          for(let j=0;j<p.count;j++){
+            const x=p.getX(j),y=p.getY(j),z=p.getZ(j);
+            uv.push(x*.67+z*.12+y*.41,z*.67-y*.51);
+            c.setXYZ(j,.31+3.25*c.getX(j),.29+3.21*c.getY(j),.31+3.32*c.getZ(j));
+          }
+          g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+          globalThis.ForestHunter.assets.bindSurface(THREE,mat,name==='mossRock'?'stone':'bark',{wet:.76});
+        }
+        if(foliage)windLeaves.push(mat);
+        const sectors=new Map();
+        for(const rec of items){
+          const key=Math.floor(rec.x/96)+','+Math.floor(rec.z/96);
+          if(!sectors.has(key))sectors.set(key,[]);
+          sectors.get(key).push(rec);
+        }
+        for(const [key,sector] of sectors){
+          const [tx,tz]=key.split(',').map(Number),cx=(tx+.5)*96,cz=(tz+.5)*96;
+          const tile=new THREE.BufferGeometry();
+          for(const [attribute,buffer] of Object.entries(g.attributes))tile.setAttribute(attribute,buffer);
+          tile.setIndex(g.index);
+          const m=new THREE.InstancedMesh(tile,mat,sector.length);
+          m.name='woodland-'+name+'-'+key;m.position.set(cx,0,cz);
+          m.frustumCulled=true;m.raycast=()=>{};
+          let extent=0;
+          for(const [i,{x,z,s,angle}] of sector.entries()){
+            forestDummy.position.set(x-cx,groundHeight(x,z)-.014,z-cz);
+            forestDummy.scale.setScalar(s);forestDummy.rotation.set(0,angle,0);forestDummy.updateMatrix();
+            m.setMatrixAt(i,forestDummy.matrix);
+            const l=.72+rand(i,Math.floor(z),49)*.35;
+            m.setColorAt(i,vegColor.setRGB(l,l,l*.97));
+            extent=Math.max(extent,Math.hypot(x-cx,z-cz)+3);
+          }
+          tile.boundingSphere=new THREE.Sphere(new THREE.Vector3(),extent);
+          scene.add(m);
+          coverRange.push({mesh:m,radius:extent,solid:!foliage&&name!=='cones'});
+        }
+      }
+    }
+
+    // Reject only sectors beyond their visual horizon. The grass shader already
+    // fades out before that point. All other sectors must be fully lost in fog.
+    function cullWoodland(camera){
+      const p=camera.getWorldPosition(coverEye),dir=camera.getWorldDirection(coverForward);
+      const fogRange=2.65/scene.fog.density;
+      for(const {mesh,radius,grass} of coverRange){
+        const dx=mesh.position.x-p.x,dz=mesh.position.z-p.z;
+        // Three's fog uses view-space depth, including at the screen edges.
+        // Grass also has a radial fade independent of the current weather.
+        const depth=dx*dir.x+(mesh.position.y-p.y)*dir.y+dz*dir.z;
+        mesh.layers.mask=depth>fogRange+radius||(grass&&dx*dx+dz*dz>(86+radius)**2)?0:1;
+      }
+    }
+    const coverEye=new THREE.Vector3(),coverForward=new THREE.Vector3();
+
     function rootGeometry(){
       const p=[],uv=[],idx=[];
       // Four irregular flared root arms, two smaller offshoots. Tips buried.
       for(let j=0;j<6;j++){
         const a=j*2.399963,dx=Math.cos(a),dz=Math.sin(a),len=j<4?1.14+.24*Math.sin(j*4):.76,k=p.length/3;
-        const sides=4;
+        const sides=6;
         for(let i=0;i<4;i++){
-          const t=i/3,r=.19+len*t,y=.21-.47*t,rad=.17*(1-t)+.014,bend=.15*Math.sin(t*3+j)*t;
+          const t=i/3,r=.19+len*t,y=.29-.42*t,rad=.174*(1-t)+.016,bend=.24*Math.sin(t*4+j)*t;
           for(let s=0;s<=sides;s++){
             const angle=s/sides*Math.PI*2,w=Math.cos(angle)*rad;
             p.push(dx*r-dz*(bend+w),y+Math.sin(angle)*rad,dz*r+dx*(bend+w));uv.push(s/sides,t);
@@ -646,16 +1035,46 @@
       Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
       try{
         let total=0;
+        const occlusion=needleOcclusion();
+        const image=globalThis.ForestHunter.assets.coniferShoot;
+        const shootMap=new THREE.Texture(image);
+        shootMap.encoding=THREE.sRGBEncoding;
+        if(image.complete&&image.naturalWidth)shootMap.needsUpdate=true;
+        else image.addEventListener('load',()=>{shootMap.needsUpdate=true;},{once:true});
+        const sprayMaterial=new THREE.MeshLambertMaterial({vertexColors:true,map:shootMap,alphaTest:.21,side:THREE.DoubleSide});
+        globalThis.ForestHunter.assets.bindWetSurface(sprayMaterial,.55);
         for(const [i,b] of forestBatches.entries()){
           const par=b.trunks.geometry.parameters;
           b.detailTrunk=trunkGeometry(par.radiusBottom,.028,par.height,i*1.7,true);
           b.coarseTrunk=trunkGeometry(par.radiusBottom,par.radiusTop,par.height,i*1.7,false);
           replaceGeometry(b.trunks,b.detailTrunk);
-          b.stableCrown=tieredCrown(b.radius,b.height,i*.9);
-          b.crownProfiles=[tieredCrown(b.radius,b.height,i*.9,0),tieredCrown(b.radius,b.height,i*.9,1),b.stableCrown];
-          replaceGeometry(b.crowns,b.stableCrown);
+          const forms=new Map();
+          for(const rec of b.records){
+            if(!forms.has(rec.form)){
+              const phase=i*.9+(rec.form===b.kind?0:3.91);
+              const profiles=[0,1,2].map(detail=>{
+                const g=tieredCrown(b,rec.form,phase,detail);g.computeBoundingBox();return g;
+              });
+              // The shop approach reserves 5.5 m from the nearest trunk.
+              // Include the longest shoot on either axis and every preset.
+              let radiusSq=0;
+              for(const g of [...profiles,profiles[2].sprigs]){
+                const p=g.attributes.position;
+                for(let j=0;j<p.count;j++)radiusSq=Math.max(radiusSq,p.getX(j)**2+p.getZ(j)**2);
+              }
+              forms.set(rec.form,{profiles,radius:Math.sqrt(radiusSq)});
+            }
+            const {profiles,radius}=forms.get(rec.form);
+            rec.profiles=profiles;
+            const scale=new THREE.Vector3().setFromMatrixScale(rec.crown);
+            const factor=5.4/(radius*Math.max(scale.x,scale.z));
+            if(factor<1)rec.crown.scale(new THREE.Vector3(factor,1,factor));
+          }
+          b.crownProfiles=Array.from(forms.values()).flatMap(f=>f.profiles);
+          if(b.crownProfiles.length)replaceGeometry(b.crowns,b.crownProfiles[2]);
+          b.sprayMaterial=sprayMaterial;
           b.farCardMaterial=b.crowns.material;
-          b.crowns.material=new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true,side:THREE.FrontSide});
+          b.crowns.material=new THREE.MeshLambertMaterial({color:0xffffff,vertexColors:true,aoMap:occlusion,side:THREE.FrontSide});
           // Crossed mid/far cards are orientation-stable (no billboard rotation).
           b.billboard.dispose();b.billboard=foliageGeo(b.radius,b.height,8,i*.7,2);
           b.trunks.name='forest-trunks-'+i;b.crowns.name='forest-crown-near-'+i;b.far.name='forest-crown-far-'+i;
@@ -670,28 +1089,31 @@
           rec.rootIndex=roots;rootMesh.setMatrixAt(roots++,forestDummy.matrix);
         }
         rootMesh.count=roots;rootMesh.instanceMatrix.needsUpdate=true;scene.add(rootMesh);
-        replaceGeometry(grassMesh,curvedGrass(true));grassNearBase=grassMesh.geometry;grassMesh.name='forest-grass-near';
-        grassMesh.material.color.setHex(0x354923);grassMesh.material.vertexColors=true;
-        grassFar=new THREE.InstancedMesh(curvedGrass(false),grassMesh.material,VISUAL_MAX.grass);
+        woodlandFloor();
+        replaceGeometry(grassMesh,wood.clump(THREE,geometry,1));grassNearBase=grassMesh.geometry;grassMesh.name='forest-grass-near';
+        wood.dressGrass(THREE,grassMesh.material);
+        grassFar=new THREE.InstancedMesh(wood.clump(THREE,geometry,2),grassMesh.material,VISUAL_MAX.grass);
         grassFar.name='forest-grass-far';grassFar.frustumCulled=false;
         grassFar.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         for(let i=0;i<VISUAL_MAX.grass;i++)grassFar.setColorAt(i,vegColor.setRGB(1,1,1));
         grassFar.count=0;scene.add(grassFar);
         grassMesh.count=0;grassMesh.visible=false;grassFar.visible=false;
         createGrassTiles();
-        replaceGeometry(fernMesh,fernGeometry());fernBase=fernMesh.geometry;fernMesh.name='forest-ferns';groundCoverMeshes.push(grassMesh,grassFar,fernMesh);
+        replaceGeometry(fernMesh,wood.specimen(THREE,'fern'));fernBase=fernMesh.geometry;fernMesh.name='forest-ferns';groundCoverMeshes.push(grassMesh,grassFar,fernMesh);
         for(const m of groundCoverMeshes){m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.instanceColor.setUsage(THREE.DynamicDrawUsage);}
-        fernMesh.material.vertexColors=true;fernMesh.material.color.setHex(0x455b2c);fernMesh.frustumCulled=false;
+        fernMesh.material.vertexColors=true;fernMesh.material.color.setHex(0xffffff);fernMesh.frustumCulled=false;
         fernMesh.count=0;fernMesh.visible=false;createFernTiles();
         // Bushes keep the original positions but use clusters of pointed leaves
         // and sit on the actual height field.
         for(const [i,b] of bushes.entries()){
-          const m=b.im,s=b.s,g=shrubGeometry();b.records=[];g.scale(s*1.25,s*1.65,s*1.25);
+          const m=b.im,g=wood.specimen(THREE,['lingonberry','juniper','bilberry'][i]);
+          b.records=[];m.material.color.setRGB(1,1,1);g.scale(.94,1.27,.94);
           replaceGeometry(m,g);m.material.vertexColors=true;m.material.side=THREE.DoubleSide;
           m.name='forest-shrubs-'+i;
           for(let j=0;j<m.count;j++){
             m.getMatrixAt(j,forestDummy.matrix);
             const e=forestDummy.matrix.elements;e[13]=groundHeight(e[12],e[14])-.015;
+            habitat.stamp(e[12],e[14],.82,.52,.7);
             if(shopFootprint(e[12],e[14])){forestDummy.matrix.scale(new THREE.Vector3(0,0,0));}
             m.setMatrixAt(j,forestDummy.matrix);
             b.records.push(forestDummy.matrix.clone());
@@ -704,24 +1126,26 @@
     // 2I: material-only upgrade after all legacy placement RNG has run.
     function upgradeSurfaceMaterials(){
       const assets=globalThis.ForestHunter.assets,bind=(m,k,o)=>assets.bindSurface(THREE,m,k,o);
-      const tint=(g,root=false)=>{
+      const tint=(g,kind)=>{
         const p=g.attributes.position,uv=g.attributes.uv,c=[];
         for(let i=0;i<p.count;i++){
-          const base=root?.75:Math.max(0,1-uv.getY(i)*4.5);
-          const mottling=.52+.48*cellHash(i,17,93),m=base*mottling;
-          c.push(1-.37*m,1+.12*m,1-.46*m);
+          const root=kind==='root',a=uv.getX(i)*Math.PI*2,t=root?0:uv.getY(i)*.5;
+          const moss=(root?.94:Math.max(0,1-t*6.4))*(.60+.28*Math.sin(3*a+t*31)+.12*Math.cos(7*a));
+          const amber=kind==='pine'?THREE.MathUtils.smoothstep(t,.16,.68):0;
+          const shade=(.87+.12*Math.sin(a*4+t*19)+.05*Math.cos(a*7))*(1-.18*moss);
+          c.push(shade*(1-.59*moss+1.12*amber),shade*(1+.29*moss+.24*amber),shade*(1-.63*moss-.13*amber));
         }
         g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
       };
       for(const b of forestBatches){
-        tint(b.detailTrunk);tint(b.coarseTrunk);
-        const m=b.trunks.material;m.vertexColors=true;bind(m,'bark',{normalScale:.42,wet:1});
+        tint(b.detailTrunk,b.kind);tint(b.coarseTrunk,b.kind);
+        const m=b.trunks.material;m.color.setRGB(.75,.77,.71);m.vertexColors=true;bind(m,'bark',{normalScale:.91,wet:1});
         // Opaque vertex-colored 3D needles and branches retain depth writes.
         for(const leaf of [b.crowns.material,b.farCardMaterial]){
-          leaf.emissive.setHex(0x233015);leaf.emissiveIntensity=.09;assets.bindWetSurface(leaf,.55);
+          leaf.color.multiply(new THREE.Color(.74,.67,.58));leaf.emissive.setHex(0x222e1b);leaf.emissiveIntensity=.024;assets.bindWetSurface(leaf,.55);
         }
       }
-      tint(rootMesh.geometry,true);
+      tint(rootMesh.geometry,'root');
       for(const name of ['forest-boulders','forest-rocks']){
         const mesh=scene.getObjectByName(name);if(!mesh)continue;
         if(!mesh.geometry.attributes.uv){
@@ -729,7 +1153,7 @@
           for(let i=0;i<p.count;i++)uv.push(p.getX(i)*.65+p.getY(i)*.39,p.getZ(i)*.65+p.getY(i)*.47);
           mesh.geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         }
-        bind(mesh.material,'stone',{normalScale:.32,wet:1});
+        mesh.material.color.setRGB(1.02,1.07,1.02);bind(mesh.material,'stone',{normalScale:.53,wet:1});
       }
       // Lambert for numerous static props; shared albedo tiles, no new lights/passes.
       const shared=new Map();
@@ -748,8 +1172,8 @@
           if(!o.userData.prop)shared.set(key,m);
         });
       }
-      for(const m of new Set([grassMesh.material,fernMesh.material,...bushes.map(b=>b.im.material)])){
-        m.emissive.setHex(0x26301c);m.emissiveIntensity=.06;assets.bindWetSurface(m,.45);
+      for(const m of new Set([grassMesh.material,fernMesh.material,...bushes.map(b=>b.im.material),...windLeaves])){
+        m.emissive.setHex(0x24301a);m.emissiveIntensity=.016;assets.bindWetSurface(m,.45);
       }
     }
 
@@ -759,67 +1183,86 @@
       g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),Math.hypot(grassTileSize/2+1,grassTileSize/2+1,3));
     }
     function createGrassTiles(){
-      const grid=1.16,half=CFG.worldSize/2-2,tiles=new Map();
-      grassCoarse=curvedGrass(false,2);
+      const grid=.83,half=CFG.worldSize/2-2,tiles=new Map();
+      const rand=wood.hash;
+      grassCoarse=wood.clump(THREE,geometry,0);
       for(const g of [grassNearBase,grassFar.geometry,grassCoarse])grassTileBounds(g);
       for(let iz=Math.floor(-half/grid);iz<=Math.floor(half/grid);iz++){
         for(let ix=Math.floor(-half/grid);ix<=Math.floor(half/grid);ix++){
-          const v=cellHash(ix,iz,11),patch=cellHash(Math.floor(ix/5),Math.floor(iz/5),81);
-          if(v<.07+patch*.34)continue;
-          const px=(ix+cellHash(ix,iz,17)*.8)*grid,pz=(iz+cellHash(ix,iz,29)*.8)*grid;
+          const px=(ix+rand(ix,iz,17))*grid,pz=(iz+rand(ix,iz,29))*grid;
           if(Math.abs(px)>half||Math.abs(pz)>half||shopFootprint(px,pz))continue;
+          const trail=habitat.at(px,pz,2),duff=habitat.at(px,pz,0),growth=habitat.at(px,pz,1);
+          const edge=wood.smooth(.12,.74,trail),shade=wood.smooth(.24,.96,duff);
+          const v=rand(ix,iz,11),patch=wood.smooth(.24,.82,growth);
+          if(edge>.84||v<.023+.40*(1-patch)+.54*shade+.39*edge)continue;
           const tx=Math.floor(px/grassTileSize),tz=Math.floor(pz/grassTileSize),key=tx+','+tz;
           if(!tiles.has(key))tiles.set(key,{tx,tz,records:[]});
-          tiles.get(key).records.push({ix,iz,px,pz,v,order:cellHash(ix,iz,151)});
+          const dry=rand(ix,iz,93)*.56+(1-patch)*.44;
+          const width=(.86+rand(ix,iz,19)*.78)*(.98+.19*patch)*(1-.68*edge);
+          // Short ground cover between the larger tussocks. Keep the highest
+          // panicles sparse so silhouettes at boar height remain readable.
+          const height=(.24+patch*.39+Math.pow(rand(ix,iz,47),1.55)*.60)*(1-.78*edge)*(1-shade*.39);
+          tiles.get(key).records.push({ix,iz,px,pz,dry,width,height,order:rand(ix,iz,151)});
+          habitat.stamp(px,pz,width*.48,.47*height);
         }
       }
       for(const {tx,tz,records} of tiles.values()){
         const x=(tx+.5)*grassTileSize,z=(tz+.5)*grassTileSize;
         const mesh=new THREE.InstancedMesh(grassCoarse,grassMesh.material,records.length);
         mesh.name='forest-grass-tile-'+tx+','+tz;mesh.position.set(x,0,z);
-        mesh.raycast=()=>{}; // decorative, never a gameplay collider
+        mesh.raycast=()=>{};mesh.frustumCulled=true;
         records.sort((a,b)=>a.order-b.order);
         for(let i=0;i<records.length;i++){
-          const {ix,iz,px,pz,v}=records[i],s=.62+v*.78,dry=cellHash(ix,iz,93);
+          const {ix,iz,px,pz,width,height,dry}=records[i];
           forestDummy.position.set(px-x,groundHeight(px,pz)-.015,pz-z);
-          forestDummy.scale.set(s,.62+cellHash(ix,iz,47)*.7,s);
-          forestDummy.rotation.set(0,cellHash(ix,iz,37)*Math.PI*2,0);forestDummy.updateMatrix();
+          forestDummy.scale.set(width,height,width);
+          forestDummy.rotation.set(0,rand(ix,iz,37)*Math.PI*2,0);forestDummy.updateMatrix();
           mesh.setMatrixAt(i,forestDummy.matrix);
-          mesh.setColorAt(i,vegColor.setRGB(.62+dry*.38,.86-dry*.28,.48+v*.24));
+          const light=(.57+.56*habitat.at(px,pz,3))*(.75+.42*rand(ix,iz,59));
+          mesh.setColorAt(i,vegColor.setRGB(light*(.67+.55*dry),light*(1.02-.27*dry),light*(.73+.15*dry)));
         }
         mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
         scene.add(mesh);grassTiles.push({mesh,x,z,capacity:records.length});
+        coverRange.push({mesh,radius:grassCoarse.boundingSphere.radius,grass:true});
       }
     }
     function createFernTiles(){
-      const grid=1.16,half=CFG.worldSize/2-2,tileSize=48,tiles=new Map();
+      const half=CFG.worldSize/2-2,tileSize=48,tiles=new Map();
       function add(rec){
         if(Math.abs(rec.px)>half||Math.abs(rec.pz)>half||shopFootprint(rec.px,rec.pz))return;
         const tx=Math.floor(rec.px/tileSize),tz=Math.floor(rec.pz/tileSize),key=tx+','+tz;
         if(!tiles.has(key))tiles.set(key,{tx,tz,records:[]});
         tiles.get(key).records.push(rec);
       }
-      for(let iz=Math.floor(-half/grid);iz<=Math.floor(half/grid);iz++){
-        for(let ix=Math.floor(-half/grid);ix<=Math.floor(half/grid);ix++){
-          const v=cellHash(ix,iz,11),patch=cellHash(Math.floor(ix/5),Math.floor(iz/5),81);
-          if(v<.07+patch*.34||patch>=.56||cellHash(ix,iz,101)>=.13)continue;
-          const px=(ix+cellHash(ix,iz,17)*.8)*grid,pz=(iz+cellHash(ix,iz,29)*.8)*grid;
-          if(Math.hypot(px,pz)<=9)continue;
-          const dry=cellHash(ix,iz,93);
-          add({px,pz,size:.55+v*.61,angle:cellHash(ix,iz,37)*Math.PI*2,
-            r:.65+v*.25,g:.74+v*.25,b:.54+dry*.32,order:cellHash(ix,iz,151)});
+      function cluster(x,z,size,seed){
+        const angle=wood.hash(seed,33,81)*Math.PI*2;
+        for(let j=0;j<2;j++){
+          const px=x+j*.55*Math.sin(angle),pz=z+j*.55*Math.cos(angle);
+          if(habitat.at(px,pz,2)>.12)continue;
+          add({px,pz,size:size*(j?.68:1),angle:angle+2*j,
+            r:.82,g:.96,b:.93,order:wood.hash(seed,j,41)});
+          habitat.stamp(px,pz,size*.62,.43);
+        }
+      }
+      for(let iz=Math.floor(-half/4);iz<=Math.floor(half/4);iz++){
+        for(let ix=Math.floor(-half/4);ix<=Math.floor(half/4);ix++){
+          const x=(ix+wood.hash(ix,iz,41))*4,z=(iz+wood.hash(ix,iz,75))*4;
+          if(Math.hypot(x,z)<13||habitat.at(x,z,1)<.54||wood.hash(ix,iz,112)>.127)continue;
+          cluster(x,z,.58+wood.hash(ix,iz,15)*.47,ix*472+iz);
         }
       }
       for(const b of forestBatches)for(const rec of b.records){
-        const ix=Math.floor(rec.x*10),iz=Math.floor(rec.z*10),angle=cellHash(ix,iz,41)*Math.PI*2;
-        add({px:rec.x+Math.cos(angle)*2.1,pz:rec.z+Math.sin(angle)*2.1,
-          size:.68+cellHash(ix,iz,75)*.42,angle,r:.69,g:.85,b:.58,order:cellHash(ix,iz,151)});
+        const seed=Math.floor(rec.x*217+rec.z*199),angle=wood.hash(seed,0,45)*Math.PI*2;
+        cluster(rec.x+Math.cos(angle)*1.69,rec.z+Math.sin(angle)*1.69,.91+wood.hash(seed,2,53)*.53,seed);
+        if(wood.hash(seed,22,32)>.41)cluster(rec.x-Math.cos(angle)*2.22,rec.z-Math.sin(angle)*2.22,.81,seed+231);
       }
+      cluster(-2.28,-6.06,1.34,14);cluster(8.35,-3.18,1.39,117);
+      cluster(-7.48,-13.05,1.15,232);cluster(8.67,-18.54,1.17,451);
       fernBase.boundingSphere=new THREE.Sphere(new THREE.Vector3(),Math.hypot(tileSize/2+2,tileSize/2+2,3));
       for(const {tx,tz,records} of tiles.values()){
         const x=(tx+.5)*tileSize,z=(tz+.5)*tileSize;
         const mesh=new THREE.InstancedMesh(fernBase,fernMesh.material,records.length);
-        mesh.name='forest-ferns-tile-'+tx+','+tz;mesh.position.set(x,0,z);mesh.raycast=()=>{};
+        mesh.frustumCulled=true;mesh.name='forest-ferns-tile-'+tx+','+tz;mesh.position.set(x,0,z);mesh.raycast=()=>{};
         records.sort((a,b)=>a.order-b.order);
         for(let i=0;i<records.length;i++){
           const {px,pz,size,angle,r,g,b}=records[i];
@@ -829,6 +1272,7 @@
         }
         mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
         scene.add(mesh);fernTiles.push({mesh,capacity:records.length});
+        coverRange.push({mesh,radius:fernBase.boundingSphere.radius});
       }
     }
 
@@ -836,7 +1280,7 @@
     // automatic quality adjustments may change any plant silhouette or count.
     function applyGroundCoverQuality(){
       const rank=graphicsProfile(forestQuality,0).rank;
-      const grassGeometry=rank===0?grassCoarse:rank===3?grassNearUltra:grassFar.geometry;
+      const grassGeometry=[grassCoarse,grassNearBase,grassFar.geometry,grassNearUltra][rank];
       const fernGeometry=rank===3?fernUltra:fernBase;
       const density=[.45,.75,.9,1][rank],fernDensity=[.45,.75,.9,1][rank];
       for(const {mesh,capacity} of grassTiles){
@@ -1030,14 +1474,19 @@
     }
     function initWeather(){
       weather=globalThis.ForestHunter.game.createWeatherSystem({THREE,scene,sky:skyDome,sun:getSunLight(),...weatherLights});
-      for(const m of new Set(forestBatches.map(b=>b.crowns.material)))weather.windMaterial(m,true);
-      weather.setGround(groundMaterial);weather.windMaterial(grassMesh.material);weather.windMaterial(fernMesh.material);for(const b of bushes)weather.windMaterial(b.im.material);
+      for(const m of new Set(forestBatches.flatMap(b=>[b.crowns.material,b.sprayMaterial])))weather.windMaterial(m,true);
+      weather.setGround(groundMaterial);
+      weather.windMaterial(grassMesh.material,false,true);
+      weather.windMaterial(fernMesh.material);
+      for(const b of bushes)weather.windMaterial(b.im.material);
+      for(const m of windLeaves)weather.windMaterial(m);
     }
     function updateEnvironmentVisuals(dt){
       const player=getPlayer();
       const light=getSunLight();
       if(!player)return;
       weather?.update(dt,player.position,getReducedMotion());
+      weather?.bendGrass(player.position,getBoars?.(),getReducedMotion());
       globalThis.ForestHunter.assets.surfaceWetness(weather?.wetnessAmount()||0);
       updateScenery();
       terrainDetail?.update(player.position.x,player.position.z);
@@ -1081,8 +1530,8 @@
         else if(pi<pineCount){set(trunkB,pi,x,4.65*scale,z,scale,ry);set(crownB,pi,x,7.0*scale,z,scale,ry);registerTree(x,z,trunkB,pi);pi++;}
       }
       trunkA.count=crownA.count=ni;trunkB.count=crownB.count=pi;
-      registerForestBatch(trunkA,crownA,2.6,7.9);
-      registerForestBatch(trunkB,crownB,2.1,8.2);
+      registerForestBatch(trunkA,crownA,2.6,7.9,'spruce');
+      registerForestBatch(trunkB,crownB,2.1,8.2,'pine');
     }
 
     function createExtraWoodland(){
@@ -1103,7 +1552,7 @@
         registerTree(x,z,trunks,placed);placed++;
       }
       trunks.count=crowns.count=placed;
-      registerForestBatch(trunks,crowns,2.35,8.6);
+      registerForestBatch(trunks,crowns,2.35,8.6,'young');
     }
 
     function createMossyBoulders(){
@@ -1312,7 +1761,7 @@
       if(grassNearBase&&fernBase){
         const folded=graphicsProfile(quality,0).foldedGroundCover;
         if(folded&&!grassNearUltra){
-          globalThis.ForestHunter.assets.withVisualRandom(()=>{grassNearUltra=foldedGrass(4,2);grassTileBounds(grassNearUltra);fernUltra=foldedFern(4,4,4);fernUltra.boundingSphere=fernBase.boundingSphere.clone();});
+          globalThis.ForestHunter.assets.withVisualRandom(()=>{grassNearUltra=wood.clump(THREE,geometry,3);grassTileBounds(grassNearUltra);fernUltra=wood.specimen(THREE,'fernFine');fernUltra.boundingSphere=fernBase.boundingSphere.clone();});
         }
         grassMesh.geometry=folded?grassNearUltra:grassNearBase;
         fernMesh.geometry=folded?fernUltra:fernBase;
@@ -1331,24 +1780,29 @@
     function pressGrass(x,z){
       const changed=[];
       const m=new THREE.Matrix4();
-      for(const tile of grassTiles){
-        if(Math.abs(tile.x-x)>grassTileSize/2+.53||Math.abs(tile.z-z)>grassTileSize/2+.53)continue;
-        const mesh=tile.mesh;
-        for(let i=0;i<tile.capacity;i++){
+      // Include dormant instances so switching presets never uncovers an
+      // upright plant through the device. Clear small loose props under it.
+      for(const {mesh,radius,solid} of coverRange){
+        const dx=mesh.position.x-x,dz=mesh.position.z-z;
+        if(dx*dx+dz*dz>(radius+.72)**2)continue;
+        for(let i=0;i<mesh.instanceMatrix.count;i++){
           mesh.getMatrixAt(i,m);
-          if(Math.hypot(tile.x+m.elements[12]-x,tile.z+m.elements[14]-z)>.53)continue;
-          changed.push({mesh,i,height:m.elements[5]});
-          m.elements[5]*=.09;mesh.setMatrixAt(i,m);mesh.instanceMatrix.needsUpdate=true;
+          if(Math.hypot(dx+m.elements[12],dz+m.elements[14])>.72)continue;
+          const key=solid?13:5;
+          changed.push({mesh,i,key,original:m.elements[key]});
+          if(solid)m.elements[13]-=2;
+          else m.elements[5]*=.06;
+          mesh.setMatrixAt(i,m);mesh.instanceMatrix.needsUpdate=true;
         }
       }
       return ()=>{
-        for(const {mesh,i,height} of changed){
-          mesh.getMatrixAt(i,m);m.elements[5]=height;mesh.setMatrixAt(i,m);mesh.instanceMatrix.needsUpdate=true;
+        for(const {mesh,i,key,original} of changed){
+          mesh.getMatrixAt(i,m);m.elements[key]=original;mesh.setMatrixAt(i,m);mesh.instanceMatrix.needsUpdate=true;
         }
       };
     }
 
-    return {pressGrass,overlapsScenery,removeInstance,fellTree,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
+    return {pressGrass,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
   }
 
   return {createEnvironmentSystem};

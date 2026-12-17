@@ -75,10 +75,29 @@
       if(grassTouch.value.z>.18)grassTouch.value.set(point.x,point.z,0);
     }
     function ripple(point){wave.value.set(point.x,point.z,0);}
-    function windMaterial(material,canopy=false){
+    // Physical actor positions are read only. Pressure is visual and fades as
+    // feet leave a tuft, independently of permanent trap/mine compression.
+    const feet={value:Array.from({length:9},()=>new THREE.Vector2(1e4,1e4))};
+    function bendGrass(player,actors,reduced){
+      let n=0;
+      if(!reduced){
+        feet.value[n++].set(player.x,player.z);
+        if(actors)for(const b of actors){
+          if(b.removed||b.dead||!b.mesh)continue;
+          const p=b.mesh.position;
+          feet.value[n++].set(p.x,p.z);if(n===feet.value.length)break;
+        }
+      }
+      while(n<feet.value.length)feet.value[n++].set(1e4,1e4);
+    }
+    function windMaterial(material,canopy=false,meadow=false){
       const previous=material.onBeforeCompile,cache=material.customProgramCacheKey.bind(material);
       material.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
+        if(meadow){
+          shader.uniforms.walkers=feet;
+          shader.vertexShader='uniform vec2 walkers[9];\n'+shader.vertexShader;
+        }
         shader.uniforms.weatherTime=time;shader.uniforms.weatherWind=wind;shader.uniforms.blastWave=wave;shader.uniforms.grassTouch=grassTouch;
         shader.vertexShader='uniform vec3 blastWave,grassTouch;uniform float weatherTime, weatherWind;\n'+shader.vertexShader;
         shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
@@ -88,6 +107,23 @@
           'if(grassTouch.z<.3){vec2 away=rootPos-grassTouch.xy;float r=length(away);'+
           'float sway=sin(grassTouch.z*21.)*(1.-smoothstep(.0,.30,grassTouch.z))*(1.-smoothstep(.1,.8,r));'+
           'transformed.xz+=vec2(dot(instanceMatrix[0].xz,away),dot(instanceMatrix[2].xz,away))*max(0.,position.y)*sway*.46/max(r,.1);}'+
+          (meadow?`
+            float strength=0.;
+            vec2 push=vec2(0.);
+            vec2 eyeDelta=rootPos-cameraPosition.xz;
+            if(dot(eyeDelta,eyeDelta)<1296.){
+              for(int i=0;i<9;i++){
+                vec2 delta=rootPos-walkers[i];
+                float weight=1.-smoothstep(.06,.68,dot(delta,delta));
+                strength=max(strength,weight);
+                push+=delta*weight;
+              }
+              strength*=1.-smoothstep(784.,1296.,dot(eyeDelta,eyeDelta));
+              transformed.y*=1.-.72*strength;
+              transformed.xz+=vec2(dot(instanceMatrix[0].xz,push),dot(instanceMatrix[2].xz,push))*position.y*strength*.62;
+            }
+            phase+=sin(dot(rootPos,vec2(.73,.38))-.83*weatherTime)*.58;
+          `:'')+
           'float bend=position.y*position.y*weatherWind;'+
           'transformed.x+=sin(weatherTime*2.1+phase)*bend*.33;'+
           'transformed.z+=cos(weatherTime*1.7+phase)*bend*.19;')+
@@ -156,7 +192,7 @@
         advection:advection.value,rainVisible:drops.visible,rainPosition:drops.position.toArray(),windUniform:wind.value,
         groundRoughness:ground?.roughness,groundColor:ground?.color.getHex()};
     }
-    return {ripple,brush,windSpeed:()=>wind.value,setTarget,update,budget,setGround,windMaterial,snapshot,wetnessAmount:()=>wetness,rainAmount:()=>current[1]};
+    return {ripple,brush,bendGrass,windSpeed:()=>wind.value,setTarget,update,budget,setGround,windMaterial,snapshot,wetnessAmount:()=>wetness,rainAmount:()=>current[1]};
   }
   return {createWeatherSystem};
 });
