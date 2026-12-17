@@ -15,7 +15,7 @@ Progress: **6/12 (50%)** accepted scope, not percentage of reporter issue solved
 | PERF-04 | DONE | Two-second adaptive windows, synthetic 10/15/20/30/60 FPS and recovery; final oscillation test pending. |
 | PERF-05 | DONE | Opt-in bounded local diagnostics, no telemetry. |
 | PERF-06 | DONE | Headless hardware Opera/Chromium input and crown fixtures; not native mouse. |
-| PERF-07 | IN_PROGRESS | Cold stalls reproduced and synchronous WebGL wait attributed; no-logs negative control failed to remove stalls. R97 cold comparison and matched-fingerprint bounded Medium GPU pilot complete; stale GPU/Ultra adaptive oracle corrected and bounded/QUICK gates PASS. Repeated representative A/B, targeted lag RED/GREEN fix, native input and reporter evidence remain. See PERFORMANCE_DIAGNOSTICS.md. |
+| PERF-07 | IN_PROGRESS | Cold stalls and exact r128 point-count keys proven with complete pre-frame inventory (24/26 Medium, 25/25 High, 25/25 combined). QA-only synchronous exact-one prewarm reduces first-shot stall but transfers multisecond cost and leaves combined/max stalls; REJECTED for production. Next deferred readiness/alternative isolated experiment, matched A/B, visual/warm gates, native input and reporter evidence. See PERFORMANCE_DIAGNOSTICS.md. |
 | PERF-08 | TODO | Smooth horizontal knockback preserving damage, impulse, final displacement and swept collisions; independent oracle and regression. |
 | PERF-09 | TODO | Bounded physics timestep, explicit timer ownership, 10/15/20/30/60 FPS and stalls, lifecycle/combat/world PASS. |
 | PERF-10 | TODO | Profile-guided CPU/AI/render optimization, matched A/B, behavior unchanged. |

@@ -16,3 +16,13 @@ Evidence: docs/PERFORMANCE_DIAGNOSTICS.md; local qa-output/perf-input-r99/.
 ## PERF-07.a checkpoint
 
 Cold stalls reproduced on hardware Opera. Negative no-logs control, program-count attribution, isolated R97 cold comparison and bounded matched-fingerprint Medium GPU pilot complete. GPU/Ultra adaptive fixture-only RED/GREEN complete (bounded GPU + QUICK Ultra PASS; four negative controls). Production lag fix and repeated representative A/B pending. Canonical 12-package map: [docs/ROADMAP.md](../../docs/ROADMAP.md), PERF section; detailed evidence: [docs/PERFORMANCE_DIAGNOSTICS.md](../../docs/PERFORMANCE_DIAGNOSTICS.md). 6/12 accepted.
+
+## PERF-07.b checkpoint — exact attribution / synchronous candidate rejected
+
+- [x] Decode exact r128 numPointLights position and complete before-frame inventory; 24/26 Medium, 25/25 High, 25/25 combined, 25/27 + 24/24 max.
+- [x] Isolated hardware Opera exact-one prewarm pilot and exact key coverage; both diagnostic runs PASS, 223/226 links.
+- [x] Reject synchronous candidate: shots 2895.7 -> 60.4 ms and 3760.8 -> 94.4 ms, preparation 2756.4/4352.4 ms; combined/max stalls remain.
+- [ ] Deferred readiness/alternative candidate with no early blocking queries or premature draw, negative controls and bounded cost; matched repeated A/B and strict visual/FX/rocket/resource/warm gates.
+- [ ] Native input and reporter confirmation.
+
+Evidence: qa-output/perf-r100/perf07b-attribution/; detailed limitations in docs/PERFORMANCE_DIAGNOSTICS.md. No game revision change; PERF-07 IN_PROGRESS, 6/12.
