@@ -94,14 +94,6 @@ Every run is a chance to change tactics, develop your character and improve your
 <table>
   <tr>
     <td width="50%" align="center"><a href="docs/screenshots/01-main-menu.jpg"><img src="docs/screenshots/01-main-menu.jpg" alt="Main menu" width="100%"></a><br><b>Main menu</b></td>
-    <td width="50%" align="center"><a href="docs/screenshots/02-bizon.jpg"><img src="docs/screenshots/02-bizon.jpg" alt="Bizon" width="100%"></a><br><b>Bizon</b></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="docs/screenshots/03-shotgun.jpg"><img src="docs/screenshots/03-shotgun.jpg" alt="Shotgun" width="100%"></a><br><b>Shotgun</b></td>
-    <td width="50%" align="center"><a href="docs/screenshots/04-akm.jpg"><img src="docs/screenshots/04-akm.jpg" alt="AKM" width="100%"></a><br><b>AKM</b></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="docs/screenshots/05-bazooka.jpg"><img src="docs/screenshots/05-bazooka.jpg" alt="Rocket launcher" width="100%"></a><br><b>Rocket launcher</b></td>
     <td width="50%" align="center"><a href="docs/screenshots/06-alpha-boar.jpg"><img src="docs/screenshots/06-alpha-boar.jpg" alt="Alpha Boar" width="100%"></a><br><b>Alpha Boar</b></td>
   </tr>
 </table>

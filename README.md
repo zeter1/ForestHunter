@@ -94,14 +94,6 @@
 <table>
   <tr>
     <td width="50%" align="center"><a href="docs/screenshots/01-main-menu.jpg"><img src="docs/screenshots/01-main-menu.jpg" alt="Главное меню" width="100%"></a><br><b>Главное меню</b></td>
-    <td width="50%" align="center"><a href="docs/screenshots/02-bizon.jpg"><img src="docs/screenshots/02-bizon.jpg" alt="Бизон" width="100%"></a><br><b>Бизон</b></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="docs/screenshots/03-shotgun.jpg"><img src="docs/screenshots/03-shotgun.jpg" alt="Дробовик" width="100%"></a><br><b>Дробовик</b></td>
-    <td width="50%" align="center"><a href="docs/screenshots/04-akm.jpg"><img src="docs/screenshots/04-akm.jpg" alt="АКМ" width="100%"></a><br><b>АКМ</b></td>
-  </tr>
-  <tr>
-    <td width="50%" align="center"><a href="docs/screenshots/05-bazooka.jpg"><img src="docs/screenshots/05-bazooka.jpg" alt="Базука" width="100%"></a><br><b>Базука</b></td>
     <td width="50%" align="center"><a href="docs/screenshots/06-alpha-boar.jpg"><img src="docs/screenshots/06-alpha-boar.jpg" alt="Альфа-вепрь" width="100%"></a><br><b>Альфа-вепрь</b></td>
   </tr>
 </table>

@@ -2,7 +2,7 @@
 
 ## 2026-12-17T23:28:00+03:00 — Documentation / README redesign
 
-- Reworked Russian and English project landing pages, added an illustrated title banner and a six-image gallery using existing screenshots.
+- Reworked Russian and English project landing pages, added an illustrated title banner and a gallery using existing screenshots; subsequently removed four outdated weapon screenshots from both README files at the owner's request.
 - Moved detailed QA guidance to docs/QA.md; updated source revision and clarified deployment, test and performance limitations. Documentation only; no gameplay or deployment changes.
 
 ## 2026-12-17T21:26:21+03:00 — 2026.12.17-improved / R103 (local forest and undergrowth)
