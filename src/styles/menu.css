@@ -108,6 +108,30 @@ body.ui-live-background #start-screen{background:linear-gradient(90deg,rgba(7,14
 #final-new-record{color:var(--gold);font-weight:800;letter-spacing:.04em}
 #menu-dialog .setting output{font-variant-numeric:tabular-nums}
 #menu-dialog .setting input[type=range]{min-height:28px}
+/* Keep the browser's input behaviour, including native high-contrast controls. */
+@media (forced-colors:none){
+  .setting input[type=checkbox]:not([role=switch]){
+    appearance:none;box-sizing:border-box;flex:none;display:grid;place-items:center;
+    border:1px solid #878787;border-radius:2px;background:#fff;cursor:pointer
+  }
+  .setting input[type=checkbox]:not([role=switch]):checked{
+    border-color:var(--gold);background:var(--gold)
+  }
+  .setting input[type=checkbox]:not([role=switch]):checked::before{
+    content:"";width:13px;height:12px;background:#3b3b3b;
+    clip-path:polygon(0 53%,16% 36%,38% 58%,84% 0,100% 14%,40% 94%)
+  }
+  @supports selector(input::-webkit-slider-thumb){
+    .setting input[type=range]{appearance:none;background:transparent;cursor:pointer}
+    .setting input[type=range]::-webkit-slider-runnable-track{
+      box-sizing:border-box;height:8px;border:1px solid #858585;border-radius:4px;
+      background:linear-gradient(to right,var(--gold) var(--range-fill),#3b3b3b var(--range-fill))
+    }
+    .setting input[type=range]::-webkit-slider-thumb{
+      appearance:none;width:15px;height:15px;margin-top:-4.5px;border-radius:50%;background:var(--gold)
+    }
+  }
+}
 #upgrade-screen .ucard .perk-icon{background:radial-gradient(circle,#68786833,transparent 70%);border-radius:50%}
 #upgrade-screen .ucard.t2 .perk-icon{background:radial-gradient(circle,#649bcb33,transparent 70%)}
 #upgrade-screen .ucard.t3 .perk-icon{background:radial-gradient(circle,#a57bc833,transparent 70%)}

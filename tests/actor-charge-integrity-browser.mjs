@@ -21,7 +21,7 @@ try {
 const qp=(x,z)=>new THREE.Vector3(x,0,z);
 function clearActors(){for(const b of boars){b.removed=true;scene.remove(b.mesh);disposeObject3D(b.mesh,true);}boars=[];_boarMeshes=[];}
 function freeSite(){for(let x=-80;x<80;x+=4)for(let z=-80;z<80;z+=4){const p=qp(x,z);if(!isBlocked(p,11)&&_treeColliders.every(c=>Math.hypot(c.x-x,c.z-z)>12))return p;}throw Error('no free site');}
-function setPlayer(p,angle){playerObj.position.copy(p);playerObj.position.y=environment.groundHeight(p.x,p.z)+CFG.playerHeight;playerObj.rotation.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(0,angle,0);P.onGround=true;P.vel.y=0;P.hp=P.maxHp=10000;P.armor=0;P.damageGrace=0;keys={};scene.updateMatrixWorld(true);}
+function setPlayer(p,angle){playerObj.position.copy(p);playerObj.position.y=environment.groundHeight(p.x,p.z)+CFG.playerHeight;P.knockback=null;playerObj.rotation.set(0,angle,0);camera.position.set(0,0,0);camera.rotation.set(0,0,0);P.onGround=true;P.vel.y=0;P.hp=P.maxHp=10000;P.armor=0;P.damageGrace=0;keys={};scene.updateMatrixWorld(true);}
 function run(v,difficulty,dt,angle,kind,lm){
  clearActors();SETTINGS.diff=DIFFICULTIES[difficulty];const p=freeSite(),dir=qp(Math.cos(angle),Math.sin(angle));
  setPlayer(p,0);const b=new Boar(p.clone(),lm,v==='boss',v);boars.push(b);
@@ -30,7 +30,7 @@ function run(v,difficulty,dt,angle,kind,lm){
  b.mesh.position.copy(p).addScaledVector(dir,-start);b.mesh.rotation.y=Math.atan2(dir.x,dir.z);b.syncGroundSupport();
  b.state=BS.CHARGE;b.chargeT=.4;b.chargeDir.copy(dir);b.chargeCooldown=4;
  const hp=P.hp;b.update(dt,playerObj.position);
- const displacement=playerObj.position.clone().sub(p);const signed=(b.mesh.position.x-p.x)*dir.x+(b.mesh.position.z-p.z)*dir.z;
+ for(let tick=0;tick<24;tick++)advanceKnockback(1/60);const displacement=playerObj.position.clone().sub(p);const signed=(b.mesh.position.x-p.x)*dir.x+(b.mesh.position.z-p.z)*dir.z;
  const push=displacement.x*dir.x+displacement.z*dir.z,damage=hp-P.hp,expected=kind!=='miss';
  return {v,difficulty,dt,angle,kind,lm,start,range,step,signed,push,damage,expectedDamage:b.damage*2.1,velocity:P.vel.y,ok:expected?(signed<0&&push>0&&Math.abs(damage-b.damage*2.1)<1e-8&&P.vel.y===(b.isBoss?17:12.5)&&Math.abs(signed+(kind==='cross'?range:start))<1e-8):(damage===0&&Math.abs(push)<1e-8&&Math.abs(signed+start-step)<1e-8)};
 }
@@ -69,7 +69,7 @@ function obstacleCases(){
    if(!isBlocked(candidate)&&!isBlocked(from,extra)&&solidSweepFraction(from.x,from.z,step*.45,0,extra)===1&&solidSweepFraction(candidate.x,candidate.z,.149,0)===1){p=candidate;c=a;break;}}
   if(!p)throw Error('no obstacle fixture '+v+' '+kind);
   setPlayer(p,0);b.mesh.position.copy(p).add(qp(-start,0));b.mesh.rotation.y=Math.PI/2;b.syncGroundSupport();b.state=BS.CHARGE;b.chargeT=.4;b.chargeDir.set(1,0,0);b.chargeCooldown=4;
-  const hp=P.hp;b.update(.1,playerObj.position);const push=playerObj.position.x-p.x,signed=b.mesh.position.x-p.x,damage=hp-P.hp;
+  const hp=P.hp;b.update(.1,playerObj.position);for(let tick=0;tick<24;tick++)advanceKnockback(1/60);const push=playerObj.position.x-p.x,signed=b.mesh.position.x-p.x,damage=hp-P.hp;
   const gap=Math.hypot(playerObj.position.x-c.x,playerObj.position.z-c.z)-c.r;
   results.push({v,difficulty,kind,push,signed,range,damage,gap,velocity:P.vel.y,ok:Math.abs(signed+range)<1e-8&&push>.14&&push<=.150001&&gap>=-1e-8&&Math.abs(damage-b.damage*2.1)<1e-8&&P.vel.y===(b.isBoss?17:12.5)});
  }return results;
@@ -85,7 +85,7 @@ function rafCase(){
  // step. No direct update/attack calls; not a natural-hunt acceptance test.
  clock.getDelta=()=>.1;
  return new Promise(resolve=>requestAnimationFrame(()=>{
-  gamePaused=true;clock.getDelta=delta;const signed=b.mesh.position.x-p.x,push=playerObj.position.x-p.x,damage=hp-P.hp;
+  gamePaused=true;for(let tick=0;tick<24;tick++)advanceKnockback(1/60);clock.getDelta=delta;const signed=b.mesh.position.x-p.x,push=playerObj.position.x-p.x,damage=hp-P.hp;
   updateHUD();environment.updateEnvironmentVisuals(0);scene.updateMatrixWorld(true);environment.renderFrame(camera);
   resolve({frames:_frameN-frame,dt:runSeconds-time,start,range,signed,push,damage,velocity:P.vel.y,ok:_frameN-frame===1&&Math.abs(runSeconds-time-.1)<1e-8&&Math.abs(signed+range)<1e-8&&push>0&&Math.abs(damage-b.damage*2.1)<1e-8&&P.vel.y===12.5});
  }));

@@ -1,5 +1,19 @@
 # Changelog
 
+## 2026-12-17T11:58:44+03:00 — 2026.12.17-improved / R101 (local menu)
+
+- Matched the gold filled sliders, circular thumbs and checked boxes in Opera and Chrome. Kept keyboard controls and the auto-reload switch.
+- Enabled the moving forest at all quality levels and removed its separate checkbox. The game ignores the old background flag and respects reduced motion in both the game and system.
+- Verified moving frames, five sliders, seven checkboxes, switch, legacy preferences, language change, reload and reset in isolated local Opera and Chrome profiles.
+
+## 2026-12-17T11:47:23+03:00 — 2026.12.17-improved / R100 (local candidate)
+
+- Added a local Three.js r128 build with deferred shader preparation, reuse and cleanup for repeated effects. Cold starts can still stall.
+- Spread horizontal knockback over 300 ms of active play, with swept collisions and bounded airborne steps. Added a broad phase for large trap and mine fields.
+- Kept manual graphics preferences, discounted isolated stalls in adaptive downshifts and added local input and shader diagnostics with a pause-menu JSON download under ?perf=1.
+- Packaged an integrity-checked browser cache and automatic background updates for the game directory. Completed updates activate after the previous game's tabs close. Local tests include disconnected play, a damaged upgrade and two open tabs.
+- Updated regression tests and build instructions. No publication.
+
 ## 2026-12-17T09:24:59+03:00 — 2026.12.17-improved / R99 (performance candidate)
 
 - Fixed horizontal movement basis, rejected stale (>120 ms) and implausible (>1.2 rad/event) mouse input, and required real pointer lock for mouse look.
@@ -8,6 +22,11 @@
 - Matched hardware scene: Low 12,420,839 → 3,775,559 triangles; Medium 13,216,435 → 7,658,755. Both baseline and candidate ~60 FPS in warmed capped stationary scene; no proven FPS gain.
 - Node 5/5, structure, hardware performance, vegetation, combat and input (72 cases in Chromium and Opera) passed. Input browser tests simulate pointer lock. Corrected stale R97 zero-intensity reserved-light QA expectation without changing production lighting.
 - Candidate only: native mouse reproduction, long-frame/shader profiling, knockback, simulation timestep, additional CPU optimizations and full regression remain open. No uCoz deployment.
+
+## 2026-12-14T22:43:58+03:00 — 2026.12.14-improved R98 / Публикация на uCoz
+
+- Добавлены scripts/build-ucoz.cjs и docs/UCOZ.md. Публикуемая страница проверяет версию при открытии. Ресурсы каждой сборки получают отдельную папку, адрес игры сохраняется.
+- На dkoles.com опубликована сборка 3a7a058bcdd1. В Chrome проверены переход с предыдущей сборки без очистки кеша, меню и выход на игровой экран с паузой. SHA-256 страницы в панели совпал с локальным. Публичные SHA-256 всех ресурсов отдельно не подтверждены.
 
 ## 2026-12-14T19:57:14+03:00 — 2026.12.14-improved R97 / Взрывные пули
 

@@ -58,11 +58,20 @@ function qaSet(p){
 function qaPick(kind){
  return qaColliders().find(c=>c.kind===kind&&Math.abs(c.x)<100&&Math.abs(c.z)<100&&c.r<3.8&&qaGap(qaPos(c.x-8,c.z),qaPos(c.x+12,c.z),c)>.1&&qaGap(qaPos(c.x-5,c.z+c.r+.05),qaPos(c.x+5,c.z+c.r+.05),c)>.1);
 }
+function qaHorizontal(){
+ for(let tick=0;tick<24;tick++){
+  const prev=playerObj.position.clone();advanceKnockback(1/60);
+  const p=playerObj.position;
+  if(qaGap(prev,p)<Math.min(0,qaGap(prev,prev))-1e-8)throw Error('intermediate penetration');
+  const floor=playerFloorHeight(p.x,p.z);
+  if(Math.abs(floor-qaY(p)-CFG.playerHeight)>1e-5)throw Error('intermediate support');
+ }
+}
 function qaRun(name,start,dir,power,expected,c=null){
  qaSet(start);const before=playerObj.position.clone(),intended=before.clone().addScaledVector(dir,power);
  const t=performance.now();playerKnockback(before.clone().addScaledVector(dir,-2),power,17);const ms=performance.now()-t;
- const actual=playerObj.position.clone();
- return {name,collider:c,before:before.toArray(),intended:intended.toArray(),actual:actual.toArray(),expected,initialGap:qaGap(before,before),intendedGap:qaGap(before,intended),actualGap:qaGap(before,actual),finalGap:qaGap(actual,actual),distance:Math.hypot(actual.x-before.x,actual.z-before.z),ms,velocity:P.vel.y,airborne:!P.onGround,supportError:actual.y-(qaY(actual)+CFG.playerHeight)};
+ qaHorizontal();const actual=playerObj.position.clone();
+ return {name,collider:c,before:before.toArray(),intended:intended.toArray(),actual:actual.toArray(),expected,initialGap:qaGap(before,before),intendedGap:qaGap(before,intended),actualGap:qaGap(before,actual),finalGap:qaGap(actual,actual),distance:Math.hypot(actual.x-before.x,actual.z-before.z),ms,velocity:P.vel.y,airborne:!P.onGround,supportError:playerFloorHeight(actual.x,actual.z)-(qaY(actual)+CFG.playerHeight)};
 }
 let qaTree=null,qaStructure=null;
 window.__knockQA={
@@ -122,7 +131,7 @@ window.__knockQA={
   enemy.state=BS.CHARGE;enemy.chargeT=.3;enemy.chargeDir.set(1,0,0);
   const initialBossGap=qaGap(enemy.mesh.position,enemy.mesh.position)-1.25,before=playerObj.position.clone(),hp=P.hp;
   enemy.update(.1,playerObj.position);
-  const actual=playerObj.position.clone(),result={before:before.toArray(),actual:actual.toArray(),initialBossGap,initialPlayerGap:qaGap(before,before),actualGap:qaGap(before,actual),finalGap:qaGap(actual,actual),damage:hp-P.hp,velocity:P.vel.y,airborne:!P.onGround,supportError:actual.y-qaY(actual)-CFG.playerHeight,enemy:enemy.mesh.position.toArray()};
+  qaHorizontal();const actual=playerObj.position.clone(),result={before:before.toArray(),actual:actual.toArray(),initialBossGap,initialPlayerGap:qaGap(before,before),actualGap:qaGap(before,actual),finalGap:qaGap(actual,actual),damage:hp-P.hp,velocity:P.vel.y,airborne:!P.onGround,supportError:playerFloorHeight(actual.x,actual.z)-qaY(actual)-CFG.playerHeight,enemy:enemy.mesh.position.toArray()};
   playerObj.rotation.set(0,-Math.PI/2,0);camera.rotation.set(-.05,0,0);scene.updateMatrixWorld(true);environment.renderFrame(camera);
   return result;
  }

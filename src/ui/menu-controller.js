@@ -4,11 +4,11 @@ const ui=globalThis.ForestHunter.ui;
 const {readJson,writeJson}=globalThis.ForestHunter.core;
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString(prefs.language==='en'?'en-US':'ru-RU');
-const defaults={fps:false,reduced:false,uiSound:true,effects:true,liveBackground:false,invulnerable:false,unlimitedArsenal:false,sobolAutoReload:true,stopBoars:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
+const defaults={fps:false,reduced:false,uiSound:true,effects:true,invulnerable:false,unlimitedArsenal:false,sobolAutoReload:true,stopBoars:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
 const raw=readJson('forestHunterUi2',{})||{};
 const prefs={...defaults,keys:{...defaults.keys}};
 const validKey=code=>typeof code==='string'&&/^(Key[A-Z]|ShiftLeft|ShiftRight|Space|ControlLeft|ControlRight|AltLeft|AltRight)$/.test(code);
-for(const k of ['fps','reduced','uiSound','effects','liveBackground','invulnerable','unlimitedArsenal','sobolAutoReload','stopBoars'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
+for(const k of ['fps','reduced','uiSound','effects','invulnerable','unlimitedArsenal','sobolAutoReload','stopBoars'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
 for(const k of ['effectVolume','interfaceVolume','musicVolume'])if(Number.isFinite(raw[k]))prefs[k]=Math.max(0,Math.min(100,raw[k]));
 if(raw.language==='en')prefs.language='en';
 const assigned=new Set();
@@ -53,7 +53,9 @@ if(e.target.matches('[data-pref]')){prefs[e.target.dataset.pref]=e.target.checke
 if(e.target.matches('[data-language]')){prefs.language=e.target.value==='en'?'en':'ru';savePrefs();refreshRecords();}
 if(e.target.matches('[name="hunt-difficulty"]')){const select=$('start-settings').querySelector('.difficulty-select');select.value=e.target.value;select.dispatchEvent(new Event('change',{bubbles:true}));}
 });
-document.addEventListener('input',e=>{if(e.target.matches('[data-volume]')){const k=e.target.dataset.volume;prefs[k]=Number(e.target.value);e.target.closest('label').querySelector('output').textContent=prefs[k]+'%';savePrefs();if(k==='musicVolume')api.resumeAudio?.();}});
+document.addEventListener('input',e=>{
+if(e.target.matches('.setting input[type=range]'))updateRangeFill(e.target);
+if(e.target.matches('[data-volume]')){const k=e.target.dataset.volume;prefs[k]=Number(e.target.value);e.target.closest('label').querySelector('output').textContent=prefs[k]+'%';savePrefs();if(k==='musicVolume')api.resumeAudio?.();}});
 document.addEventListener('keydown',e=>{
 if(!dialog.open)return;
 if(captureKey){
@@ -86,6 +88,10 @@ if(name==='restart'||name==='home')body.innerHTML='<p>Прогресс теку�
 if(!dialog.open)dialog.showModal();
 const first=body.querySelector('input:checked,button,input,select,a');(name==='restart'||name==='home'?body.querySelector('[data-action="close"]'):first||dialog.querySelector('.dialog-close'))?.focus();
 }
+function updateRangeFill(input){
+  const min=Number(input.min),max=Number(input.max);
+  input.style.setProperty('--range-fill',(input.valueAsNumber-min)*100/(max-min)+'%');
+}
 function renderSettings(){
 if(settings.parentElement===body)$('settings-storage').append(settings);
 body.innerHTML='<p>Изменения применяются сразу и сохраняются в браузере.</p>';
@@ -96,9 +102,10 @@ body.insertAdjacentHTML('beforeend','<fieldset class="hunt-assistance"><legend>�
  checkbox('sobolAutoReload','Автоперезарядка пистолета при ∞',true)+'</fieldset>');
 body.append(settings);
 body.insertAdjacentHTML('beforeend','<label class="setting">Язык игры<select data-language><option value="ru" '+(prefs.language==='ru'?'selected':'')+'>Русский</option><option value="en" '+(prefs.language==='en'?'selected':'')+'>English</option></select></label>'+Object.entries({effectVolume:'Громкость эффектов',interfaceVolume:'Громкость интерфейса',musicVolume:'Фоновая музыка'}).map(([k,label])=>'<label class="setting">'+label+' <output class="setting-value">'+prefs[k]+'%</output><input type="range" min="0" max="100" step="5" value="'+prefs[k]+'" data-volume="'+k+'"></label>').join(''));
+body.querySelectorAll('.setting input[type=range]').forEach(updateRangeFill);
 settings.querySelector('.difficulty-select').disabled=api.isStarted();
 const note=$('difficulty-note');note.hidden=!api.isStarted();
-body.insertAdjacentHTML('beforeend',Object.entries({fps:'Показывать FPS',reduced:'Уменьшить анимации',uiSound:'Звуки интерфейса',effects:'Дополнительные визуальные эффекты',liveBackground:'Анимированный фон леса'}).map(([k,label])=>checkbox(k,label)).join('')+'<div class="dialog-actions"><button type="button" class="menu-btn fullscreen-btn">Полный экран</button>'+btn('По умолчанию','reset')+btn('Готово','close','','primary')+'</div>');
+body.insertAdjacentHTML('beforeend',Object.entries({fps:'Показывать FPS',reduced:'Уменьшить анимации',uiSound:'Звуки интерфейса',effects:'Дополнительные визуальные эффекты'}).map(([k,label])=>checkbox(k,label)).join('')+'<div class="dialog-actions"><button type="button" class="menu-btn fullscreen-btn">Полный экран</button>'+btn('По умолчанию','reset')+btn('Готово','close','','primary')+'</div>');
 body.querySelector('.fullscreen-btn').addEventListener('click',api.fullscreen);
 api.updateFullscreen();
 }

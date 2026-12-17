@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const load=p=>readFileSync(p,'utf8');
-const storage=new Map([['forestHunterBest',{score:500,kills:5,level:2}],['forestHunterUi2',{effectVolume:200,language:'en',keys:{up:42,down:'Digit9'}}]]);
+const storage=new Map([['forestHunterBest',{score:500,kills:5,level:2}],['forestHunterUi2',{effectVolume:200,language:'en',liveBackground:false,keys:{up:42,down:'Digit9'}}]]);
 const context=vm.createContext({console,ForestHunter:{ui:{},core:{readJson:(k,f)=>storage.has(k)?structuredClone(storage.get(k)):f,writeJson:(k,v)=>(storage.set(k,structuredClone(v)),true)}}});
 for (const path of ['src/game/progression.js', 'src/ui/menu-icons.js', 'src/ui/menu-locale.js', 'src/ui/menu-controller.js']) {
   const sourceUrl = new URL('../' + path, import.meta.url);
@@ -25,6 +25,7 @@ assert.equal(ui.locale.translate('Уровень 7 · выберите одно 
 assert.equal(ui.menu.prefs.effectVolume,100);assert.equal(ui.menu.keyAction('KeyW'),'up');assert.equal(ui.menu.keyAction('KeyS'),'down');
 assert.equal(ui.menu.prefs.language,'en');
 assert.equal(ui.menu.prefs.stopBoars,false);
+assert.ok(!('liveBackground' in ui.menu.prefs),'obsolete background toggle ignored');
 assert.equal(ui.menu.prefs.sobolAutoReload,true);
 assert.equal(ui.locale.translate('Автоперезарядка пистолета при ∞'),'Auto-reload pistol with unlimited ammo');
 assert.equal(ui.locale.translate('Остановить кабанов'),'Stop boars');

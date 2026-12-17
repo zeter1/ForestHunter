@@ -344,6 +344,7 @@ window.__shopQA={
     for(let i=0;i<100;i++){updatePlayer(.02);maxY=Math.max(maxY,playerObj.position.y);}
     const landed=playerObj.position.y,grounded=P.onGround;
     const knockStart=playerObj.position.clone();playerKnockback(new THREE.Vector3(s.x-2,knockStart.y,s.z),12,10);
+    for(let i=0;i<24;i++)updatePlayer(1/60);
     const knockX=playerObj.position.x-s.x;
     results.push({id:s.id,animalCases:walls.length,blocks,entrance,exit,floor,roof,maxY,landed,grounded,knockX});
     place(0,1);
@@ -987,7 +988,7 @@ window.__shopQA={
   assert.equal(results.length,1);
   for(const r of results){
     assert.equal(r.animalCases,75);assert.ok(r.blocks.every(v=>v<1));assert.equal(r.entrance,1);assert.equal(r.exit,1);
-    assert.ok(r.maxY<=r.roof+1e-8);assert.ok(Math.abs(r.landed-r.floor)<1e-8&&r.grounded);assert.ok(r.knockX<2.48+1e-5);
+    assert.ok(r.maxY<=r.roof+1e-8);assert.ok(Math.abs(r.landed-r.floor)<1e-8&&r.grounded);assert.ok(r.knockX>0&&r.knockX<2.48+1e-5);
   }
   assert.deepEqual(errors,[]);console.log('Shop collision PASS');
  }else if(process.env.SHOP_RESTART_ONLY){

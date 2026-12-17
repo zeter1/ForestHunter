@@ -48,16 +48,49 @@
     }
     return {record,snapshot,rejectMouse:()=>{rejectedMouse++;},reset:()=>{cursor=0;count=0;rejectedMouse=0;}};
   }
-  // Wall time only; the simulation still uses its separately bounded dt.
+  function createInputHistory(capacity=512){
+    const frames=Array.from({length:capacity},()=>({}));
+    let cursor=0,count=0,worst=null,dx=0,dy=0,age=0,accepted=0,rejected=0;
+    function mouse(x,y,ms,valid){
+      if(Number.isFinite(ms))age=Math.max(age,ms);
+      if(valid){dx+=x;dy+=y;accepted++;}else rejected++;
+    }
+    function record(kind,time,interval,player,camera,move,locked,focus,hidden,impulse,level,programs,renderMs){
+      const f=frames[cursor];
+      f.kind=kind;f.time=time;f.interval=interval;f.x=player.position.x;f.y=player.position.y;f.z=player.position.z;
+      f.yaw=player.rotation.y;f.pitch=camera.rotation.x;f.move=move;f.locked=locked;f.focus=focus;f.hidden=hidden;
+      f.knockback=impulse;f.level=level;f.programs=programs;f.renderMs=renderMs;
+      f.dx=dx;f.dy=dy;f.maxAge=age;f.accepted=accepted;f.rejected=rejected;
+      cursor=(cursor+1)%capacity;count=Math.min(capacity,count+1);
+      if(interval>=100&&(!worst||interval>worst.current.interval)){
+        const before=count>1?frames[(cursor+capacity-2)%capacity]:null;
+        worst={previous:before?{...before}:null,current:{...f}};
+      }
+      dx=dy=age=accepted=rejected=0;
+    }
+    function snapshot(){
+      const recent=Array.from({length:count},(_,i)=>({...frames[(cursor-count+i+capacity)%capacity]}));
+      return {recent,worst,moveBits:['forward','back','left','right','run','fire','aim']};
+    }
+    return {record,mouse,snapshot};
+  }
   function createFrameMeter(windowSeconds=4){
-    let elapsed=0,frames=0;
-    const reset=()=>{elapsed=0;frames=0;};
+    let elapsed=0,frames=0,longest=0;
+    let previousOutlier=false;
+    const reset=()=>{elapsed=0;frames=0;longest=0;previousOutlier=false;};
     function observe(seconds){
       if(!Number.isFinite(seconds)||seconds<=0)return null;
-      elapsed+=seconds;frames++;
+      elapsed+=seconds;frames++;longest=Math.max(longest,seconds);
       if(elapsed+1e-9<windowSeconds)return null;
-      const sample={fps:frames/elapsed,meanMs:elapsed*1000/frames,elapsed,frames};
-      reset();return sample;
+      // A single stall is poor evidence of a sustained GPU bottleneck.
+      // Keep raw FPS for the HUD. Only discount an isolated outlier for
+      // downshifts, never for recovery. Repeated stalls stay actionable.
+      const rest=elapsed-longest;
+      const isolated=longest>=.25&&(frames===1||longest>4*rest/(frames-1));
+      const fps=frames/elapsed;
+      const sample={fps,meanMs:elapsed*1000/frames,elapsed,frames,
+        adaptiveFps:isolated&&!previousOutlier?(frames===1?56:Math.min(56,(frames-1)/rest)):fps};
+      reset();previousOutlier=isolated;return sample;
     }
     return {observe,reset};
   }
@@ -71,6 +104,24 @@
     if(slow>=2||(slow&&fps<20-1e-8))return {level:level+1,slow:0,fast:0};
     if(fast>=recoveryWindows)return {level:level-1,slow:0,fast:0};
     return {level,slow,fast};
+  }
+  // One bit per actor, in original array order. Oversize encounters and
+  // small fields retain the direct loop. Index every cell within contact range.
+  function createDeployableGrid(worldSize,cellSize,radius){
+    const half=worldSize/2,side=Math.floor(worldSize/cellSize)+1;
+    const cells=new Uint32Array(side*side);
+    const cell=x=>Math.max(0,Math.min(side-1,Math.floor((x+half)/cellSize)));
+    function build(actors){
+      if(actors.length>32)return false;
+      cells.fill(0);
+      for(let i=0;i<actors.length;i++){
+        const {x,z}=actors[i].mesh.position;
+        const x0=cell(x-radius),x1=cell(x+radius),z0=cell(z-radius),z1=cell(z+radius);
+        for(let row=z0;row<=z1;row++)for(let col=x0;col<=x1;col++)cells[row*side+col]|=1<<i;
+      }
+      return true;
+    }
+    return {build,near:(x,z)=>cells[cell(z)*side+cell(x)]};
   }
   function sceneRenderMode({started,paused,over,cinematic,preview}){
     if(!started)return preview?'preview':'hidden';
@@ -113,5 +164,5 @@
       if(shadows)renderer.shadowMap.needsUpdate=true;
     }
   }
-  return {ADAPTIVE_WINDOW_SECONDS,ADAPTIVE_RECOVERY_WINDOWS,mouseLookDelta,playerHorizontalBasis,createFrameDiagnostics,createFrameMeter,stepAdaptiveWindow,sceneRenderMode,GRAPHICS_PROFILES,isGraphicsQuality,normalizeGraphicsQuality,graphicsProfile,graphicsPixelRatio,applyRendererViewport,applySunShadowBudget};
+  return {ADAPTIVE_WINDOW_SECONDS,ADAPTIVE_RECOVERY_WINDOWS,mouseLookDelta,playerHorizontalBasis,createFrameDiagnostics,createInputHistory,createDeployableGrid,createFrameMeter,stepAdaptiveWindow,sceneRenderMode,GRAPHICS_PROFILES,isGraphicsQuality,normalizeGraphicsQuality,graphicsProfile,graphicsPixelRatio,applyRendererViewport,applySunShadowBudget};
 });

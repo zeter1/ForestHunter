@@ -132,6 +132,7 @@ function enemies(){for(const [i,type] of ['normal','runner','armored','rabid','b
  const b=new Boar(pos,1,type==='boss',type==='boss'?null:type);b.update=()=>{};boars.push(b);fixtureEnemies.push(b);
  }}
 window.__gpuQA={
+ ready:()=>!FX.preparation||(FX.preparation.done&&!renderer.info.programs.some(p=>p.forestFinish)),
  setup:()=>{resetEnemies();spawnTimer=-1e9;contract=null;P.damageGrace=1e6;updateAdaptivePerformance=()=>{};updateViewMotion=()=>{};updatePlayer=()=>{};
  environment.updateCampfires=()=>{};for(const p of pickups){if(window.__gpuIndependent)p.update(0);p.update=()=>{};}
  environment.updateEnvironmentVisuals=()=>{const t=performance.now();if(motion){motionStart??=t;const angle=(t-motionStart)*2*Math.PI/4000;playerObj.position.copy(origin);playerObj.position.x+=4*Math.sin(angle);playerObj.position.z+=4*(1-Math.cos(angle));camera.quaternion.copy(base).multiply(yaw.setFromAxisAngle(axis,.24*Math.sin(angle)));}originalUpdate(0);if(measure)measure.envUpdate.push(performance.now()-t);};
@@ -244,7 +245,7 @@ try{
  report.staticState=await call('staticState');assert.ok(report.staticState.flameAuto&&report.staticState.flameChanged&&report.staticState.campfireFixed);
  if(env.FOREST_GPU_EXPECT_STATIC==='1')assert.ok(!report.staticState.sceneAuto&&!report.staticState.groundAuto&&!report.staticState.campfireAuto);
  if(minOne){await call('scenario','forest');if(!independent)await call('skyMode','baseline');}
- if(!independent&&variants.length===1){const settle=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await call('canonical');for(let i=0;i<2;i++)for(const q of ['low','medium','high','ultra']){await call('budget',q,0);await settle();}const warm=await call('snapshot');for(let i=0;i<2;i++)for(const q of ['low','medium','high','ultra']){await call('budget',q,0);await settle();}const end=await call('snapshot');report.resources={warm,end};assert.deepEqual(end.memory,warm.memory);assert.equal(end.programs,warm.programs);}
+ if(!independent&&variants.length===1){const settle=()=>page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));await call('canonical');for(let i=0;i<2;i++)for(const q of ['low','medium','high','ultra']){await call('budget',q,0);await settle();}await page.waitForFunction(()=>window.__gpuQA.ready());const warm=await call('snapshot');for(let i=0;i<2;i++)for(const q of ['low','medium','high','ultra']){await call('budget',q,0);await settle();}await page.waitForFunction(()=>window.__gpuQA.ready());const end=await call('snapshot');report.resources={warm,end};assert.deepEqual(end.memory,warm.memory);assert.equal(end.programs,warm.programs);}
  report.adaptive=await call('adaptive');assert.deepEqual(report.adaptive,{moderate:[0,0,0,1],severe:[0,1,1,2],recovery:[2,1,1,0],quality:'ultra'});
  if(env.FOREST_GPU_ADAPTIVE_STRESS==='1'){await call('realAdaptive');const start=await call('snapshot');await page.waitForTimeout(13000);const end=await call('snapshot');report.realAdaptive={start,end};assert.equal(end.quality,'ultra');}
  await call('pause');await page.waitForTimeout(300);const paused=await call('snapshot');await page.waitForTimeout(400);assert.equal((await call('snapshot')).renderCount,paused.renderCount);report.pausedRenders=0;

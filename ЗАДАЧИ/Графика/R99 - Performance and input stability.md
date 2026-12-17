@@ -1,6 +1,18 @@
-# R99 — Performance and input stability
+# R99–R100 — Performance and input stability
 
-Priority: P0. Status: IN PROGRESS / candidate.
+Priority: P0. Status: IN PROGRESS / local R100 candidate.
+
+## R100 checkpoint
+
+- [x] Local r128 preparation, actual program reuse, cancellation and repeated quality checks.
+- [x] Swept horizontal motion, bounded airborne steps, pause, repeated hit, direct damage and injected gaps.
+- [x] Deployable broad phase, opt-in JSON export, automatic package caching and update recovery.
+- [ ] Cold combat stalls, exact RGB and rocket parity, moving blockers and longer CPU/GPU measurements.
+- [ ] Native input and a weak device. No publication.
+
+Current status and evidence in [ROADMAP](../../docs/ROADMAP.md) and [PERFORMANCE_DIAGNOSTICS](../../docs/PERFORMANCE_DIAGNOSTICS.md).
+
+## R99 baseline
 
 - [x] RED/GREEN mouse and movement protection; 72 browser cases in Chromium and Opera.
 - [x] Faster adaptive quality sampling and opt-in diagnostics.

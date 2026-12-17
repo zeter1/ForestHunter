@@ -21,7 +21,7 @@ try {
 const qp=(x,z)=>new THREE.Vector3(x,0,z);
 function clearActors(){for(const b of boars){b.removed=true;scene.remove(b.mesh);disposeObject3D(b.mesh,true);}boars=[];_boarMeshes=[];}
 function freeSite(){for(let x=-80;x<80;x+=4)for(let z=-80;z<80;z+=4){const p=qp(x,z);if(!isBlocked(p,11)&&_treeColliders.every(c=>Math.hypot(c.x-x,c.z-z)>12))return p;}throw Error('no free site');}
-function setPlayer(p,angle){playerObj.position.copy(p);playerObj.position.y=environment.groundHeight(p.x,p.z)+CFG.playerHeight;playerObj.rotation.set(0,0,0);camera.position.set(0,0,0);camera.rotation.set(0,angle,0);P.onGround=true;P.vel.y=0;P.hp=P.maxHp=10000;P.armor=0;P.damageGrace=0;keys={};scene.updateMatrixWorld(true);}
+function setPlayer(p,angle){playerObj.position.copy(p);playerObj.position.y=environment.groundHeight(p.x,p.z)+CFG.playerHeight;P.knockback=null;playerObj.rotation.set(0,angle,0);camera.position.set(0,0,0);camera.rotation.set(0,0,0);P.onGround=true;P.vel.y=0;P.hp=P.maxHp=10000;P.armor=0;P.damageGrace=0;keys={};scene.updateMatrixWorld(true);}
 function nearPlane(b){
  scene.updateMatrixWorld(true);camera.updateMatrixWorld(true);const m=b.visual.mesh;m.skeleton.update();
  const pos=m.geometry.attributes.position,idx=m.geometry.index,verts=[],v=new THREE.Vector3();
@@ -158,7 +158,7 @@ function chaseCase(v,difficulty,dt,outside=false){
   const prev=b.mesh.position.clone();b.update(dt,playerObj.position);entered||=b.state===BS.ATTACK;
   const geometry=inspectLoft(b);samples.push({frame:i,state:b.state,attackCooldown:b.attackCooldown,delta:b.mesh.position.clone().sub(prev).toArray(),distance:Math.hypot(playerObj.position.x-b.mesh.position.x,playerObj.position.z-b.mesh.position.z),...geometry,...(outside?{near:nearPlane(b)}:{})});
  }
- const damage=hp-P.hp,push=playerObj.position.x-p.x;
+ for(let tick=0;tick<24;tick++)advanceKnockback(1/60);const damage=hp-P.hp,push=playerObj.position.x-p.x;
  return {v,difficulty,dt,start,range,entered,damage,expectedDamage:b.damage,push,expectedPush:b.isBoss?7:5,velocity:P.vel.y,expectedVelocity:b.isBoss?15:10.5,samples,initial,
   ok:entered&&Math.abs(damage-b.damage)<1e-7&&Math.abs(push-(b.isBoss?7:5))<1e-7&&P.vel.y===(b.isBoss?15:10.5)};
 }
@@ -169,7 +169,7 @@ function reciprocalCases(){
   const b=new Boar(p.clone(),1,v==='boss',v);boars.push(b);b.mesh.rotation.y=Math.PI/2;b.stunTimer=10;b.syncGroundSupport();
   const start=p.clone().addScaledVector(out,-4.5);setPlayer(start,-Math.PI/2);b.update(.05,playerObj.position);
   const from=playerObj.position.clone(),source=from.clone().addScaledVector(out,-1);
-  playerKnockback(source,9,12.5);const to=playerObj.position.clone(),dist=Math.hypot(to.x-from.x,to.z-from.z),path=[];
+  playerKnockback(source,9,12.5);for(let tick=0;tick<24;tick++)advanceKnockback(1/60);const to=playerObj.position.clone(),dist=Math.hypot(to.x-from.x,to.z-from.z),path=[];
   for(let i=0,n=Math.max(1,Math.ceil(dist/.15));i<=n;i++){
    playerObj.position.copy(from).lerp(to,i/n);playerObj.position.y=environment.groundHeight(playerObj.position.x,playerObj.position.z)+CFG.playerHeight;
    const q=inspectLoft(b);path.push({t:i/n,point:playerObj.position.toArray(),deep:deepCount(q),eye:q.probes[0]});

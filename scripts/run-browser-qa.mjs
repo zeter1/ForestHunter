@@ -26,6 +26,7 @@ const suites = (coreOnly || verticalOnly || process.argv.includes('--actor-camer
   process.argv.includes('--boar-support') ? ['boar-support-browser'] :
   process.argv.includes('--world-integrity') ? ['world-integrity-browser'] :
   process.argv.includes('--light-variants') ? ['light-variants-browser'] :
+  process.argv.includes('--forest-shader') ? ['forest-shader-browser'] :
   process.argv.includes('--cold-start') ? ['cold-start-browser'] :
   process.argv.includes('--gpu-performance') ? ['gpu-performance-browser'] :
   process.argv.includes('--ultra-graphics') ? ['ultra-graphics-browser'] :

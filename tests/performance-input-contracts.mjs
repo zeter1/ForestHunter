@@ -50,3 +50,53 @@ assert.match(rt,/playerHorizontalBasis\(playerObj\.rotation\.y/);
 assert.match(rt,/createFrameMeter\(ADAPTIVE_WINDOW_SECONDS\)/);
 assert.match(rt,/stepAdaptiveWindow\([^\n]+ADAPTIVE_RECOVERY_WINDOWS\)/);
 console.log('Performance/input stability contracts PASS');
+
+// One stalled frame must stay visible in the report, without lowering
+// quality. Repeat stalls and sustained low FPS must still reach adaptation.
+{
+ const meter=perf.createFrameMeter(2);
+ for(let i=0;i<60;i++)meter.observe(1/60);
+ const isolated=meter.observe(3.4);
+ assert.ok(isolated.fps<20&&isolated.adaptiveFps>=34&&isolated.adaptiveFps<=56);
+ assert.ok(meter.observe(3.4).adaptiveFps<20);
+ meter.reset();
+ assert.equal(meter.observe(2).adaptiveFps,56);
+ meter.reset();
+ for(let i=0;i<3;i++)assert.equal(meter.observe(.5),null);
+ assert.equal(meter.observe(.5).adaptiveFps,2);
+}
+{
+ const h=perf.createInputHistory(3),p={position:{x:1,y:2,z:3},rotation:{y:.2}},c={rotation:{x:.5}};
+ const record=(t,dt)=>h.record('frame',t,dt,p,c,3,true,true,false,false,0,44,9);
+ h.mouse(1,2,10,true);h.mouse(100,50,201,false);record(1,16);record(301,300);
+ for(let i=0;i<5;i++)record(317+i*16,16);
+ const {recent,worst}=h.snapshot();
+ assert.deepEqual(recent.map(f=>f.time),[349,365,381]);
+ assert.equal(worst.previous.dx,1);assert.equal(worst.previous.rejected,1);
+ assert.equal(worst.current.interval,300);assert.equal(worst.current.dx,0);
+}
+
+// Independent exhaustive radius check, including the sign bit and exact edges.
+{
+ const grid=perf.createDeployableGrid(400,10,5);
+ const actors=Array.from({length:32},(_,i)=>({mesh:{position:{x:-155+i*10,z:i%3*10}}}));
+ for(let pass=0;pass<2;pass++){
+  assert.ok(grid.build(actors));
+  for(let x=-200;x<=200;x++)for(let z=-6;z<27;z++){
+   let mask=grid.near(x,z);
+   const expected=[],actual=[];
+   for(let i=0;i<actors.length;i++){
+    const p=actors[i].mesh.position;
+    if((p.x-x)**2+(p.z-z)**2<=25)expected.push(i);
+   }
+   while(mask){
+    const i=31-Math.clz32(mask&-mask),p=actors[i].mesh.position;
+    if(Math.hypot(p.x-x,p.z-z)<=5)actual.push(i);
+    mask&=mask-1;
+   }
+   assert.deepEqual(actual,expected);
+  }
+  actors.reverse();for(const a of actors)a.mesh.position.x+=5;
+ }
+ assert.equal(grid.build([...actors,actors[0]]),false);
+}

@@ -4,10 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.17-improved" data-revision="99">
-<link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
-<link rel="dns-prefetch" href="https://cdnjs.cloudflare.com">
-<link rel="preload" as="script" href="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js">
+<meta name="game-version" content="2026.12.17-improved" data-revision="101">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{overflow:hidden;background:#000;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;user-select:none;}
@@ -263,12 +260,6 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 </style>
 <link rel="stylesheet" href="src/styles/menu.css">
 <link rel="icon" type="image/svg+xml" href="src/assets/forest-mark.svg">
-<script id="three-src" src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script>
-if(!window.THREE){
-  document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"><\/script>');
-}
-</script>
 </head>
 <body>
 <div id="gc">
@@ -487,6 +478,12 @@ body:not(.gps-fallback) #navigator .nav-dial,body:not(.gps-fallback) #navigator 
 .shop-history-row{grid-column:1/-1;display:grid;gap:7px;min-width:0;padding:12px;background:#203226;border:1px solid #52634d;border-radius:8px;overflow-wrap:anywhere}.shop-history-row strong{color:#f3d28a}.shop-history-row .shop-details{font-size:13px}
 @media(max-height:560px){.shop-panel{padding:10px;max-height:96vh}.shop-panel header{margin-bottom:5px;padding-bottom:5px;gap:5px}.shop-toolbar{margin-bottom:4px;gap:4px}#shop-screen button{padding:5px 8px}#shop-search{padding:5px}#shop-receipt{margin-bottom:4px}}
 </style>
+<script src="src/vendor/three-r128.js"></script>
+<script>
+if(!window.THREE){
+  document.write('<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"><\/script>');
+}
+</script>
 <script src="src/core/storage.js"></script>
 <script src="src/core/seeded-rng.js"></script>
 <script src="src/game/config.js"></script>

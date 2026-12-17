@@ -46,6 +46,7 @@ function addEnemies(){
  }
 }
 window.__ultraQA={
+ ready:()=>!FX.preparation||(FX.preparation.done&&!renderer.info.programs.some(p=>p.forestFinish)),
  setup:()=>{
   for(const b of [...boars]){b.removed=true;scene.remove(b.mesh);disposeObject3D(b.mesh,true);}
   boars=[];_boarMeshes=[];spawnTimer=-1e9;contract=null;P.damageGrace=1e6;
@@ -229,11 +230,11 @@ try{
  // The first Low transition compiles an additional no-shadow enemy program.
  report.warmup=[];
  for(const q of qualities)report.warmup.push(await call('budget',q,0));
- await call('budget','ultra',0);const warm=await call('render');report.warm=warm;
+ await call('budget','ultra',0);await page.waitForFunction(()=>window.__ultraQA.ready());const warm=await call('render');report.warm=warm;
  for(const q of ['high','ultra','low','ultra','high','ultra','low','ultra']){
   const s=await call('budget',q,0);assert.deepEqual(await call('gameplay'),report.enemyScene);report.switches.push(s);
  }
- const end=await call('render');report.end=end;
+ await page.waitForFunction(()=>window.__ultraQA.ready());const end=await call('render');report.end=end;
  assert.equal(end.memory.geometries,warm.memory.geometries);assert.equal(end.memory.textures,warm.memory.textures);
  assert.equal(end.programs,warm.programs);
  report.rngCalls=await call('rng');assert.equal(report.rngCalls,0,'warmed switch consumed gameplay RNG');

@@ -65,7 +65,14 @@ try{
    assert.deepEqual(initialLock,{total:5,disabled:5,before:0,after:0});
    await page.locator('#uopts button:not(:disabled)').first().waitFor();
    assert.equal(await page.locator('#uopts button:not(:disabled)').count(),5);
-   assert.equal(await page.locator('#uopts button svg').count(),5);
+   // Upgrade cards use PNG artwork. Inline SVG is only the error fallback.
+   const icons=page.locator('#uopts button img.perk-icon');
+   assert.equal(await icons.count(),5);
+   const loaded=await icons.evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
+     await img.decode();
+     return img.complete&&img.naturalWidth>0&&img.naturalHeight>0&&img.isConnected;
+   })));
+   assert.deepEqual(loaded,[true,true,true,true,true]);
    console.log('Initial upgrade lock and unlock PASS',JSON.stringify(initialLock));
    await shot(page,'upgrades');await page.keyboard.press('Digit1');assert.equal(await page.evaluate(()=>window.__menuQA.owned()),1);
   await page.evaluate(()=>window.__menuQA.result());await page.locator('#death-screen').waitFor({state:'visible'});assert.equal(await page.locator('#final-score').textContent(),'12480');assert.equal(await page.locator('#final-time').textContent(),'18:42');assert.equal(await page.locator('#final-contracts').textContent(),'6');assert.equal(await page.locator('#final-new-record').isVisible(),true);await shot(page,'results');

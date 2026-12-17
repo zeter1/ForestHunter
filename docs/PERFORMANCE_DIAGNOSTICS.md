@@ -1,4 +1,24 @@
-# R99 performance and input diagnostics
+# Forest Hunter performance and input diagnostics
+
+## Local R100 candidate
+
+For a player test open the packaged game with `?perf=1`. Record browser version, screen resolution/refresh, quality, sensitivity and mouse polling rate when known. In a clear area hold W, turn quickly in both directions, release W and shoot. Repeat near an attacking boar, after Escape and after visiting the shop. Pause immediately after an unexpected movement. Click **Сохранить отчёт о работе игры** or **Save performance report**. The download stays local. Review the JSON before sharing. Repeat in another browser if available.
+
+The snapshot includes 2048 frame timings, up to 512 recent samples and the longest interval of at least 100 ms with the preceding sample. Compare movement bits, dx/dy, event age, accepted/rejected counts, yaw/pitch, focus, visibility, lock, position, knockback, renderer and preparation stats. A turn, a shove and a delayed frame have different signatures. The game sends no diagnostic report.
+
+### Results and reproduction
+
+Local artifacts for this iteration are in `C:/Users/Zeter/Documents/Codex/2026-12-17/g-forest-hunter/work/qa/run-<id>`. Use the browser runner below with the corresponding flag. Opera Chromium 159.0.8154.59, GTX 1660 SUPER D3D11 on hardware runs, fixed seed 123456789 where supported. Pointer lock simulated. Tests were run in stages. The default suite predates final packaging and High/Ultra reuse changes.
+
+- `--forest-shader` 7SiE80 passed 10 cases, cleanup and repeated switches. Ready single flash CPU submission 14.5 ms Medium and 11.0 ms High, at 1280×720. Initial zero-FX draws 236.1 and 75.9 ms. Max preparation task 81.9 ms. The queue retains speculative programs. Without KHR_parallel_shader_compile the original synchronous path remains.
+- `--cold-start` QxgFCQ fixed adaptation, combat and program snapshots. Rush-start first shot submission 1081.5 ms Medium and 1375.3 ms High. Max FX 1688.2 ms and 3165.5 ms to next RAF. 335 programs created, 276 checked, 59 deleted, no audit failure. Earlier 40engV 327.2/1640.2 ms. Timing gate OPEN.
+- Experimental ABBA lNhgi5, 5l6TN1, byUwQp, zRr7XT failed exact pixel controls, including two stock renders in one task. Equal state fingerprints alone are insufficient. Preserve exact pixel gate. No claim of rocket parity.
+- `--knockback-temporal` kjcJAP passed 10 motion traces and injected gaps of 100/250/500/1000/2000 ms. 300 ms active displacement gives at least three updates at 10 Hz. Horizontal speed decreases linearly, the next hit replaces the remaining impulse, death clears it and pause freezes it. The original 100 ms simulation cap discards excess time. Only airborne and impulse motion subdivide, at most six steps. Run timer, AI, spawning, grace, reload and effects remain per capped frame. FPS and shop guide use elapsed time. Fire gate uses performance.now(). No full equal-time gameplay equivalence claim.
+- `--knockback-integrity` nlhqlF passed 14 cases and 1154 sweeps with 203 blocked and 951 free. Max error 0.0001000006. Boss damage 63 and vertical velocity 17. Further actor/world checks QN1oMk, 1tE4jG, 1adxH2, qE7ABj, mab5u9, 6QTouf, hja87M passed during implementation. Earlier actor camera and attack assertions failed on R99 and R100 because the fixture rotated the child camera instead of the player.
+- `--performance-input` rK0o8n passed. Default GJyZAq 8/8 passed after correcting the outdated PNG/SVG menu expectation in 9GfTQv. Hardware Medium GPU run mWf9CM used 1920×1080 at DPR 1 and two 3 s samples after warmup. Forest/rain motion GPU p95 7.58/7.06 ms, RAF p95 7.1/7.1 ms. Profile is synthetic and short. Earlier Ultra pTUa2F failed with 24 RNG calls on High/Ultra switches. Shared warm profile FFF8ut passed the full test with zero calls and stable 272 programs, 903 geometries and 80 textures. Lighting U5Ohpg, FX terrain CcnHxH and vegetation PZTSv1 passed.
+- `node tests/offline-browser.mjs qa-output/ucoz/r100-0fe57b555a85` passed. Two offline launches, damaged update rejection, background check triggered with simulated time, two-tab activation and preserved unrelated storage. See UCOZ.md. HTTP caching cannot precompile GPU programs.
+
+## R99 baseline
 
 Run the candidate locally or serve its static files. Add `?perf=1` to the game URL. Reproduce the lag, then open developer tools and evaluate:
 

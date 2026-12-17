@@ -155,6 +155,17 @@ try{
   assert.ok(low.crownTriangles<high.crownTriangles*.4,'low crown budget must remove at least 60% of submitted crown triangles');
   assert.ok(medium.crownTriangles<high.crownTriangles*.7,'medium crown budget must remove at least 30%');
   assert.ok(low.sceneTriangles<high.sceneTriangles*.6,'low total draw budget must be substantially lower');
+  assert.ok(result.diagnostics.input.recent.some(f=>f.accepted===2&&f.rejected>=3&&f.dx===140));
+  await page.evaluate(()=>document.exitPointerLock());
+  const button=page.locator('#save-perf-report');
+  await button.waitFor({state:'visible'});
+  assert.ok(await button.evaluate(b=>b.getBoundingClientRect().bottom<=innerHeight));
+  const [download]=await Promise.all([page.waitForEvent('download'),button.click()]);
+  const chunks=[];for await(const chunk of await download.createReadStream())chunks.push(chunk);
+  const exported=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  assert.ok(exported.input.recent.some(f=>!f.locked)&&exported.rejectedMouse>=3);
+  assert.equal(exported.revision,result.diagnostics.revision);
+  await page.screenshot({path:join(out,'performance-pause.png')});
   assert.deepEqual(errors,[]);
   console.log('Input browser contracts PASS: '+result.movement.length+' movement cases, mouse guards, diagnostics.');
   console.log('Diagnostics:',JSON.stringify(result.diagnostics));

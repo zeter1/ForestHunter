@@ -15,12 +15,12 @@ Progress: **6/12 (50%)** accepted scope, not percentage of reporter issue solved
 | PERF-04 | DONE | Two-second adaptive windows, synthetic 10/15/20/30/60 FPS and recovery; final oscillation test pending. |
 | PERF-05 | DONE | Opt-in bounded local diagnostics, no telemetry. |
 | PERF-06 | DONE | Headless hardware Opera/Chromium input and crown fixtures; not native mouse. |
-| PERF-07 | IN_PROGRESS | Cold stalls and exact r128 point-count keys proven with complete pre-frame inventory (24/26 Medium, 25/25 High, 25/25 combined). QA-only synchronous exact-one prewarm reduces first-shot stall but transfers multisecond cost and leaves combined/max stalls; REJECTED for production. Pinned source audit confirms synchronous constructor and uniform inspection; deferred pilot generation denied by Bridgerator before execution. Next resolve allowed tool path, narrow readiness experiment, matched A/B, visual/warm gates, native input and reporter evidence. See PERFORMANCE_DIAGNOSTICS.md. |
-| PERF-08 | IN_PROGRESS | Preserve damage, impulse, final displacement and swept collisions. Geometric baseline run-ytylRs PASS; narrow temporal RED run-88OAJX (3/3 expected instant-XZ failures; controls PASS). Expand temporal coverage, implement candidate and regressions; no fix accepted. |
-| PERF-09 | TODO | Bounded physics timestep, explicit timer ownership, 10/15/20/30/60 FPS and stalls, lifecycle/combat/world PASS. |
-| PERF-10 | TODO | Profile-guided CPU/AI/render optimization, matched A/B, behavior unchanged. |
-| PERF-11 | TODO | Measured quality recommendation/fallback for weak GPUs, user preset priority, no unstable vegetation switching. |
-| PERF-12 | TODO | Full frozen regression, native Opera where available, A/B evidence, green CI, clean merge, separate site/reporter status. |
+| PERF-07 | IN_PROGRESS | Local r128 candidate and diagnostics tested. Prepared flash reuse PASS. Rush-start stalls, exact RGB, native mouse and reporter hardware remain open. See PERFORMANCE_DIAGNOSTICS.md. |
+| PERF-08 | IN_PROGRESS | 300 ms swept displacement candidate. Temporal 10/10, 14 geometry cases and 1154 sweeps PASS. Complete moving contacts, doors, lifecycle and additional seeds before acceptance. |
+| PERF-09 | IN_PROGRESS | Airborne and knockback substeps up to six per frame. Five injected raw gaps PASS. Complete equal-time combat, reload, spawn and background traces. |
+| PERF-10 | IN_PROGRESS | Large deployable grid with ordered fallback and isolated benchmark. Representative sustained CPU and AI comparison pending. |
+| PERF-11 | IN_PROGRESS | Isolated-stall guard and preset resource checks passed. Sustained weak-device measurements and oscillation checks pending. |
+| PERF-12 | IN_PROGRESS | Local Node, default, specialist, GPU and packaged offline checks. Frozen full replay, visual and external gates open. No GitHub or website actions authorized. |
 
 <!-- PERF-PLAN-END -->
 

@@ -94,11 +94,21 @@ const {createFrameMeter,stepAdaptiveWindow,sceneRenderMode,isGraphicsQuality,nor
 const PERF = {hudTick:0,lastFps:null,adaptiveLevel:0,slowWindows:0,fastWindows:0,sampling:false};
 const frameMeter=createFrameMeter(ADAPTIVE_WINDOW_SECONDS);
 const frameDiagnostics=new URLSearchParams(location.search).get('perf')==='1'?createFrameDiagnostics():null;
+const inputHistory=frameDiagnostics?ForestHunter.game.createInputHistory():null;
+function recordPerformance(kind,interval=0,renderMs=0){
+  if(!inputHistory||!playerObj||!camera)return;
+  const move=Number(actionActive('up'))+2*actionActive('down')+4*actionActive('left')+8*actionActive('right')
+    +16*actionActive('run')+32*Boolean(shooting)+64*Boolean(P.aiming);
+  inputHistory.record(kind,performance.now(),interval,playerObj,camera,move,
+    document.pointerLockElement===renderer.domElement,document.hasFocus(),document.hidden,
+    !!P.knockback,PERF.adaptiveLevel,renderer.info.programs.length,renderMs);
+}
 const mouseDeltaScratch={},playerBasisScratch={};
 const playerMoveVector=new THREE.Vector3();
 if(frameDiagnostics)window.forestPerformanceSnapshot=()=>{
   const gl=renderer?.getContext(),ext=gl?.getExtension('WEBGL_debug_renderer_info');
-  return {...frameDiagnostics.snapshot(),quality:SETTINGS.quality,adaptiveLevel:PERF.adaptiveLevel,
+  return {...frameDiagnostics.snapshot(),input:inputHistory.snapshot(),quality:SETTINGS.quality,adaptiveLevel:PERF.adaptiveLevel,
+    shaders:FX.preparation?{...FX.preparation}:null,
     pixelRatio:renderer?.getPixelRatio(),renderer:gl?.getParameter(ext?ext.UNMASKED_RENDERER_WEBGL:gl.RENDERER),
     version:document.querySelector('meta[name="game-version"]')?.content,
     revision:document.querySelector('meta[name="game-version"]')?.dataset.revision,
@@ -132,7 +142,7 @@ const P = {
   combo:0, comboTimer:0, maxCombo:0,
   level:1, xp:0, xpToNext:100,
   weapons:[], curWeapon:0,
-  vel:new THREE.Vector3(), onGround:false, descentActor:null,
+  vel:new THREE.Vector3(), onGround:false, descentActor:null, knockback:null,
   aiming:false, stepTimer:0, shotCount:0,
   dmgMult:1, reloadMult:1, spdBonus:0, critChance:0, regen:0,
   vampHeal:0, magBonus:0, lootMult:1, armor:0,
@@ -246,8 +256,12 @@ const FX = {
     }
   },
   prepareEffects(renderer,camera){
-    if(this.shadowProfile===renderer.shadowMap.enabled)return;
-    this.shadowProfile=renderer.shadowMap.enabled;
+    // High and Ultra use the same light variants. Rebuilding the warm
+    // scene on each switch also consumes random numbers for three UUIDs.
+    const profile=(SETTINGS.quality==='low'?'low':'full')+'-'+renderer.shadowMap.enabled;
+    if(this.shadowProfile===profile)return;
+    const previous=this.shadowProfile;
+    this.shadowProfile=profile;
     // Compile one representative of each effect before play. Borrow references
     // without reparenting live objects or rendering the whole world again.
     const warm=new THREE.Scene();
@@ -262,7 +276,14 @@ const FX = {
     warm.children.push(...this.blast.debris);
     for(const shop of shops)warm.children.push(shop.collapse.root);
     this.surfaceImpact.prepare(warm);
-    renderer.compile(warm,camera);
+    const transient=new Set([...this.flashPool,...this.explosionLightPool].map(f=>f.light));
+    transient.add(shopInteriorLight);
+    // The main post-processing target and direct rendering both use sRGB.
+    // Extra light counts correspond to a shot, combined FX and burst/tail.
+    const counts=SETTINGS.quality==='low'?[0,1,2]:[0,1,2,7,3];
+    this.preparation=renderer.prepareForestPrograms?.(scene,camera,
+      [...warm.children.filter(o=>!o.isLight),this.shellPool[0].mesh],transient,counts);
+    if(!this.preparation&&previous?.endsWith('-'+renderer.shadowMap.enabled)!==true)renderer.compile(warm,camera);
   },
   initRocketFX(){
     const smokeMap=makeSmokeTexture();
@@ -3287,12 +3308,23 @@ function triggerDeployable(d,boar,index=0){
   }
 }
 const krotCandidates=[];
+const contactGrid=ForestHunter.game.createDeployableGrid(CFG.worldSize,TREE_CELL_SIZE,5);
+let feetTick=0;
+function currentFeet(boar){
+  if(boar.feetTick!==feetTick){
+    sampleSledFeet(boar,false);
+    boar.feetTick=feetTick;
+  }
+  return boar.sledFeet;
+}
 function updateDeployables(dt){
   finishSleds(dt);
   krotField?.tick(dt,disposeObject3D);
   if(krotField||P.weapons[P.curWeapon]?.type==='mine')ForestHunter.assets.krotWet?.(environment.weather()?.wetnessAmount()||0);
   // removeDeployable replaces the array. A blast can also release older occupied traps.
   const current=deployables;
+  feetTick++;
+  const indexed=current.length>=24&&boars.length>=10&&contactGrid.build(boars);
   for(let i=current.length-1;i>=0;i--){
     const d=current[i];if(d.removed)continue;
     if(d.type==='trap'){
@@ -3328,15 +3360,18 @@ function updateDeployables(dt){
     if(state.expired){removeDeployable(d);continue;}
     if(!state.armed)continue;
     krotCandidates.length=0;
-    let closest=null;
-    for(let bi=0;bi<boars.length;bi++){
+    let closest=null,linear=0;
+    let mask=indexed?contactGrid.near(d.mesh.position.x,d.mesh.position.z):0;
+    while(indexed?mask!==0:linear<boars.length){
+      const bi=indexed?31-Math.clz32(mask&-mask):linear++;
+      if(indexed)mask&=mask-1;
       const b=boars[bi];
       if(b.dead||b.dying||b.removed||(d.type==='trap'&&b.trappedBy))continue;
       if(d.type==='trap'){
         const {x,z}=d.mesh.position;
         // Broad phase only. Contact requires a supported hoof on the visible footprint.
         if(horizontalDistanceSq(b.mesh.position,d.mesh.position)>25)continue;
-        const feet=sampleSledFeet(b,false);
+        const feet=currentFeet(b);
         const hit=ForestHunter.weapons.sledContact(feet,x,z,b.mesh.scale.x);
         if(hit&&(!closest||hit.distanceSq<closest.distanceSq))closest={...hit,boar:b};
         continue;
@@ -3344,7 +3379,7 @@ function updateDeployables(dt){
       // A hoof must cross the field item, even if a long frame spans the whole step.
       const point=d.mesh.position;
       if(horizontalDistanceSq(b.mesh.position,point)>25)continue;
-      const step=ForestHunter.weapons.sledContact(sampleSledFeet(b,false),point.x,point.z,b.mesh.scale.x,.46);
+      const step=ForestHunter.weapons.sledContact(currentFeet(b),point.x,point.z,b.mesh.scale.x,.46);
       if(step)krotCandidates.push({index:bi,distanceSq:step.distanceSq});
     }
     if(d.type==='trap'){
@@ -3538,19 +3573,32 @@ function playerKnockback(fromPos,power=3.5,up=7.5){
   _knockDir.subVectors(playerObj.position,fromPos);
   _knockDir.y=0;
   if(_knockDir.lengthSq()<0.0001){
-    camera.getWorldDirection(_knockDir);
-    _knockDir.y=0;
-    _knockDir.multiplyScalar(-1);
+    const facing=playerHorizontalBasis(playerObj.rotation.y,playerBasisScratch);
+    _knockDir.set(-facing.x,0,-facing.z);
   }
   if(_knockDir.lengthSq()>0.0001)_knockDir.normalize();
   const np=playerObj.position.clone().addScaledVector(_knockDir,power);
   clipPlayerKnockback(playerObj.position,np);
-  playerObj.position.x=np.x;
-  playerObj.position.z=np.z;
+  // A new hit replaces the remaining impulse. Limit the entire path at
+  // impact, then recheck each segment against moving actors and doors.
+  P.knockback={dx:np.x-playerObj.position.x,dz:np.z-playerObj.position.z,time:0};
   const floor=playerFloorHeight(playerObj.position.x,playerObj.position.z);
   playerObj.position.y=P.onGround?floor:Math.max(floor,playerObj.position.y);
   P.descentActor=null;P.vel.y=Math.max(P.vel.y,up);
   P.onGround=false;
+  if(inputHistory)recordPerformance("hit");
+}
+const KNOCKBACK_SECONDS=.30;
+function advanceKnockback(dt){
+  const k=P.knockback;
+  if(!k||dt<=0)return;
+  const a=k.time,b=Math.min(1,a+dt/KNOCKBACK_SECONDS);
+  const fraction=(b-a)*(2-a-b); // Integral of linear deceleration.
+  const p=playerObj.position,dx=k.dx*fraction,dz=k.dz*fraction;
+  const stop=Math.min(solidSweepFraction(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz));
+  p.x+=dx*stop;p.z+=dz*stop;
+  k.time=b;
+  if(stop<1||b>=1-1e-10)P.knockback=null;
 }
 function showDamageDirection(fromPos){
   if(!fromPos||!DOM.damageArrow)return;
@@ -3605,6 +3653,7 @@ function finishDeathScreen(){
 }
 function playerDie(fromPos=null){
   if(gameOver||deathCinematic)return;
+  P.knockback=null;
   gameOver=true;bossSpawnPending=false;bossSpawnAt=0;menu.close();clearTimeout(lockTimer);lockPending=false;
   ++upgradeCountdownToken;upgradeChoiceArmed=false;
   resetCombatInput();
@@ -3673,6 +3722,9 @@ function switchWeapon(idx){
 function updatePlayer(dt){
   if(!gameStarted||gamePaused||gameOver)return;
   if(P.damageGrace>0)P.damageGrace=Math.max(0,P.damageGrace-dt);
+  // The frame loop caps simulation at 100 ms. Subdivide only airborne
+  // physics. Keep edge actions, sound, AI, cooldowns and rendering per frame.
+  const count=P.knockback||!P.onGround?Math.min(6,Math.max(1,Math.ceil(dt*60))):1;
   const isRun=actionActive('run');
   const spd=playerMoveSpeed(P,CFG,isRun);
 
@@ -3680,14 +3732,23 @@ function updatePlayer(dt){
   const forward=Number(actionActive('up'))-Number(actionActive('down'));
   const sideways=Number(actionActive('right'))-Number(actionActive('left'));
   const move=playerMoveVector.set(dir.x*forward-dir.z*sideways,0,dir.z*forward+dir.x*sideways);
-  if(move.length()>0){
-    move.normalize();
+  const moving=move.lengthSq()>0;
+  if(moving)move.normalize();
+  for(let i=0;i<count;i++)stepPlayerMotion(dt/count,move,spd,moving);
+  if(moving&&P.stepTimer>(isRun ? .26:.46)&&P.onGround){P.stepTimer=0;snd('step');}
+  if(jumpQueued&&P.onGround){P.vel.y=10;P.onGround=false;}
+  jumpQueued=false;
+  if(P.regen>0&&P.hp<P.maxHp)P.hp=Math.min(P.maxHp,P.hp+P.regen*dt);
+}
+function stepPlayerMotion(dt,move,spd,moving){
+  if(P.knockback)advanceKnockback(dt);
+  if(moving){
     const p=playerObj.position,dx=move.x*spd*dt,dz=move.z*spd*dt;
     // The actual shortened segment must satisfy both the established world
     // solids and alive-actor footprint, not just its requested endpoint.
     const stop=Math.min(solidSweepFraction(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz));
     p.x+=dx*stop;p.z+=dz*stop;
-    if(P.onGround){P.stepTimer+=dt;if(P.stepTimer>(isRun?0.26:0.46)){P.stepTimer=0;snd('step');}}
+    if(P.onGround)P.stepTimer+=dt;
   }
   const lim=CFG.worldSize/2-2;
   playerObj.position.x=Math.max(-lim,Math.min(lim,playerObj.position.x));
@@ -3715,9 +3776,6 @@ function updatePlayer(dt){
     playerObj.position.y=Math.max(floor,ceiling);
     if(P.vel.y>0)P.vel.y=0;
   }
-  if(jumpQueued&&P.onGround){P.vel.y=10;P.onGround=false;}
-  jumpQueued=false;
-  if(P.regen>0&&P.hp<P.maxHp)P.hp=Math.min(P.maxHp,P.hp+P.regen*dt);
 }
 
 const viewProbe=new THREE.Ray(),viewProbePoint=new THREE.Vector3();
@@ -3743,7 +3801,7 @@ function sobolClearance(ray){
 }
 function updateViewMotion(dt){
   if(!camera||!gameStarted)return;
-  const moving=['up','down','left','right'].some(actionActive);
+  const moving=actionActive('up')||actionActive('down')||actionActive('left')||actionActive('right');
   const running=Boolean(actionActive('run'));
   const amp=menu.prefs.reduced?0:(P.aiming ? .006 : (running ? .022 : .014));
   if(moving&&P.onGround)viewBobTime+=dt*(running?11:7.5);
@@ -5006,9 +5064,10 @@ function closeShop(){
 function isUpgradeOpen(){
   return document.getElementById('upgrade-screen').style.display==='flex';
 }
+const movementAliases={up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'};
 function actionActive(action){
-  const aliases={up:['ArrowUp'],down:['ArrowDown'],left:['ArrowLeft'],right:['ArrowRight'],run:menu.prefs.keys.run==='ShiftLeft'?['ShiftRight']:[]};
-  return Boolean(keys[menu.prefs.keys[action]]||(aliases[action]||[]).some(k=>keys[k]));
+  const binding=menu.prefs.keys[action];
+  return Boolean(keys[binding]||(action==='run'?binding==='ShiftLeft'&&keys.ShiftRight:keys[movementAliases[action]]));
 }
 function showOpticPower(model){
   const value=String(model.opticPower());
@@ -5168,19 +5227,21 @@ function updateAdaptivePerformance(rawDt){
   const sample=frameMeter.observe(rawDt);if(!sample)return;
   PERF.lastFps=sample.fps;
   const previous=PERF.adaptiveLevel;
-  const next=stepAdaptiveWindow({level:previous,slow:PERF.slowWindows,fast:PERF.fastWindows},sample.fps,ADAPTIVE_RECOVERY_WINDOWS);
+  const next=stepAdaptiveWindow({level:previous,slow:PERF.slowWindows,fast:PERF.fastWindows},sample.adaptiveFps,ADAPTIVE_RECOVERY_WINDOWS);
   PERF.slowWindows=next.slow;PERF.fastWindows=next.fast;
   if(next.level!==previous){
     PERF.adaptiveLevel=next.level;applyAdaptiveVisualBudget();
     addFeed(gameMessage(next.level>previous?'adaptiveLower':next.level===0?'adaptiveRestore':'adaptivePartialRestore'),2600);
   }
 }
+const reducedMenuMotion=matchMedia('(prefers-reduced-motion: reduce)');
+reducedMenuMotion.addEventListener('change',updateMenuBackground);
 function updateMenuBackground(){
-  document.body.classList.toggle('ui-live-background',Boolean(!gameStarted&&previewCamera&&menu.prefs.liveBackground&&!menu.prefs.reduced&&SETTINGS.quality!=='low'&&!matchMedia('(prefers-reduced-motion: reduce)').matches));
+  document.body.classList.toggle('ui-live-background',Boolean(!gameStarted&&previewCamera&&!menu.prefs.reduced&&!reducedMenuMotion.matches));
 }
 function setQuality(value,notify=false){
   value=normalizeGraphicsQuality(value);
-  SETTINGS.quality=value;updateMenuBackground();
+  SETTINGS.quality=value;
   if(notify){PERF.adaptiveLevel=0;resetFrameSampling();}
   if(!renderer)return;
   // Preserve color and visibility across quality/adaptive transitions.
@@ -5305,6 +5366,7 @@ function init(){
   previewCamera=new THREE.PerspectiveCamera(54,window.innerWidth/window.innerHeight,.1,800);
   updateMenuBackground();
   addWeapon('pistol');
+  renderer.includeForestActors?.([P.weapons[0].model]);
   gpsVisual=ForestHunter.assets.createNavigatorVisual(THREE,P.weapons[0].model);camera.add(gpsVisual);
   updateSlots();
 
@@ -5313,6 +5375,22 @@ function init(){
 
 
 
+  if(inputHistory){
+    for(const kind of ['pointerlockchange','visibilitychange'])document.addEventListener(kind,()=>recordPerformance(kind));
+    for(const kind of ['focus','blur'])window.addEventListener(kind,()=>recordPerformance(kind));
+    const button=document.createElement('button');
+    button.type='button';button.className='menu-btn';button.id='save-perf-report';
+    const label=()=>{button.textContent=menu.prefs.language==='en'?'Save performance report':'Сохранить отчёт о работе игры';};
+    label();
+    document.addEventListener('pointerlockchange',label);
+    document.getElementById('resume-btn').after(button);
+    button.addEventListener('click',()=>{
+      const file=new Blob([JSON.stringify(window.forestPerformanceSnapshot())],{type:'application/json'});
+      const url=URL.createObjectURL(file),link=document.createElement('a');
+      link.href=url;link.download='ForestHunter-performance-'+Date.now()+'.json';
+      try{link.click();}finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+    });
+  }
   // Events
   document.addEventListener('mousemove',e=>{
     if(!gameStarted||gamePaused||gameOver)return;
@@ -5320,6 +5398,7 @@ function init(){
     if(document.pointerLockElement!==renderer.domElement)return;
     const age=performance.now()-e.timeStamp;
     const delta=mouseLookDelta(e.movementX,e.movementY,SETTINGS.sensitivity,age,mouseDeltaScratch);
+    inputHistory?.mouse(e.movementX,e.movementY,age,!!delta);
     if(!delta){frameDiagnostics?.rejectMouse();return;}
     playerObj.rotation.y+=delta.yaw;
     camera.rotation.x+=delta.pitch;
@@ -5422,11 +5501,12 @@ function init(){
     if(gameStarted)return;
     document.getElementById('start-screen').style.display='none';
     document.getElementById('hud').style.display='block';
-    gameStarted=true;updateMenuBackground();
+    P.knockback=null;gameStarted=true;updateMenuBackground();
     gamePaused=true;
     applyArsenalPreference();
     updateCursorState();
     spawnInitialBoars();
+    renderer.includeForestActors?.(boars.map(b=>b.mesh));
     updateNavigator();
     startNewContract();
     resetCombatInput();
@@ -5441,6 +5521,9 @@ function init(){
   document.addEventListener('fullscreenchange',updateFullscreenButtons);
   window.addEventListener('blur',()=>{if(gameStarted&&!gamePaused&&!gameOver&&!isUpgradeOpen())setPaused(true,false);else resetCombatInput();});
   document.addEventListener('visibilitychange',()=>{if(document.hidden&&gameStarted&&!gamePaused&&!gameOver&&!isUpgradeOpen())setPaused(true,false);});
+  renderer.domElement.addEventListener('webglcontextrestored',()=>{
+    FX.shadowProfile=null;FX.prepareEffects(renderer,camera);sceneDirty=true;
+  });
   window.addEventListener('resize',()=>{
     camera.aspect=window.innerWidth/window.innerHeight;
     camera.updateProjectionMatrix();
@@ -5532,7 +5615,7 @@ function animate(){
     if(view?.visible)view.renderOptic?.(renderer,scene,camera,SETTINGS.quality,PERF.adaptiveLevel);
     withShopViewClearance(()=>{environment.renderFrame(camera);sceneDirty=false;});
   }
-  if(measure){renderMs=performance.now()-mark;frameDiagnostics.record(rawDt*1000,playerMs,environmentMs,boarMs,otherMs,renderMs);}
+  if(measure){renderMs=performance.now()-mark;frameDiagnostics.record(rawDt*1000,playerMs,environmentMs,boarMs,otherMs,renderMs);recordPerformance("frame",rawDt*1000,renderMs);}
 }
 
 init();
