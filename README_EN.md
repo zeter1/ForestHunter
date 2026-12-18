@@ -21,7 +21,7 @@
 
 <p align="center"><strong>JavaScript · Three.js r128 · WebGL · Web Audio · PC · RU / EN</strong></p>
 
-**Source code:** 2026.12.17-improved / R104 ([build metadata](index.html)). The online game may run a different deployed build.
+**Source code:** 2026.12.18-improved / R107 ([build metadata](index.html)). The online game may run a different deployed build.
 
 [About](#about) · [Features](#features) · [Gallery](#gallery) · [Controls](#controls) · [Run locally](#run-locally) · [Development](#development) · [Contacts](#contacts)
 

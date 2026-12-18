@@ -122,6 +122,7 @@
       const size=adaptive>=2||quality==='low'?256:quality==='medium'?384:quality==='high'?512:768;
       if(!target){
         target=new T.WebGLRenderTarget(size,size,{minFilter:T.LinearFilter,magFilter:T.LinearFilter,stencilBuffer:false});
+        target.isForestOptic=true;
         uniforms.image.value=target.texture;
       }else if(target.width!==size)target.setSize(size,size);
       camera.getWorldPosition(eye.position);camera.getWorldQuaternion(eye.quaternion);
@@ -130,7 +131,7 @@
       try{
         root.visible=false;
         renderer.shadowMap.autoUpdate=false;
-        renderer.toneMapping=T.NoToneMapping;
+        if(!renderer.forestOptics)renderer.toneMapping=T.NoToneMapping;
         renderer.setRenderTarget(target);
         renderer.render(scene,eye);
       }finally{

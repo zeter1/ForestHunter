@@ -24,6 +24,7 @@ node scripts/code-map.mjs --file src/game/progression.js --file src/game/runtime
 |---|---|---|
 | Контракты охоты | game/hunt-contracts.js: createHuntContract, advanceHuntContract; runtime: награды, таймер, HUD | contracts.mjs, lifecycle-browser.mjs, progression-browser.mjs |
 | Цены, запасы, корзина | game/progression.js: shopPurchasePlan, shopPurchaseQuote, shopCartAddition, createShopCart, stockOffer, shopSaleOffer | contracts.mjs, shop-browser.mjs |
+| Прилавок продавца (E / F4), прокрутка, сравнение и иконки | index.html: shop-screen, game/runtime.js: openShop, renderShop, ui/shop-catalog.js: createShopCatalog, ui/shop-art.js: shopArt, styles/shop.css | shop-browser.mjs, mastery-browser.mjs |
 | Магазин, товар, двери | game/runtime.js: createShops, buildShop, shopInteraction, updateShopDoors, completeShopPurchase, checkoutShopCart, sellShopItem; assets/shop-visual.js, assets/arsenal.js (packed), assets/shopkeeper-visual.js | shop-browser.mjs |
 | Инструкция покупки (R86–87) | ui/hud-model.js: createShopGuideState (entry, active timer, visibility); runtime: updateShopGuide, updateShopkeepers, shopInteractKey, SHOP_GUIDE_SECONDS; ui/game-locale.js: shopGuideTitle/Steps/KeyE/KeyF4; index.html: #shop-guide, #shop-interact, media queries | shop-browser.mjs (SHOP_ITEMS_ONLY=1) |
 | GPS | ui/hud-model.js: selectNavigatorShop, buildNavigatorModel; runtime: updateNavigator, cycleNavigator; assets/navigator-visual.js | contracts.mjs, shop-browser.mjs |
@@ -33,7 +34,11 @@ node scripts/code-map.mjs --file src/game/progression.js --file src/game/runtime
 | Ловушки, мины | weapons/combat-rules.js; runtime: sledPlacement, updateSledFocus, updateDeployables; assets/weapon-visual.js (sledArt/sledPickupArt), boar-visual.js, krot-effects.js; scripts/build-krot.py («Крот» без лимита и срока), scripts/build-sled.py (детальная геометрия, разделение перекрывающихся поверхностей) | contracts.mjs, boar-death-trap-browser.mjs, localization-browser.mjs |
 | Игрок, столкновения, ввод | game/player-rules.js: playerMoveSpeed, pointerLockChangeIntent; weapons/geometry.js (pure sweep/support); runtime: updatePlayer, isBlocked, clipPlayerKnockback, firstObstacleHit, playerTakeDmg | contracts.mjs, world-integrity-browser.mjs, knockback-integrity-browser.mjs, actor-camera-integrity-browser.mjs, pointer-lock-browser.mjs |
 | Деревья / индекс | game/tree-spatial-index.js; runtime: Three.js коллайдеры, правила столкновения | contracts.mjs, world-integrity-browser.mjs |
-| XP, награды, улучшения | game/progression.js: killPoints, killStreakPoints, killXpReward; runtime: registerKill, grantXP, completeContract, updateHUD | contracts.mjs, progression-browser.mjs, lifecycle-browser.mjs |
+| XP и награды | game/progression.js (`advanceXpState`, `killPoints`, `killStreakPoints`, `killXpReward`), runtime (`registerKill`, `grantXP`, `completeContract`, `updateHUD`) | contracts.mjs, progression-browser.mjs, lifecycle-browser.mjs |
+| Приёмы и мастерство | game/mastery.js (`levelOptions`, `evolutionOptions`, `learn`, `wound`, `hit`), game/hunt-field.js (`createHuntField`), runtime (`showUpgradeMenu`, `claimHuntOption`), ui/mastery.js (`card`, `guide`, `log`) | mastery.mjs, menu-browser.mjs с mastery-browser.mjs |
+| Мастерская | game/progression.js (`GEAR`, `magazineStats`, `applyGear`), runtime (`renderShopItemsBody`, `completeShopPurchase`, `sellShopItem`) | mastery.mjs, mastery-browser.mjs, shop-browser.mjs |
+| Язык и полный экран | ui/menu-controller.js (`chooseLanguage`, `applyPrefs`), ui/menu-locale.js, runtime (`applyGameLanguage`, `updateFullscreenButtons`), styles/menu.css | menu-browser.mjs, localization-browser.mjs |
+| Об игре и контакты | ui/field-guide.js (`fieldGuide`), ui/mastery.js (`guide`), ui/menu-controller.js (`open`, `contacts`), styles/menu.css | menu-browser.mjs с mastery-browser.mjs |
 | Хвойные деревья | game/environment.js (tieredCrown, createCrownTiles, crownSlice, treeSection, fellTree), assets/conifer-shoot.js (встроенный WebP побега), game/runtime.js (firstObstacleHit, destroyScenery) | vegetation-visual-browser.mjs, combat-browser.mjs, performance-input-browser.mjs, gpu-performance-browser.mjs |
 | Лес и подлесок | game/environment.js (woodlandFloor, createGrassTiles, createFernTiles, cullWoodland, pressGrass, деревья и коллизии), assets/woodland.js (specimen, clump, dressGrass), game/weather.js (bendGrass, windMaterial) | vegetation-visual-browser.mjs, world-integrity-browser.mjs, boar-death-trap-browser.mjs |
 | Рельеф и почва | game/environment.js (groundHeight), assets/woodland.js (habitat и soil, общая карта подлеска, тропы и контактного затенения), assets/terrain-detail.js (листья, гравий, ветки), assets/surface-materials.js (кора, камни, влажность) | woodland-contracts.mjs, terrain-visual-browser.mjs, materials-visual-browser.mjs |
@@ -65,6 +70,7 @@ node_modules, .git, qa-output, art-source, Audio, скриншоты, истор
 ```sh
 node scripts/validate-structure.mjs
 node tests/contracts.mjs
+node tests/mastery.mjs
 node tests/scenarios.mjs
 node tests/menu-contracts.mjs
 node tests/code-map-contracts.mjs

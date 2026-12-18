@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-18T19:20:48+03:00 — 2026.12.18-improved / R107 (local Forest Arsenal counter)
+
+- Rebuilt the E / F4 vendor window with 18 illustrated products, a vertical scrollbar, a fixed search bar, price and name sorting, an affordability filter and a separate workshop for 12 upgrades.
+- Added a selected item panel with weapon comparisons, equipped magazine stats, stock, price and balance previews. Narrow screens open details over the catalogue. The same trade rules handle immediate purchases, cart checkout, sales and history.
+- Kept keyboard focus on a safe target when a trade removes an action or item. Added regression checks for repeated Enter, inventory changes, workshop comparisons and scrolling.
+- Checked the source and local r107-43084ee1c8b7 package in Chromium with controlled game state and simulated pointer lock. Verified wheel and thumb scrolling, 16 viewport sizes, cart and resale scenarios, the workshop and 18 physical shelf purchases. No publication.
+
+## 2026-12-18T17:58:17+03:00 — 2026.12.18-improved / R106 (local hunter mastery and field guide)
+
+- Replaced stacking perks with 18 skills in three paths, an evolution per skill, two rare contract awards and one saved redraw. Direct bullet, pellet and arrow damage gains 12% of the base per level. Alpha mastery keeps the saleable trophy.
+- Added weapon-specific techniques, charge evasion, timed healing, tracked prey, tree lures, ricochets and trap/mine combinations. The pause log explains each choice and the final report measures its effect.
+- Added the Forest Arsenal workshop with mutually exclusive magazine modules, a reinforced vest, limited explosive rounds and a one-time ammunition grant for selling a special trophy.
+- Added a shared RU/EN language switch, a fullscreen button, a bilingual illustrated guide and a GitHub contact linking to the developer profile. Removed the technical footer label.
+- Checked 6,400 simulated deals and controlled Chromium scenarios for combat, progression, workshop, pause, revive, restart and localization. Verified the 36-file local package and its menu at desktop and narrow widths. Physical pointer lock and long uninterrupted hunts remain unverified.
+
+## 2026-12-18T17:05:59+03:00 — 2026.12.18-improved / R105 (local SVD scope and first shot)
+
+- Shared scene programs between the rifle scope and main camera, preserving the linear lens texture and the original zoom and resolution. A single muzzle flash now uses the idle light layout and survives its first update.
+- Prepared the HUD, coat, weapon and impact textures earlier. Prioritized single-shot programs and deferred speculative work and shadow changes while aiming the SVD.
+- Verified combat, shader reuse, simulated quick starts and the 36-file local build. The matched Medium run improved, but stress runs still showed intermittent long frames. See [R105 checks](ЗАДАЧИ/Графика/R105%20-%20Оптика%20СВД.md). No deployment.
+
+## 2026-12-18T12:45:35+03:00 — 2026.12.18-improved / R104 (local conifers and rocket impacts)
+
+- Added mature and young spruce and pine silhouettes, hanging shoots, exposed branches and bark colour variation. Preserved all 440 tree placements in the seeded comparison.
+- Kept charred stumps and fallen timber for the hunt. Boughs bend against the terrain. Rockets can split downed trunks again and ignite the new cut faces.
+- Replaced coloured rocket particles with lit bark, irregular clods, short sparks and rising smoke. Ground impacts leave persistent rounded craters, ash and a cleared patch. Repeat hits deepen the depression and widen the rim.
+- Verified repeated impacts, terrain support, quality changes, combat and the local 36-file build. See [R104 checks](ЗАДАЧИ/Графика/R104%20-%20Ели%20и%20сосны.md) for GPU measurements and intermittent slowdowns. No deployment.
+
 ## 2026-12-17T23:28:00+03:00 — Documentation / README redesign
 
 - Reworked Russian and English project landing pages, added an illustrated title banner and a gallery using existing screenshots; subsequently removed four outdated weapon screenshots from both README files at the owner's request.

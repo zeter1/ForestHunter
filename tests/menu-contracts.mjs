@@ -4,22 +4,24 @@ import vm from 'node:vm';
 const load=p=>readFileSync(p,'utf8');
 const storage=new Map([['forestHunterBest',{score:500,kills:5,level:2}],['forestHunterUi2',{effectVolume:200,language:'en',liveBackground:false,keys:{up:42,down:'Digit9'}}]]);
 const context=vm.createContext({console,ForestHunter:{ui:{},core:{readJson:(k,f)=>storage.has(k)?structuredClone(storage.get(k)):f,writeJson:(k,v)=>(storage.set(k,structuredClone(v)),true)}}});
-for (const path of ['src/game/progression.js', 'src/ui/menu-icons.js', 'src/ui/menu-locale.js', 'src/ui/menu-controller.js']) {
+for (const path of ['src/game/progression.js', 'src/game/mastery.js', 'src/ui/menu-icons.js', 'src/ui/mastery.js', 'src/ui/menu-locale.js', 'src/ui/menu-controller.js']) {
   const sourceUrl = new URL('../' + path, import.meta.url);
   vm.runInContext(load(sourceUrl), context, {filename: sourceUrl.href});
 }
 const {ui,game}=context.ForestHunter;
-const catalog=Object.values(game.createUpgradeCatalog({getPlayer:()=>({}),getConfig:()=>({})})).flat();
+const catalog=Object.keys(game.mastery.roles).map(id=>ui.mastery.cards[id]);
 assert.equal(catalog.length,18);
-const icons=catalog.map(up=>ui.icon(up.id,true));
+const icons=catalog.map(row=>ui.icon(row[0],true));
 assert.equal(new Set(icons).size,18);
 assert.ok(icons.every(s=>s.includes('aria-hidden="true"')&&s.includes('class="perk-icon"')));
 assert.equal(ui.locale.translate('Настройки'),'Settings');
 assert.equal(ui.locale.translate('Язык игры'),'Game language');
-for(const up of catalog){
-  const name=up.name.replace(/^[^А-Яа-яЁёA-Za-z]+/u,'');
-  assert.doesNotMatch(ui.locale.translate(name),/[А-Яа-яЁё]/u,up.id+' name');
-  assert.doesNotMatch(ui.locale.translate(up.desc.replace('каждый kill','каждое убийство')),/[А-Яа-яЁё]/u,up.id+' description');
+for(const id of [...Object.keys(game.mastery.roles),...game.mastery.rare,...game.mastery.bonuses]){
+  const [,ru,en]=ui.mastery.cards[id];
+  assert.equal(ru.length,Object.hasOwn(game.mastery.roles,id)?6:3,id);
+  assert.equal(en.length,ru.length,id);
+  assert.ok([...ru,...en].every(v=>v.trim().length),id);
+  assert.doesNotMatch(en.join(' '),/[А-Яа-яЁё]/u,id);
 }
 assert.equal(ui.locale.translate('Уровень 7 · выберите одно улучшение'),'Level 7 · choose one upgrade');
 assert.equal(ui.menu.prefs.effectVolume,100);assert.equal(ui.menu.keyAction('KeyW'),'up');assert.equal(ui.menu.keyAction('KeyS'),'down');

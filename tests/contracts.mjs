@@ -397,9 +397,14 @@ for(const guard of ['bossActive','bossSpawnPending']){
 }
 assert.equal(progression.advanceXpState(threshold,5,{canTriggerBoss:true}).shouldScheduleBoss,false);
 assert.equal(progression.advanceXpState(threshold,110,{canTriggerBoss:false}).shouldScheduleBoss,false);
-assert.equal(progression.upgradeCardCount(3),3);assert.equal(progression.upgradeCardCount(4),4);assert.equal(progression.upgradeCardCount(7),5);
-assert.equal(progression.canOfferUpgrade({id:'radar'},{radar:true}),false);
-assert.equal(progression.canOfferUpgrade({id:'radar'},{radar:false}),true);
+{
+  const rules=require('../src/game/mastery.js'),hunt=rules.create();
+  const hunter={curWeapon:0,weapons:[{type:'smg'}],hp:100,maxHp:100};
+  assert.deepEqual(rules.levelOptions(hunt,hunter,{}),['burst','wrap','lure']);
+  assert.ok(rules.learn(hunt,'lure',2));
+  assert.ok(!rules.levelOptions(hunt,hunter,{}).includes('lure'));
+  assert.ok(!rules.active('herd',hunter,{}));
+}
 
 const playerHud=hud.buildPlayerHud({hp:50,maxHp:100,armor:.18,xp:25,xpToNext:100});
 assert.equal(playerHud.hpPct,50);assert.equal(playerHud.xpPct,25);assert.equal(playerHud.armorLabel,'🛡 БРОНЯ −18%');

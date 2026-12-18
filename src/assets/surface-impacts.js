@@ -16,7 +16,7 @@
   const faceMaterial=hit=>Array.isArray(hit.object.material)?
     hit.object.material[hit.face.materialIndex]:hit.object.material;
 
-  assets.createSurfaceImpacts=(T,scene,groundHeight)=>{
+  assets.createSurfaceImpacts=(T,scene,groundHeight,renderer)=>{
     const atlas=new T.Texture();
     atlas.encoding=T.sRGBEncoding;
     atlas.anisotropy=4;
@@ -24,6 +24,8 @@
     const loadAtlas=url=>new T.ImageLoader().load(url,image=>{
       atlas.image=image;
       atlas.needsUpdate=true;
+      // Upload once when decoded, outside the first impact frame.
+      renderer?.initTexture(atlas);
     },undefined,reportAtlasError);
     // WebGL cannot upload an image from an opaque file:// origin. A local
     // classic script provides the same PNG bytes as an origin-clean data URL.

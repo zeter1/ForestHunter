@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {runMastery} from './mastery-browser.mjs';
 import assert from 'node:assert/strict';
 import {observePage,captureBrowserFailure,installSafePointerLock,nativePointerLock} from './browser-diagnostics.mjs';
 import {mkdirSync} from 'node:fs';
@@ -16,9 +17,44 @@ try{
  for(const [w,h] of [[360,740],[390,844],[768,1024],[1280,720],[1920,1080],[3840,2160]]){
   const ctx=await browser.newContext({viewport:{width:w,height:h}}),page=await ctx.newPage();await installSafePointerLock(ctx);observe(page);await boot(page);await page.waitForTimeout(300);await shot(page,'main-'+w);
   assert.equal(await page.locator('#start-screen').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
+  const lang=code=>page.locator('#start-language button[lang="'+code+'"]');
+  assert.doesNotMatch(await page.locator('#start-screen .menu-footer').innerText(),/UI 2\.0|WebGL/u);
+  assert.equal(await page.locator('#start-screen .menu-footer .fullscreen-btn').count(),1);
+  assert.equal(await lang('ru').getAttribute('aria-pressed'),'true');
+  await lang('en').click();
+  assert.equal(await page.locator('html').getAttribute('lang'),'en');
+  assert.doesNotMatch(await page.locator('#start-screen').innerText(),/[А-Яа-яЁё]/u);
+  assert.equal(await lang('ru').getAttribute('aria-pressed'),'false');
+  if(w===1280){
+    await page.reload();await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
+    assert.equal(await lang('en').getAttribute('aria-pressed'),'true');
+    await shot(page,'quick-language');
+    await page.locator('#start-screen [data-action="settings"]').click();
+    assert.equal(await page.locator('[data-language]').inputValue(),'en');
+    await page.keyboard.press('Escape');
+  }
+  await lang('ru').press('Enter');
+  if(w===1280){
+    // Exercise both directions without resizing the desktop or changing the user's display.
+    await page.evaluate(()=>{
+      let full=null;
+      const event=()=>document.dispatchEvent(new Event('fullscreenchange'));
+      Object.defineProperty(document,'fullscreenElement',{configurable:true,get:()=>full});
+      document.documentElement.requestFullscreen=async function(){full=this;event();};
+      document.exitFullscreen=async()=>{full=null;event();};
+    });
+    const full=page.locator('#start-screen .fullscreen-btn');
+    await full.click();assert.equal((await full.innerText()).trim(),'Выйти из полного экрана');
+    assert.ok(await full.locator('svg .collapse').isVisible());
+    await full.press('Enter');assert.equal((await full.innerText()).trim(),'На весь экран');
+    assert.ok(await full.locator('svg .expand').isVisible());
+  }
+  assert.equal(await page.locator('html').getAttribute('lang'),'ru');
+  assert.equal(await page.locator('#start-screen .menu-footer').evaluate(el=>el.scrollWidth<=el.clientWidth),true);
   await page.locator('#start-screen [data-action="settings"]').click();await page.getByLabel('Качество графики').selectOption('low');await page.getByLabel('Показывать FPS').check();await page.getByLabel('Уменьшить анимации').check();assert.equal(await page.getByLabel('Остановить кабанов').isChecked(),false);await page.getByLabel('Остановить кабанов').check();
   assert.equal(await page.locator('#menu-dialog').evaluate(el=>el.scrollWidth<=el.clientWidth),true);await shot(page,'settings-'+w);
   await page.locator('[data-language]').selectOption('en');await page.getByRole('heading',{name:'Settings',exact:true}).waitFor();await page.getByLabel('Graphics quality').waitFor();assert.equal(await page.getByLabel('Stop boars').isChecked(),true);await shot(page,'settings-en-'+w);
+  assert.equal(await lang('en').getAttribute('aria-pressed'),'true');
   await page.locator('[data-language]').selectOption('ru');await page.getByRole('heading',{name:'Настройки',exact:true}).waitFor();await page.keyboard.press('Escape');
   assert.equal(await page.locator('#menu-dialog').evaluate(x=>x.open),false);
   await page.locator('#start-screen [data-action="contacts"]').click();assert.equal(await page.locator('.contact-grid a').count(),13);assert.equal(await page.getByRole('link',{name:'Email'}).getAttribute('href'),'mailto:zeter11@gmail.com');if(w===1280)await shot(page,'contacts');await page.keyboard.press('Escape');
@@ -62,21 +98,22 @@ try{
     document.dispatchEvent(new KeyboardEvent('keydown',{code:'Digit1',key:'1',bubbles:true,cancelable:true}));
     return {total,disabled,before,after:window.__menuQA.owned()};
    });
-   assert.deepEqual(initialLock,{total:5,disabled:5,before:0,after:0});
+   assert.deepEqual(initialLock,{total:3,disabled:3,before:0,after:0});
    await page.locator('#uopts button:not(:disabled)').first().waitFor();
-   assert.equal(await page.locator('#uopts button:not(:disabled)').count(),5);
+   assert.equal(await page.locator('#uopts button:not(:disabled)').count(),3);
    // Upgrade cards use PNG artwork. Inline SVG is only the error fallback.
    const icons=page.locator('#uopts button img.perk-icon');
-   assert.equal(await icons.count(),5);
+   assert.equal(await icons.count(),3);
    const loaded=await icons.evaluateAll(async nodes=>Promise.all(nodes.map(async img=>{
      await img.decode();
      return img.complete&&img.naturalWidth>0&&img.naturalHeight>0&&img.isConnected;
    })));
-   assert.deepEqual(loaded,[true,true,true,true,true]);
+   assert.deepEqual(loaded,[true,true,true]);
    console.log('Initial upgrade lock and unlock PASS',JSON.stringify(initialLock));
    await shot(page,'upgrades');await page.keyboard.press('Digit1');assert.equal(await page.evaluate(()=>window.__menuQA.owned()),1);
   await page.evaluate(()=>window.__menuQA.result());await page.locator('#death-screen').waitFor({state:'visible'});assert.equal(await page.locator('#final-score').textContent(),'12480');assert.equal(await page.locator('#final-time').textContent(),'18:42');assert.equal(await page.locator('#final-contracts').textContent(),'6');assert.equal(await page.locator('#final-new-record').isVisible(),true);await shot(page,'results');
-  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');assert.equal((await page.locator('#start-record').textContent()).replace(/\s/g,''),'12480');await page.locator('#start-screen [data-action="records"]').click();assert.match((await page.locator('#menu-dialog-body').textContent()).replace(/\s/g,''),/12480/);await shot(page,'records');await ctx.close();console.log('Controlled runtime UI fixture: 18 icons, 5 cards, initial lock, selection, results, persisted record/history PASS');
+  await page.reload({waitUntil:'domcontentloaded'});await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');assert.equal((await page.locator('#start-record').textContent()).replace(/\s/g,''),'12480');await page.locator('#start-screen [data-action="records"]').click();assert.match((await page.locator('#menu-dialog-body').textContent()).replace(/\s/g,''),/12480/);await shot(page,'records');await ctx.close();console.log('Controlled runtime UI fixture: 18 icons, 3 cards, initial lock, selection, results, persisted record/history PASS');
  }
  assert.deepEqual(errors,[]);console.log('Browser menu smoke PASS; no pageerror.');
+ await runMastery(browser,url,out);
 }catch(error){await captureBrowserFailure(browser,'menu');throw error;}finally{await browser.close();}

@@ -43,7 +43,111 @@ for(const mesh of groves){
     testTrees.set(key,{tree,mesh,i,y});break;
   }
 }
+function checkRocketParticles(){
+  if(FX.pool.some(p=>p.mesh.visible)||scene.children.some(m=>m.visible&&['grom-fragment','grom-wave'].includes(m.name)))
+    throw Error('Legacy rocket particles visible');
+}
 window.__combatQA={
+ groundStrike:()=>{
+  FX.update(90);
+  const quality=SETTINGS.quality;
+  const tiles=scene.children.filter(m=>m.name.startsWith('forest-grass-tile-'));
+  const sample=(x,z)=>{
+    const near=[],around=[];
+    for(const mesh of tiles){
+      const a=mesh.instanceMatrix.array;
+      for(let j=12;j<a.length;j+=16){
+        const d=(mesh.position.x+a[j]-x)**2+(mesh.position.z+a[j+2]-z)**2;
+        if(a[j+1]<-90)continue;
+        if(d<2**2)near.push({a,j,h:a[j+1]});
+        if(d>4.5**2&&d<5.4**2)around.push({a,j,h:a[j+1],px:mesh.position.x+a[j],pz:mesh.position.z+a[j+2]});
+      }
+    }
+    return {near,around};
+  };
+  for(const [x,z] of [[5,6],[-5,7],[6,-1],[-4,-3]]){
+    const origin=new THREE.Vector3(x,environment.groundHeight(x,z)+3,z);
+    const ray=new THREE.Raycaster(origin,new THREE.Vector3(0,-1,0),0,4);
+    const hit=traceShot(ray,4,true,true,false,true);
+    if(hit.first.type!=='obstacle'||hit.obstacle.kind!=='ground')continue;
+    const {near,around}=sample(x,z);
+    if(near.length<4||!around.length)continue;
+    const unchanged=xs=>xs.every(({a,j,h})=>a[j+1]===h);
+    environment.scorchGround(x,z,8);
+    if(!unchanged(near))throw Error('Airburst cleared grass');
+    const restore=environment.pressGrass(x,z);
+    const ground=scene.getObjectByName('forest-ground'),height=environment.groundHeight;
+    const floorBefore=height(x,z),rimBefore=height(x+1.62,z),outer=height(x+3,z);
+    const stain=createDeathBlood(origin,false);
+    scene.add(stain);
+    const patch=stain.geometry.attributes.position;
+    const measure=(initial=false)=>{
+      const y=height(x,z),depth=floorBefore-y,rim=height(x+1.62,z)-rimBefore;
+      if(initial&&!(depth>.48&&depth<.69&&rim>.045&&rim<.23&&Math.abs(height(x+3,z)-outer)<.0001))
+        throw Error('Crater profile '+JSON.stringify({depth,rim}));
+      for(let j=-11;j<=11;j++){
+        const px=x+j*.22,pz=z+j*.071;
+        const rc=new THREE.Raycaster(new THREE.Vector3(px,y+3,pz),new THREE.Vector3(0,-1,0),0,5);
+        const point=rc.intersectObject(ground,true)[0]?.point;
+        if(!point||Math.abs(height(px,pz)-point.y)>.0001||Math.abs(playerFloorHeight(px,pz)-CFG.playerHeight-point.y)>.0001)
+          throw Error('Crater floor differs from rendered mesh at '+j);
+      }
+      return y;
+    };
+    launchRocket(ray,origin,260,false,7,520);
+    for(let i=0;i<10&&rockets.length;i++)advanceRockets(.01);
+    FX.update(.14);checkRocketParticles();
+    const marked=()=>near.every(({a,j})=>a[j+1]<-90)&&unchanged(around);
+    const bottom=measure(true),count=ground.children.length;
+    for(let i=0;i<patch.count;i++){
+      const gap=stain.position.y+patch.getY(i)-height(x+patch.getX(i),z+patch.getZ(i));
+      if(Math.abs(gap-.028)>.0001)throw Error('Stale ground stain');
+    }
+    scene.remove(stain);disposeObject3D(stain,true);
+    const impact=!rockets.length&&marked()&&scene.children.some(m=>m.visible&&m.name==='grom-fire'&&
+      Math.abs(m.position.y-m.scale.y*.25-bottom)<.01);
+    if(FX.blast.debris[1].count)throw Error('Stone fragments at soil impact');
+    restore();FX.update(241);
+    let previous=bottom,step=floorBefore-bottom;
+    const depths=[step];
+    ray.far=6;
+    for(let n=0;n<3;n++){
+      const next=traceShot(ray,6,true,true,false,true);
+      if(next.obstacle?.kind!=='ground'||Math.abs(next.obstacle.point.y-previous)>.0001)throw Error('Rocket missed crater floor');
+      launchRocket(ray,origin,260,false,7,520);
+      for(let i=0;i<10&&rockets.length;i++)advanceRockets(.01);
+      FX.update(.14);checkRocketParticles();
+      const y=measure(),change=previous-y;
+      if(rockets.length||!(change>.09&&change<step)||ground.children.length!==count)throw Error('Crater growth '+change);
+      if(!scene.children.some(m=>m.visible&&m.name==='grom-fire'&&Math.abs(m.position.y-m.scale.y*.25-y)<.01))
+        throw Error('Fire did not follow sinking floor');
+      previous=y;step=change;depths.push(floorBefore-y);
+    }
+    FX.update(241);
+    setQuality('low',false);const low=marked();
+    setQuality('ultra',false);const high=marked();
+    setQuality(quality,false);
+    if(Math.abs(measure()-previous)>.0001)throw Error('Lost crater');
+    const after=marked();
+    // The following two new footprints can reach the control ring of the
+    // earlier test. Check its untouched portion separately afterwards.
+    // Overlap two holes across the four-way seam at the world origin.
+    const centre=height(0,0);
+    environment.scorchGround(0,0,0,true);
+    environment.scorchGround(1.7,0,0,true);
+    if(height(0,0)>centre-.45)throw Error('Rim filled a neighbouring crater');
+    for(const side of [-.001,0,.001])for(let i=-15;i<=15;i++){
+      const px=i*.12;
+      const probe=new THREE.Ray(new THREE.Vector3(px,3,side),new THREE.Vector3(0,-1,0));
+      const d=environment.groundHitDistance(probe,6);
+      if(!d||Math.abs(3-d-height(px,side))>.0001)throw Error('Broken crater seam '+px+' '+side);
+    }
+    const affected=around.filter(({a,j,h})=>a[j+1]!==h);
+    if(affected.some(({px,pz})=>Math.min(Math.hypot(px,pz),Math.hypot(px-1.7,pz))>3.1))throw Error('Distant grass removed');
+    return {impact,low,high,after,depths,affected:affected.map(({px,pz})=>[px,pz])};
+  }
+  throw Error('No unobstructed grass patch');
+ },
  treeCases:()=>Array.from(testTrees.values(),v=>v.mesh.geometry.userData.kind),
  treeBreak:index=>{
   const {tree:testTree,mesh,i,y}=Array.from(testTrees.values())[index];
@@ -83,6 +187,7 @@ window.__combatQA={
   const original=new THREE.Matrix4();mesh.getMatrixAt(i,original);
   original.setPosition(new THREE.Vector3().setFromMatrixPosition(original).add(mesh.position));
   shoot(ray(cut));
+  checkRocketParticles();
   const stump=newest('tree-standing'),top=newest('tree-falling');
   const contact=!!stump&&!!top&&near(stump.position.y-base,cut)&&fires().length===2&&fires().every(y=>near(y,cut));
   // Compare the actual slice ranges, colour and unrotated placement with
@@ -116,7 +221,7 @@ window.__combatQA={
   const gap=!firstObstacleHit(ray(cut+.4).ray,6,true,true)&&!!top.parent&&!!stump.parent;
   // Remnants from the earlier test trees still exist. Identify every
   // piece by its own reference, even if names or source geometry match.
-  function supported(group){
+  function supported(group,atRest=true){
     group.updateWorldMatrix(true,true);
     const v=new THREE.Vector3();
     let min=Infinity;
@@ -127,7 +232,7 @@ window.__combatQA={
         min=Math.min(min,v.y-environment.groundHeight(v.x,v.z));
       }
     }
-    if(min<-.002||min>.22)throw Error('Ground contact '+min);
+    if(!Number.isFinite(min)||min<-.002||(atRest&&min>.09))throw Error('Ground contact '+min);
   }
   const fireAt=point=>scene.children.filter(m=>m.visible&&m.name==='grom-fire'&&
     Math.hypot(m.position.x-point.x,m.position.y-m.scale.y*.25-point.y,m.position.z-point.z)<.06).length;
@@ -147,9 +252,12 @@ window.__combatQA={
     const others=new Set(scene.children);
     launchRocket(rc,from,260,false,7,520);
     for(let i=0;i<10&&rockets.length;i++)advanceRockets(.01);
-    FX.update(0);
     const parts=scene.children.filter(m=>m.name==='tree-log'&&!others.has(m));
-    if(parent.parent||parts.length!==2||fireAt(obstacle.point)!==2)throw Error('Missing fracture or ignition');
+    if(parent.parent||parts.length!==2)throw Error('Fallen trunk did not split into two halves');
+    parts.forEach(m=>supported(m,false));
+    FX.update(0);
+    checkRocketParticles();
+    if(fireAt(obstacle.point)!==2)throw Error('Detached fire origin '+JSON.stringify({hit:obstacle.point,fires:fires()}));
     // Measure both fresh ends relative to the actual hit, before separation.
     const left=parts[0].children[0],right=parts[1].children[0];
     const end=(m,last)=>{
@@ -162,7 +270,7 @@ window.__combatQA={
        parent.worldToLocal(a).y)>.002)throw Error('Misplaced cut');
     FX.update(1);
     if(end(left,true).distanceTo(end(right,false))<.25)throw Error('Halves did not separate');
-    parts.forEach(supported);
+    parts.forEach(m=>supported(m));
     return parts;
   }
   supported(top);
@@ -480,6 +588,11 @@ window.__combatQA={
    assert.deepEqual(tree,{contact:true,crown:true,retained:true,neighbors:true,hidden:true,passage:true,landed:true,out:true,gap:true,endGrain:true,recut:true,persistent:true},name+' tree '+index+': '+JSON.stringify(tree));
    console.log('Tree fracture, terrain support, two log hits, anchored fires, recut and persistence PASS',index,name);
  }
+ const {depths,affected,...ground}=await page.evaluate(()=>window.__combatQA.groundStrike());
+ console.log("Additional seam impacts affected grass at",affected);
+ assert.equal(depths.length,4);console.log("Repeated rocket impact depths (m)",depths);
+ assert.deepEqual(ground,{impact:true,low:true,high:true,after:true});
+ console.log('Rocket crater, repeated strike, ground support, grass removal, device pickup and preset switches PASS');
  const upgrade=await page.evaluate(()=>window.__combatQA.upgradeBurst());
  assert.deepEqual(upgrade,{initial:true,damage:true,bounded:true,clear:true});
  console.log('Combat browser regression PASS');

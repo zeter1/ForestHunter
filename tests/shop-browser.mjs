@@ -395,7 +395,7 @@ window.__shopQA={
   playerObj.position.set(s.x+x,playerFloorHeight(s.x+x,s.z+z),s.z+z);playerObj.rotation.y=yaw;camera.rotation.x=pitch;
   P.onGround=true;P.vel.set(0,0,0);updateViewMotion(.1);sceneDirty=true;
  },
- products:()=>shops.map(s=>({id:s.id,keys:[...new Set(s.productSight.map(p=>p.key))].sort(),catalog:Object.keys(s.inventory.stock).sort(),labels:[...s.mesh.userData.shopStockLabels.values()].map(l=>({key:l.key,count:l.count,price:l.price,language:l.language,revision:l.revision,texture:l.texture.uuid})).sort((a,b)=>a.key.localeCompare(b.key)),stock:{...s.inventory.stock},capacity:{...s.inventory.capacity},batches:s.mesh.children.find(o=>o.name==='arsenal-joinery').children.length})),
+ products:()=>shops.map(s=>({id:s.id,keys:[...new Set(s.productSight.map(p=>p.key))].sort(),catalog:Object.keys(s.inventory.stock).filter(key=>!key.startsWith('gear:')).sort(),labels:[...s.mesh.userData.shopStockLabels.values()].map(l=>({key:l.key,count:l.count,price:l.price,language:l.language,revision:l.revision,texture:l.texture.uuid})).sort((a,b)=>a.key.localeCompare(b.key)),stock:{...s.inventory.stock},capacity:{...s.inventory.capacity},batches:s.mesh.children.find(o=>o.name==='arsenal-joinery').children.length})),
  tour:()=>{
    const s=shops[0],p=playerObj.position,visited=[],origin=[p.x,p.z];
    const input=type=>document.dispatchEvent(new KeyboardEvent(type,{code:'KeyW',bubbles:true,cancelable:true}));
@@ -530,7 +530,7 @@ window.__shopQA={
  economySale:(key,qty)=>sellShopItem(...key.split(':'),qty),
  economyTime:()=>runSeconds,
  historyState:()=>shopHistory.map(t=>({...t,lines:t.lines.map(l=>({...l}))})),
- previewState:()=>Object.keys(SHOP_PRICES).filter(t=>t!=='pistol').map(t=>shopPreview('weapon',t).src).concat(Object.keys(SHOP_AMMO).map(t=>shopPreview('ammo',t).src),shopPreview('health','medkit').src),
+ previewState:()=>Array.from(document.querySelectorAll("#shop-grid [data-item]"),el=>Array.from(el.querySelectorAll(".shop-preview"),img=>img.src).join("|")),
  historyStress:()=>{for(let i=0;i<105;i++){P.cash=10000;activeShop.inventory.stock['ammo:pistol']=12;if(!buyShopItem('ammo','pistol',1))return false;}return true;},
  modelIdentity:type=>P.weapons.find(w=>w.type===type)?.model.uuid,
  cartState:()=>({history:shopHistory.map(t=>({...t,lines:t.lines.map(l=>({...l}))})),version:shopCart.version,entries:[...shopCart.values()].map(e=>({...e})),cash:P.cash,hp:P.hp,rep:P.shopReputation,weapons:P.weapons.map(w=>({type:w.type,reserve:w.totalAmmo,loaded:w.curAmmo,assistanceOnly:w.assistanceOnly})),stocks:shops.map(s=>({...s.inventory.stock}))}),
@@ -661,16 +661,18 @@ window.__shopQA={
    const quote=await qa('productQuote',id,key);
    assert.ok((await page.locator('#shop-interact').textContent()).includes(en?'$'+quote.price:quote.price+' $'));
    assert.ok(await qa('atCounter',id));await page.keyboard.press(en?'F4':'KeyE');await page.locator('#shop-screen').waitFor({state:'visible'});
-   return page.locator('[data-item="'+key+'"] [data-kind]');
+   await page.locator('[data-item="'+key+'"]').click();
+   return page.locator('#shop-detail [data-kind]');
   };
   const close=async()=>{await page.locator('#shop-close').click();await page.waitForFunction(()=>!!document.pointerLockElement&&!window.__shopQA.snapshot().paused);};
   const saleTab=async()=>{
    await page.locator('[data-category=sell]').click();
    const layout=await page.locator('.shop-sale-item').evaluateAll(rows=>rows.map(row=>{
-    const meta=row.querySelector('.shop-item-meta').getBoundingClientRect(),box=row.getBoundingClientRect(),actions=row.querySelector('.shop-actions').getBoundingClientRect(),button=row.querySelector('[data-sale-kind]');
-    return {wide:meta.width>=box.width-30,stacked:actions.top>=meta.bottom,buttonFits:button.scrollWidth<=button.clientWidth+1,contained:meta.top>=box.top&&actions.bottom<=box.bottom+1};
+    const box=row.getBoundingClientRect();
+    return ['.tile-name','.photo img','.tile-base'].every(k=>{const r=row.querySelector(k).getBoundingClientRect();return r.width>0&&r.left>=box.left-1&&r.top>=box.top-1&&r.right<=box.right+1&&r.bottom<=box.bottom+1;});
    }));
-   assert.ok(layout.length>=5&&layout.every(l=>l.wide&&l.stacked&&l.buttonFits&&l.contained),JSON.stringify(layout));
+   assert.ok(layout.length&&layout.every(Boolean),'owned sale cards contain their content');
+   assert.ok(await page.locator('#shop-detail .buy button').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   };
   let b=await open(1,'weapon:smg');assert.equal(await qa('economySale','weapon:smg',1),false);
   assert.equal(await qa('economySale','ammo:smg',1),false);
@@ -684,6 +686,7 @@ window.__shopQA={
   assert.deepEqual(after.stocks,[{...before.stocks[0],'weapon:smg':before.stocks[0]['weapon:smg']-1}]);await close();
   await qa('economyArsenal',true);
   await open(1,'ammo:smg');await saleTab();
+  assert.equal(await page.locator('[data-item="sell:ammo:smg"]').getAttribute('data-unavailable'),'shopSaleAssistance');
   assert.equal(await qa('economySale','weapon:smg',1),false);
   assert.equal(await qa('economySale','ammo:smg',1),false);await close();
   await qa('economyArsenal',false);assert.equal((await state()).weapons.length,2);
@@ -694,19 +697,21 @@ window.__shopQA={
   for(const qty of [0,-1,1.5,NaN,Infinity,4])assert.equal(await qa('economySale','ammo:smg',qty),false);
   await qa('economyReload',true);assert.equal(await qa('economySale','ammo:smg',1),false);
   assert.equal(await qa('economySale','weapon:smg',1),false);await qa('economyReload',false);
-  before=await state();await page.locator('[data-sale-kind=ammo][data-sale-type=smg]').click();
+  await page.locator('[data-item="sell:ammo:smg"]').click();before=await state();await page.locator('[data-sale-kind=ammo][data-sale-type=smg]').click();
   after=await state();assert.equal(after.cash,before.cash+21);
   assert.equal(after.weapons.find(w=>w.type==='smg').reserve,120);
   assert.equal(after.stocks[0]['ammo:smg'],12);
-  const ammoRow=page.locator('[data-item="sell:ammo:smg"]');await ammoRow.locator('.shop-quantity button').last().click();before=await state();await ammoRow.locator('[data-sale-kind]').click();after=await state();assert.equal(after.cash,before.cash+42);assert.equal(after.weapons.find(w=>w.type==='smg').reserve,0);assert.equal(await qa('economySale','ammo:smg',1),false);
+  const ammoRow=page.locator('#shop-detail');await ammoRow.locator('.shop-quantity button').last().click();before=await state();await ammoRow.locator('[data-sale-kind]').click();after=await state();assert.equal(after.cash,before.cash+42);assert.equal(after.weapons.find(w=>w.type==='smg').reserve,0);assert.equal(await qa('economySale','ammo:smg',1),false);
   await qa('economySelect','smg');before=await state();
+  await page.locator('[data-item="sell:weapon:smg"]').click();
   await page.locator('[data-sale-kind=weapon][data-sale-type=smg]').click();
+  const soldWeapon=await state();await page.keyboard.press('Enter');assert.deepEqual(await state(),soldWeapon,'Enter must not sell another item');
   after=await state();assert.equal(after.cash,before.cash+120);assert.equal(after.selected,'pistol');
   assert.equal(after.weapons.length,1);assert.ok(after.weapons.every(w=>w.attached));
   assert.equal(after.stocks[0]['weapon:smg'],3);assert.equal(await qa('economySale','weapon:smg',1),false);
   assert.equal(await qa('economySale','weapon:pistol',1),false);
   assert.equal(await qa('economySale','ammo:smg',1),false);
-  const trophyRow=page.locator('[data-item="sell:trophy:normal"]');
+  await page.locator('[data-item="sell:trophy:normal"]').click();const trophyRow=page.locator('#shop-detail');
   for(let i=0;i<4;i++)await trophyRow.locator('.shop-quantity button').last().click();
   before=await state();await trophyRow.locator('[data-sale-kind]').click();
   after=await state();assert.equal(after.cash,before.cash+50);
@@ -714,7 +719,7 @@ window.__shopQA={
   assert.equal(await qa('economySale','trophy:normal',1),false);
   assert.equal((await qa('productQuote',1,'weapon:smg')).price,267);
   assert.deepEqual((await qa('historyState')).map(t=>[t.operation,t.lines[0].kind,t.total]),[['buy','weapon',270],['sell','ammo',21],['sell','ammo',42],['sell','weapon',120],['sell','trophy',50]]);
-  await page.locator('[data-category=history]').click();assert.match(await page.locator('#shop-items').textContent(),/Продажа/);if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'history-sale-ru.png'),timeout:60000,animations:'disabled'});await saleTab();
+  await page.locator('[data-category=history]').click();assert.match(await page.locator('#shop-ledger').textContent(),/Продажа/);if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'history-sale-ru.png'),timeout:60000,animations:'disabled'});await saleTab();
   if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'economy-sale-ru.png'),timeout:60000,animations:'disabled'});
   await close();b=await open(1,'ammo:pistol',true);
   assert.equal((await qa('productQuote',1,'ammo:pistol')).price,34);
@@ -737,7 +742,7 @@ window.__shopQA={
   const open=async(id,key,en=false)=>{await qa("doorLocale",en);assert.ok(await qa("atCounter",id));await page.keyboard.press(en?"F4":"KeyE");await page.locator("#shop-screen").waitFor({state:"visible"});};
   const close=async()=>{await page.locator("#shop-close").click();await page.waitForFunction(()=>!!document.pointerLockElement&&!window.__shopQA.snapshot().paused);};
   const tab=()=>page.locator("[data-category=cart]").click();
-  const add=key=>page.locator("[data-cart-add=\""+key+"\"]").click();
+  const add=async key=>{await page.locator('[data-item="'+key+'"]').click();await page.locator('[data-cart-add="'+key+'"]').click()};
   const confirm=()=>page.locator("[data-cart-confirm]");
   const header=()=>page.locator(".shop-panel header").evaluate(el=>({top:el.getBoundingClientRect().top,bottom:el.getBoundingClientRect().bottom,viewport:innerHeight}));
   await qa("setup");await qa("productFixture",1,"ammo:pistol",{cash:1000,hp:50});
@@ -770,14 +775,28 @@ window.__shopQA={
   assert.deepEqual((await state()).entries,[ammoLine]);assert.equal((await state()).version,addBefore.version+2);
   assert.deepEqual(await economy(),addEconomy);const clearVersion=(await state()).version;await qa('cartClear');assert.equal((await state()).entries.length,0);assert.equal((await state()).version,clearVersion+1);await qa('cartClear');assert.equal((await state()).version,clearVersion+2);assert.deepEqual(await economy(),addEconomy);
   console.log('Shop quote/add boundary characterization PASS');
-  const previews=await qa("previewState");assert.equal(previews.length,18);assert.equal(new Set(previews).size,18,"all catalog SKU schematics distinct");
-  await page.locator("[data-category=history]").click();assert.match(await page.locator("#shop-items").textContent(),/Пока нет сделок/);assert.equal(await page.locator("#shop-search").isEnabled(),false);await page.locator("[data-category=all]").click();
-  assert.match(await page.locator("[data-item=\"ammo:pistol\"] [data-kind]").textContent(),/35/);
-  assert.ok(await page.locator(".shop-preview").evaluateAll(imgs=>imgs.length>=9&&imgs.every(img=>img.complete&&img.naturalWidth>0)));
+  const previews=await qa("previewState");assert.equal(previews.length,18);assert.equal(new Set(previews).size,18,"each product has distinct artwork");
+  await page.locator("[data-category=history]").click();assert.match(await page.locator("#shop-ledger").textContent(),/Пока нет сделок/);assert.equal(await page.locator("#shop-search").isEnabled(),false);await page.locator("[data-category=all]").click();
+  assert.match(await page.locator("[data-item=\"ammo:pistol\"] .tile-base b").textContent(),/35/);
+  assert.ok(await page.locator(".shop-preview").evaluateAll(async imgs=>{
+   await Promise.all(imgs.map(img=>img.decode()));return imgs.length>=18&&imgs.every(img=>img.complete&&img.naturalWidth>0);
+  }));
+  const items=page.locator('#shop-items'),tools=page.locator('#shop-tools'),details=page.locator('#shop-detail');
+  const topTools=await tools.boundingBox(),fixedDetails=await details.boundingBox(),beforeScroll=await state();
+  assert.ok(await items.evaluate(el=>el.scrollHeight>el.clientHeight&&getComputedStyle(el).overflowY==='auto'));
+  await items.hover();await page.mouse.wheel(0,320);
+  await page.waitForFunction(()=>document.getElementById('shop-items').scrollTop>0);
+  assert.deepEqual(await tools.boundingBox(),topTools);assert.deepEqual(await details.boundingBox(),fixedDetails);
+  await page.keyboard.press('End');
+  await page.waitForFunction(()=>document.getElementById('shop-range').textContent.includes('–18 '));
+  assert.deepEqual(await state(),beforeScroll);
+  await page.keyboard.press('Home');assert.equal(await items.evaluate(el=>el.scrollTop),0);
+  await page.locator('#shop-search').fill('АКМ');assert.equal(await page.locator('#shop-grid [data-item]').count(),2);
+  await page.locator('#shop-clear').click();assert.equal(await page.locator('#shop-grid [data-item]').count(),18);
   const checkCatalogLayout=()=>page.locator(".shop-item").evaluateAll(rows=>rows.every(row=>{const box=row.getBoundingClientRect();return [...row.children].every(child=>{const r=child.getBoundingClientRect();return r.top>=box.top-1&&r.bottom<=box.bottom+1&&r.left>=box.left-1&&r.right<=box.right+1;});}));assert.equal(await checkCatalogLayout(),true,"catalog rows contain their content");
   if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,"catalog-preview-ru.png"),timeout:60000,animations:"disabled"});
-  const catalogViewport=page.viewportSize();await page.setViewportSize({width:480,height:480});assert.equal(await checkCatalogLayout(),true,"narrow catalog rows contain their content");if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,"catalog-preview-narrow.png"),timeout:60000,animations:"disabled"});await page.setViewportSize(catalogViewport);
-  const medkit=page.locator("[data-item=\"health:medkit\"]");await medkit.locator(".shop-quantity button").last().click();assert.equal(await medkit.locator(".shop-quantity button").first().evaluate(el=>el===document.activeElement),true);await medkit.locator(".shop-quantity button").first().click();assert.equal(await medkit.locator(".shop-quantity button").last().evaluate(el=>el===document.activeElement),true);
+  const catalogViewport=page.viewportSize();await page.setViewportSize({width:480,height:480});assert.equal(await checkCatalogLayout(),true,"narrow catalog rows contain their content");await page.locator('[data-item="weapon:smg"]').click();assert.ok(await page.locator('#shop-drawer').isVisible());await page.keyboard.press('Escape');assert.ok(await page.locator('#shop-screen').isVisible());assert.ok(await page.locator('#shop-drawer').isHidden());if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,"catalog-preview-narrow.png"),timeout:60000,animations:"disabled"});await page.setViewportSize(catalogViewport);
+  await page.locator('[data-item="health:medkit"]').click();const medkit=page.locator('#shop-detail');await medkit.locator(".shop-quantity button").last().click();assert.equal(await medkit.locator(".shop-quantity button").first().evaluate(el=>el===document.activeElement),true);await medkit.locator(".shop-quantity button").first().click();assert.equal(await medkit.locator(".shop-quantity button").last().evaluate(el=>el===document.activeElement),true);
   const before=await economy();await add("ammo:pistol");await add("health:medkit");
   assert.deepEqual(await economy(),before,"adding to cart is not a transaction");
   const h=await header();assert.ok(h.top>=0&&h.bottom<=h.viewport,"header stays visible after scrolling");
@@ -810,7 +829,7 @@ window.__shopQA={
   const beforeRemove=await state();await page.locator("[data-cart-remove=\"ammo:pistol\"]").click();assert.equal((await state()).entries.length,0);assert.equal((await state()).version,beforeRemove.version+1);assert.deepEqual(await economy(),stale);assert.equal(await page.locator('[data-category=cart]').evaluate(el=>el===document.activeElement),true);
   await page.locator("[data-category=ammo]").click();await add("ammo:pistol");await tab();const beforeClear=await state();await page.locator("[data-cart-clear]").click();assert.equal((await state()).entries.length,0);assert.equal((await state()).version,beforeClear.version+1);assert.deepEqual(await economy(),stale);
   await page.locator("[data-category=ammo]").click();await add("ammo:pistol");const beforeClose=await state();await close();assert.equal((await state()).entries.length,0);assert.equal((await state()).version,beforeClose.version+1);const closedCart=await state();assert.equal(await qa('cartCheckout',beforeClose.version,1),false);assert.deepEqual(await state(),closedCart);
-  await open(1,"ammo:pistol",true);assert.equal((await state()).version,closedCart.version+1);assert.equal((await state()).entries.length,0);await add("ammo:pistol");await tab();assert.match(await page.locator("[data-category=cart]").textContent(),/Cart \(1\)/);assert.equal(await confirm().isEnabled(),true);
+  await open(1,"ammo:pistol",true);assert.equal((await state()).version,closedCart.version+1);assert.equal((await state()).entries.length,0);await add("ammo:pistol");await tab();assert.match(await page.locator("[data-category=cart]").getAttribute("aria-label"),/Cart \(1\)/);assert.equal(await confirm().isEnabled(),true);
   if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,"cart-en.png"),timeout:60000,animations:"disabled"});
   await page.locator("[data-category=history]").click();assert.equal(await page.locator("#shop-search").isEnabled(),false);assert.match(await page.locator("[data-trade=\"1\"]").textContent(),/Purchase.*130/);assert.match(await page.locator("[data-trade=\"1\"]").textContent(),/35/);
   if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,"history-en.png"),timeout:60000,animations:"disabled"});
@@ -820,12 +839,17 @@ window.__shopQA={
   const virtualModel=await qa("modelIdentity","smg");const quote=async key=>({kind:key.split(":")[0],type:key.split(":")[1],quantity:1,price:(await qa("productQuote",1,key)).price});
   const weapon=await quote("weapon:smg"),firstAmmo=await quote("ammo:smg"),pistolAmmo=await quote("ammo:pistol");
   const prior=await economy();assert.equal(await qa("cartDirect",[weapon,firstAmmo],1),false);assert.deepEqual(await economy(),prior);
-  await add("weapon:smg");await add("ammo:pistol");await tab();await confirm().click();
+  await page.locator('[data-item="weapon:smg"]').click();
+  await page.locator('[data-cart-add="weapon:smg"]').focus();
+  await page.keyboard.press('Enter');const queued=await state();
+  assert.equal(queued.entries.length,1);assert.deepEqual(await economy(),prior);
+  await page.keyboard.press('Enter');assert.deepEqual(await state(),queued,'Adding cannot focus a direct purchase');
+  await page.locator('[data-category=all]').click();await add("ammo:pistol");await tab();await confirm().click();
   const combined=await economy();assert.equal(combined.history.length,prior.history.length+1);assert.deepEqual(combined.history.at(-1).lines,[weapon,pistolAmmo]);assert.equal(combined.history.at(-1).total,weapon.price+pistolAmmo.price);assert.equal(await qa("modelIdentity","smg"),virtualModel);assert.equal(combined.weapons.filter(w=>w.type==="smg").length,1);assert.equal(combined.weapons.find(w=>w.type==="smg").assistanceOnly,false);
   await page.locator("[data-category=all]").click();const rifle=await quote("weapon:rifle");const beforeNew=await economy();await add("weapon:rifle");await add("ammo:pistol");await tab();await confirm().click();const newGun=await economy();assert.equal(newGun.history.length,beforeNew.history.length+1);assert.equal(newGun.history.at(-1).total,rifle.price+pistolAmmo.price);assert.equal(newGun.weapons.filter(w=>w.type==="rifle").length,1);assert.ok(await qa("modelIdentity","rifle"));
-  await page.locator("[data-category=history]").click();assert.match(await page.locator("#shop-items").textContent(),/Покупка/);
-  const originalViewport=page.viewportSize();await page.setViewportSize({width:480,height:480});const narrow=await header();assert.ok(narrow.top>=0&&narrow.bottom<=narrow.viewport);assert.ok(await page.locator("#shop-items").evaluate(el=>el.clientHeight>0&&el.scrollWidth<=el.clientWidth+1));
-  await page.locator("#shop-close").focus();await page.keyboard.press("Shift+Tab");assert.equal(await page.locator("[data-category=history]").evaluate(el=>el===document.activeElement),true);await page.keyboard.press("Tab");assert.equal(await page.locator("#shop-close").evaluate(el=>el===document.activeElement),true);
+  await page.locator("[data-category=history]").click();assert.match(await page.locator("#shop-ledger").textContent(),/Покупка/);
+  const originalViewport=page.viewportSize();await page.setViewportSize({width:480,height:480});const narrow=await header();assert.ok(narrow.top>=0&&narrow.bottom<=narrow.viewport);assert.ok(await page.locator("#shop-ledger").evaluate(el=>el.clientHeight>0&&el.scrollWidth<=el.clientWidth+1));
+  await page.locator('#shop-bag').focus();await page.keyboard.press('Shift+Tab');assert.equal(await page.locator('#shop-ledger [data-go=home]').evaluate(el=>el===document.activeElement),true);await page.keyboard.press('Tab');assert.equal(await page.locator('#shop-bag').evaluate(el=>el===document.activeElement),true);
   if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,"history-ru-narrow.png"),timeout:60000,animations:"disabled"});await page.setViewportSize(originalViewport);
   assert.equal(await qa("historyStress"),true);const bounded=(await state()).history;assert.equal(bounded.length,100);assert.equal(bounded.at(-1).sequence-bounded[0].sequence,99);await qa("cartRender");assert.equal(await page.locator("[data-trade]").count(),100);
   await close();await qa("doorLocale",false);
@@ -837,6 +861,9 @@ window.__shopQA={
   const qa=(name,...args)=>page.evaluate(([name,args])=>window.__shopQA[name](...args),[name,args]);
   await qa('setup');await qa('doorLocale',false);
   const initial=await qa('products');assert.equal(initial.length,1);assert.equal(initial[0].catalog.length,18);
+  // The workshop shares stock and has no physical shelf labels.
+  const workshop=await page.evaluate(()=>Object.keys(ForestHunter.game.GEAR).map(t=>'gear:'+t));
+  assert.equal(workshop.length,12);assert.deepEqual(Object.keys(initial[0].stock).sort(),[...initial[0].catalog,...workshop].sort());
    const labels=await qa('islandLabelClearance');assert.equal(labels.length,3);
    for(const l of labels){assert.ok(l.clearance>.04,JSON.stringify(l));assert.ok(l.hits.every(Boolean),JSON.stringify(l));}
    console.log('Island label clearance PASS',JSON.stringify(labels));
@@ -1009,7 +1036,7 @@ window.__shopQA={
    await page.waitForFunction(()=>!!document.pointerLockElement);
    await verify();
   };
-  const makeTrade=async()=>{await page.evaluate(()=>{const q=window.__shopQA;q.setup();q.productFixture(1,"ammo:pistol",{cash:1000});q.doorLocale(false);});assert.ok(await page.evaluate(()=>window.__shopQA.atCounter(1)));await page.keyboard.press("KeyE");await page.locator("#shop-screen").waitFor({state:"visible"});await page.locator("[data-item=\"ammo:pistol\"] [data-kind]").click();assert.equal((await page.evaluate(()=>window.__shopQA.historyState())).length,1);await page.keyboard.press("Escape");await page.waitForFunction(()=>!!document.pointerLockElement&&!window.__shopQA.snapshot().paused);};
+  const makeTrade=async()=>{await page.evaluate(()=>{const q=window.__shopQA;q.setup();q.productFixture(1,"ammo:pistol",{cash:1000});q.doorLocale(false);});assert.ok(await page.evaluate(()=>window.__shopQA.atCounter(1)));await page.keyboard.press("KeyE");await page.locator("#shop-screen").waitFor({state:"visible"});await page.locator("[data-item=\"ammo:pistol\"]").click();await page.locator("[data-kind=ammo]").click();assert.equal((await page.evaluate(()=>window.__shopQA.historyState())).length,1);await page.keyboard.press("Escape");await page.waitForFunction(()=>!!document.pointerLockElement&&!window.__shopQA.snapshot().paused);};
   await verify();await makeTrade();
   await page.evaluate(()=>{window.__shopQA.setup();window.__shopQA.restartFixture();document.exitPointerLock();});
   await page.locator('#pause-screen').waitFor({state:'visible'});
@@ -1321,8 +1348,8 @@ window.__shopQA={
  await enter(1);
  assert.equal((await q()).paused,true);
  assert.equal(await page.locator('#shop-items [data-item]').count(),18);
- assert.ok(await page.locator('[data-kind=ammo][data-type=smg]').isDisabled());
- assert.equal(await page.locator('[data-kind=weapon][data-type=smg]').isDisabled(),true);
+ assert.equal(await page.locator('[data-item="ammo:smg"]').getAttribute('data-unavailable'),'shopRequiresWeapon');
+ await page.locator('[data-item="weapon:smg"]').click();assert.equal(await page.locator('[data-item="weapon:smg"]').getAttribute('data-unavailable'),'shopNoMoney');assert.equal(await page.locator('#shop-detail [data-go=buy]').count(),0);
  await page.locator('[data-category=ammo]').click();assert.equal(await page.locator('[data-kind=weapon]').count(),0);
  await page.locator('#shop-search').fill('zzzz');assert.equal(await page.locator('.shop-empty').count(),1);await page.locator('#shop-search').fill('');
  await page.locator('[data-kind=ammo][data-type=pistol]').click();
@@ -1335,10 +1362,11 @@ window.__shopQA={
  await close(false);await leave(1);
  await page.evaluate(()=>window.__shopQA.credit());await enter(1);
  assert.equal((await q()).active,1);
+ await page.locator('[data-item="weapon:smg"]').click();
  await page.locator('[data-kind=weapon][data-type=smg]').click();
  s=await q();assert.equal(s.cash,35);assert.deepEqual(s.weapons,['pistol','smg']);
- assert.equal(await page.locator('[data-kind=weapon][data-type=smg]').isDisabled(),true);
- assert.equal(await page.locator('[data-kind=ammo][data-type=smg]').isVisible(),true);
+ assert.equal(await page.locator('[data-item="weapon:smg"]').getAttribute('data-unavailable'),'shopOwned');assert.equal(await page.locator('#shop-detail [data-go=buy]').count(),0);
+ assert.equal(await page.locator('[data-item="ammo:smg"]').isVisible(),true);
  if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'shop.png'),timeout:60000});
  await close(false);await leave(1);
  await page.evaluate(()=>window.__shopQA.reduced(true));await enter(1);await close(false);await leave(1);

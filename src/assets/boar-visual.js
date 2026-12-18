@@ -98,17 +98,21 @@
   }
   // Shared between all skins and detached pieces. Embedded for file:// play.
   const coat={value:null},tufts={value:null},coatReady={value:0};
-  function loadCoat(THREE){
+  function loadCoat(THREE,renderer){
     if(coat.value||!assets.boar?.coat)return;
     const loader=new THREE.TextureLoader();
     let pending=2;
     for(const [uniform,url] of [[coat,assets.boar.coat],[tufts,assets.boar.tufts]]){
-      const texture=loader.load(url,()=>{if(--pending===0)coatReady.value=1;},
+      const texture=loader.load(url,map=>{
+        renderer?.initTexture(map);
+        if(--pending===0)coatReady.value=1;
+      },
         undefined,()=>console.warn('Forest Hunter: missing boar coat'));
       texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
       texture.anisotropy=4;uniform.value=texture;
     }
   }
+  assets.prepareBoarCoat=loadCoat;
   assets.createBoarCoatMaterial=(THREE,detail,marks=createHitMarks(THREE))=>{
     const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.89,metalness:0});
     loadCoat(THREE);

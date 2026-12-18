@@ -15,7 +15,7 @@
     uniform sampler2D field;
     uniform float age,seed,samples,fade,floorY,detail,wind;
     uniform vec3 lightDir;
-    uniform float fragmentFire;
+    uniform float fragmentFire,blast;
     // A tile stores neighbouring slices in R/G. One bilinear fetch plus
     // interpolation in Z reconstructs smooth value noise on WebGL 1 and 2.
     float noise3(vec3 p){
@@ -47,6 +47,13 @@
       float bend=plume*(.08-radius*.19);
       q.y-=bend;
       q.xz*=1.-.36*plume*q.y;
+      if(blast>0.){
+        // Hot gas rolls over the colder, narrower column. Break up the
+        // silhouette differently on each detonation without more noise taps.
+        q.xz+=vec2(sin(seed),cos(seed))*q.y*(.14+.24*plume);
+        q.y*=1.-.18*plume;
+        if(blast>1.)q.xz*=1.+.38*q.y*(1.-plume);
+      }
       float shape=.53-length(q*vec3(1.,.96,1.));
       shape=max(shape,lobe(q,vec3(.39,.06,-.10),.316));
       shape=max(shape,lobe(q,vec3(-.34,.12,.19),.346));
@@ -54,7 +61,7 @@
       shape=max(shape,lobe(q,vec3(-.12,.28,-.29),.353));
       shape=max(shape,lobe(q,vec3(.12,.40,.04),.292));
       shape=max(shape,lobe(q,vec3(-.27,-.19,-.22),.275));
-      vec3 tex=q*4.85+drift;
+      vec3 tex=(blast>0.?mix(p,q,.32):q)*4.85+drift;
       // Roll the plume in local eddies, leaving no radial seam on its axis.
       tex.y+=radius*.73;
       tex.xz+=p.xz*(.65*sin(q.y*5.+age*1.6));
@@ -63,6 +70,7 @@
         tex+=vec3(curl,.65*curl,-curl)*1.24;
       }
       raw=smokeField(tex);
+      if(blast>0.)shape+=(raw-.56)*.27-.055*plume;
       return min(shape+(raw-.5)*1.04,(.98-length(p))*2.);
     }
     void main(){
@@ -121,6 +129,15 @@
         vec3 soot=mix(vec3(.016,.014,.014),vec3(.295,.278,.253),
                        light*(.58+.42*n)*(.8+.34*p.y));
         float hot=clamp(.65+d*1.22-.63*length(p)+1.68*(n-.5)-cooling*1.51,0.,1.);
+        if(blast>0.){
+          float fire=1.-smoothstep(.06,.85,age);
+          float fold=smoothstep(.15,.83,n);
+          float soil=step(1.5,blast)*(1.-smoothstep(-.45,.47,p.y));
+          soot*=mix(vec3(.86,.88,.92),vec3(.86,.66,.49),soil);
+          soot+=vec3(.47,.092,.012)*fire*fire*fold*(1.-light);
+          hot=clamp(hot+.37*fire*(.43+.75*fold)-.14*p.y,0.,1.);
+          optical*=mix(.45,1.,fold)*(1.-.28*plume);
+        }
         vec3 flame=mix(vec3(.43,.012,.001),vec3(1.7,.22,.006),smoothstep(.20,.60,hot));
         flame=mix(flame,vec3(3.6,2.1,.69),smoothstep(.60,.99,hot));
         vec3 colour=mix(soot,flame,smoothstep(.24,.54,hot));
@@ -134,7 +151,7 @@
       #include <encodings_fragment>
     }`;
 
-  function volumePool(T,scene,random){
+  function volumePool(T,scene,random,groundHeight){
     const data=new Uint8Array(256*256*4);
     for(let i=0;i<data.length;i+=4)data[i]=Math.floor(random()*256);
     for(let y=0;y<256;y++)for(let x=0;x<256;x++)
@@ -145,7 +162,7 @@
     const geo=new T.SphereGeometry(1.025,24,16),view=new T.Vector3();
     function createVolume(fire){
       const u={age:{value:0},field:{value:field},seed:{value:0},fade:{value:1},
-        wind:{value:0},fragmentFire:{value:0},
+        wind:{value:0},fragmentFire:{value:0},blast:{value:0},
         lightDir:{value:new T.Vector3(.5,.8,.34).normalize()},
         floorY:{value:-1},samples:{value:24},detail:{value:1}};
       const mesh=new T.Mesh(geo,new T.ShaderMaterial({vertexShader:vertex,fragmentShader:fragment,
@@ -247,6 +264,7 @@
       p.u.age.value=0;p.u.fade.value=1;p.u.seed.value=random()*75;
       p.u.samples.value=[12,22,32,44][rank];p.u.detail.value=rank;
       p.u.floorY.value=ground?-.015:-1;
+      p.u.blast.value=ground?2:1;
     }
     function update(dt,camera,wind,reduced){
       camera.getWorldPosition(view);
@@ -257,6 +275,7 @@
         const duration=p.piece?.timber?p.piece.life:p.piece?7+13*p.piece.size:burnTime;
         if(t>=duration-1e-6){mesh.visible=false;p.piece=null;continue;}
         if(p.piece)p.piece.mesh.getWorldPosition(p.origin);
+        else p.origin.y=groundHeight(p.origin.x,p.origin.z);
         const strength=1-T.MathUtils.smoothstep(t,duration-4,duration);
         const size=p.piece ? .16+p.piece.size*.28 : 1;
         const scale=(.6+1.07*strength)*size,dist=view.distanceTo(p.origin);
@@ -285,7 +304,7 @@
         p.drift+=dt*wind*rise;
         mesh.position.copy(p.origin);
         mesh.position.x+=p.drift;mesh.position.z+=p.drift*.37;
-        mesh.position.y+=p.gain*((p.ground?.77:.22)*rise+.71*t);
+        mesh.position.y+=p.gain*((p.ground?1.06:.34)*rise+.79*t);
         mesh.scale.setScalar(scale);
         const dist=view.distanceTo(mesh.position)/scale;
         faceCamera(mesh,dist);
@@ -303,12 +322,8 @@
     let seed=7628,shock=0,heatAge=1;
     const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
     const heatPoint=new T.Vector3(),screen=new T.Vector3();
-    const particles=[],chips=[],rings=[];
-    const volumes=volumePool(T,scene,random);
-    const ember=new T.IcosahedronGeometry(1,0);
-    const pebble=new T.MeshBasicMaterial({color:0x26170c});
-    const leaves=new T.MeshBasicMaterial({color:0x49621c});
-    const hot=new T.MeshBasicMaterial({color:0xff7814,toneMapped:false});
+    const particles=[];
+    const volumes=volumePool(T,scene,random,environment.groundHeight);
     function slot(mesh){
       mesh.visible=false;mesh.raycast=()=>{};scene.add(mesh);
       return {mesh,v:new T.Vector3(),age:0};
@@ -316,14 +331,6 @@
     for(let i=0;i<28;i++){
       const m=new T.Sprite(new T.SpriteMaterial({map:smoke,transparent:true,depthWrite:false,toneMapped:false}));
       m.name='grom-cloud';particles.push(slot(m));
-    }
-    for(let i=0;i<60;i++){
-      const m=new T.Mesh(ember,hot);m.name='grom-fragment';chips.push(slot(m));
-    }
-    for(let i=0;i<3;i++){
-      const m=new T.Mesh(new T.RingGeometry(.87,1,52),new T.MeshBasicMaterial({
-        transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide,color:0xdfb07b}));
-      m.name='grom-wave';m.rotation.x=-Math.PI/2;rings.push(slot(m));
     }
     // Thin emissive streaks use a soft alpha edge and follow projected motion.
     const sparks=Array.from({length:24},()=>{
@@ -342,11 +349,11 @@
       for(let i=0;i<[3,6,9][rank];i++){
         const s=sparks.find(p=>!p.mesh.visible);if(!s)break;
         const angle=phase+i*2.4,speed=2.9+random()*4.7;
-        s.age=0;s.life=.14+random()*.2;s.floor=floor;
+        s.age=0;s.life=.14+random()*.2;s.floor=floor;s.width=0;
         s.v.set(Math.cos(angle)*speed,random()*7.2-2.7,Math.sin(angle)*speed);
         s.mesh.position.copy(point);s.mesh.scale.set(.028,.028,1);
         s.mesh.material.color.setRGB(2.4,1.35,.42);
-        s.mesh.material.opacity=reduced?.38:1;s.mesh.visible=true;
+        s.mesh.material.rotation=0;s.mesh.material.opacity=reduced?.38:1;s.mesh.visible=true;
       }
       if(soil&&rank&&point.y-floor<.73){
         const rain=environment.weather().rainAmount();
@@ -366,18 +373,19 @@
       m.material.rotation=t;m.material.opacity=p.opacity;m.visible=true;
       m.material.color.setHex(0x795335);m.scale.set(.86*scale,.34*scale,1);m.renderOrder=6;
     }
-    function fleck(point,mat,velocity,life,scale){
-      const p=chips.find(x=>!x.mesh.visible);if(!p)return;
-      p.v.copy(velocity);p.age=0;p.life=life;p.size=scale;
-      const m=p.mesh;m.position.copy(point);m.material=mat;
-      m.scale.set(scale,scale*.52,scale*1.6);m.rotation.set(0,random()*6,random()*6);m.visible=true;
+    function streak(point,velocity,life,width){
+      const s=sparks.find(p=>!p.mesh.visible);if(!s)return;
+      s.v.copy(velocity);s.age=0;s.life=life;s.width=width;
+      s.floor=environment.groundHeight(point.x,point.z);
+      const m=s.mesh;m.position.copy(point);m.scale.set(width,width,1);
+      m.material.color.setRGB(1.7,.74,.21);m.material.opacity=.88;m.material.rotation=0;m.visible=true;
     }
     const direction=new T.Vector3();
     function kick(point,axis){
       shock=.14;
       for(let i=0;i<7;i++){
         direction.set(random()-.5,random()-.5,random()-.5).multiplyScalar(3).addScaledVector(axis,3+random()*5);
-        fleck(point,hot,direction,.09+random()*.14,.009);
+        streak(point,direction,.07+random()*.09,.013);
       }
     }
     // Bounded debris uses shared geometry and the same game clock as the fire.
@@ -400,7 +408,16 @@
       if(vertices.getY(i)>0)vertices.setY(i,.5+.093*Math.sin(5*a));
     }
     bark.computeVertexNormals();
-    const debris=[plank,stone,bark].map(geometry=>{
+    // Distort a shared clod in local space. All coincident vertices get
+    // the same offset, so rotating fragments never expose open seams.
+    const clod=new T.IcosahedronGeometry(.52,1),soil=clod.attributes.position;
+    for(let i=0;i<soil.count;i++){
+      const x=soil.getX(i),y=soil.getY(i),z=soil.getZ(i);
+      const s=.85+.21*Math.sin(x*17+y*21-z*13)+.18*Math.cos(11*x+9*z);
+      soil.setXYZ(i,(x+.33*y)*s,y*s,(z-.29*x)*s);
+    }
+    clod.computeVertexNormals();
+    const debris=[plank,stone,bark,clod].map(geometry=>{
       const batch=new T.InstancedMesh(geometry,new T.MeshLambertMaterial(),capacity);
       if(geometry===bark)ForestHunter.assets.bindSurface(T,batch.material,'bark',{wet:1});
       // r128 sizes instanceColor from the active count on the first write.
@@ -415,7 +432,7 @@
     let cursor=0;
     function cinder(point,t){
       direction.set(.22+.36*Math.sin(29*t),1.6+1.5*random(),.38*Math.cos(34*t));
-      fleck(point,hot,direction,.48+random()*.72,.012+random()*.01);
+      streak(point,direction,.27+random()*.31,.018);
     }
     function collapseDust(centre){
       const rain=environment.weather().rainAmount();
@@ -452,26 +469,23 @@
     }
     function shakeCrown(point,radius){
       const rain=environment.weather().rainAmount();
-      for(let i=0;i<22;i++){
-        const a=i*2.39996;
-        if(i<7)dust(point,a,rain);
-        direction.set(Math.cos(a)*radius,random()*3.5+.7,Math.sin(a)*radius);
-        fleck(point,leaves,direction,1.6+random(),.038+random()*.09);
-      }
+      for(let i=0;i<7;i++)dust(point,i*2.39996,rain,Math.min(1,radius*.37));
     }
     function wreck(centre,kind){
       const building=kind==='gazebo'||kind==='tent';
-      const rock=kind==='stone';
+      const rock=kind==='stone',timber=kind==='wood';
       const count=building?36:10;
       for(let i=0;i<count;i++){
         const p=rubble[cursor++%rubble.length],m=p.mesh;
         const a=i*2.4+random()*.5,dx=Math.sin(a),dz=Math.cos(a);
         const radius=random()*(building?3.5:rock?.62:.35);
         const size=.5+random()*.75;
-        p.tree=null;p.batch=debris[rock?1:0];
-        if(rock)m.scale.set(.55*size,.44*size,.62*size);
+        p.tree=null;p.batch=debris[timber?2:rock?1:0];
+        // Reuse the tapered bark mesh for splinters from a fallen trunk.
+        if(timber)m.scale.set(.026*size,(.15+.09*(i%4))*size,.043*size);
+        else if(rock)m.scale.set(.55*size,.44*size,.62*size);
         else m.scale.set(size*(building?2.45:.76),.12*size,size*.28);
-        p.color.setHex(rock?0x76746a:i%4===0?0x382a20:0x835338);
+        p.color.setHex(timber?(i%3?0x644127:0xc48c54):rock?0x76746a:i%4===0?0x382a20:0x835338);
         p.color.multiplyScalar(.47+random()*.58);
         m.position.set(centre.x+dx*radius,centre.y+.3+random()*(building?3.2:.6),centre.z+dz*radius);
         m.rotation.set(0,a,0);m.visible=true;
@@ -480,25 +494,44 @@
         p.age=0;p.rest=false;p.spin=(random()-.5)*8;
       }
     }
+    // Soil and bark tumble under gravity, lit by the scene. The same
+    // instanced batches serve every impact, including rapid follow-up shots.
+    function eject(point,ground,rank,rain){
+      const phase=random()*6.28;
+      for(let i=0;i<(ground?6+rank*5:3+rank*2);i++){
+        const p=rubble[cursor++%capacity],m=p.mesh;
+        const a=phase+i*2.4+random()*.4,x=Math.cos(a),z=Math.sin(a);
+        const size=.04+.105*random()**2,speed=2+random()*5;
+        p.batch=debris[ground?3:2];p.tree=null;p.age=26+random();p.rest=false;p.spin=6+random()*13;
+        m.position.copy(point);m.position.y+=.04;
+        m.rotation.set(a,random()*6,0);m.visible=true;
+        if(ground){
+          m.scale.set(size*1.18,size*.62,size*(.52+random()*.47));
+          p.color.setHex(i%3?0x2d1f15:0x51412e).multiplyScalar((.54+.43*random())*(1-.45*rain));
+          p.v.set(x*speed,1.5+random()*5.6,z*speed);
+        }else{
+          m.scale.set(size*.21,size*(1.9+random()*1.8),size*.12);
+          p.color.setHex(i%4?0x4f301e:0xc49158);
+          p.v.set(x*speed,random()*7-1,z*speed);
+        }
+      }
+    }
     function burst(point,ground,rank,tree,secondary=false,firePoint=point){
       const rain=environment.weather().rainAmount();
       volumes.start(point,ground,rank,rain,secondary);
       if(!secondary&&firePoint)volumes.ignite(firePoint,rank);
       if(!rank)return;
+      if(ground||tree)eject(point,ground,rank,rain);
       if(ground){
         const phase=random()*6;
-        for(let i=0;i<rank*3+4;i++)dust(point,i*2.39996+phase,rain);
-        const ring=rings.find(r=>!r.mesh.visible)||rings[0];
-        ring.age=0;ring.mesh.position.copy(point);ring.mesh.position.y+=.045;
-        ring.mesh.scale.setScalar(.32);ring.mesh.material.opacity=.31;ring.mesh.visible=true;
+        for(let i=0;i<rank*3+4;i++)dust(point,i*2.39996+phase,rain,.65+random()*.68);
       }
       environment.weather().ripple(point);
       if(rank===3){heatPoint.copy(point);heatAge=0;}
-      for(let i=0;i<8+rank*8;i++){
-        const t=i*2.4,s=1.5+random()*6;
-        direction.set(Math.cos(t)*s,random()*6+2,Math.sin(t)*s);
-        const leaf=(tree||ground)&&i%4===0,coal=!leaf&&i%2===1;
-        fleck(point,leaf?leaves:coal?hot:pebble,direction,coal?1+random()*8:2.5,coal?.024:.036+random()*.06);
+      for(let i=0;i<3+rank*3;i++){
+        const t=i*2.4+random()*.46,s=6+random()*9;
+        direction.set(Math.cos(t)*s,random()*9+(ground?1:-3),Math.sin(t)*s);
+        streak(point,direction,.19+random()*.25,.022+random()*.017);
       }
     }
     function update(dt,camera,reduced){
@@ -522,6 +555,13 @@
         if(t>=1||m.position.y<s.floor){m.visible=false;continue;}
         const v=projected.copy(s.v).transformDirection(camera.matrixWorldInverse);
         m.material.rotation=Math.atan2(v.y,v.x);
+        if(s.width){
+          const speed=s.v.length()*.027*Math.hypot(v.x,v.y);
+          m.material.opacity=(1-t*t)*(reduced?.28:.89);
+          m.material.color.setRGB(1.7,.75-.6*t,.19*(1-t));
+          m.scale.set(s.width+speed*(1-t),s.width*(1-.63*t),1);
+          continue;
+        }
         m.material.opacity=(1-t*t)*(reduced?.38:1);
         m.material.color.setRGB(2.4,1.35-t*1.05,.42*(1-t));
         m.scale.set(.035+.27*Math.hypot(v.x,v.y)*(1-t),.035*(1-.65*t),1);
@@ -557,27 +597,6 @@
       for(const batch of debris){
         batch.visible=batch.count>0;
         if(batch.visible)batch.instanceColor.needsUpdate=batch.instanceMatrix.needsUpdate=true;
-      }
-      for(const p of chips){
-        const m=p.mesh;if(!m.visible)continue;
-        const t=(p.age+=dt)/p.life;
-        if(t>=1){m.visible=false;continue;}
-        if(p.v.lengthSq()>0){
-          p.v.y-=dt*(m.material===leaves?7:13);
-          m.position.addScaledVector(p.v,dt);m.rotation.x+=dt*8;
-          const floor=environment.groundHeight(m.position.x,m.position.z)+p.size*.4;
-          if(m.position.y<floor&&p.v.y<0){
-            m.position.y=floor;
-            if(m.material===hot||Math.abs(p.v.y)<2)p.v.set(0,0,0);
-            else{p.v.multiplyScalar(.32);p.v.y*=-1;}
-          }
-        }
-        m.scale.multiplyScalar(1-Math.min(1,dt*3)*Math.max(0,t-.5));
-      }
-      for(const r of rings)if(r.mesh.visible){
-        const t=(r.age+=dt)/.49;
-        if(t>=1){r.mesh.visible=false;continue;}
-        r.mesh.scale.setScalar(.32+6*Math.sqrt(t));r.mesh.material.opacity=.31*(1-t)**2;
       }
     }
     return {kick,burst,impact,update,wreck,snapTree,shakeCrown,collapseDust,cinder,debris,ignitePieces:volumes.ignitePieces,forgetPieces:volumes.forgetPieces,syncLight:volumes.syncLight,shake:()=>shock*.082*Math.sin(shock*98)};

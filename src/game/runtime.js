@@ -19,7 +19,7 @@ if(!ForestHunter?.core||!ForestHunter?.game||!ForestHunter?.ai||!ForestHunter?.w
 }
 const {readJson,writeJson}=ForestHunter.core;
 const {createHuntContract,advanceHuntContract,initRuntimeCache,TREE_CELL_SIZE,TREE_MOVEMENT_RADIUS,createTreeSpatialIndex}=ForestHunter.game;
-const {CFG,playerMoveSpeed,pointerLockChangeIntent,createEnvironmentSystem,createUpgradeCatalog,canOfferUpgrade,upgradeCardCount,advanceXpState,SHOP_PRICES,SHOP_AMMO,killPoints,killStreakPoints,killXpReward,killCash,shopOffer,createShopStock,restockShop,stockOffer,shopPurchaseQuote,createShopCart,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,shopReputationDiscount,SHOP_TROPHIES}=ForestHunter.game;
+const {CFG,playerMoveSpeed,pointerLockChangeIntent,createEnvironmentSystem,mastery,GEAR,magazineStats,applyGear,advanceXpState,SHOP_PRICES,SHOP_AMMO,killPoints,killStreakPoints,killXpReward,killCash,shopOffer,createShopStock,restockShop,stockOffer,shopPurchaseQuote,createShopCart,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,shopReputationDiscount,SHOP_TROPHIES}=ForestHunter.game;
 const {DIFFICULTIES,BOAR_VARIANTS,BS,findBoarRoute,boarStrikeFacesPlayer,canJoinAttack,queueMovementDecision,chargeSpeed,chooseVariant,boarCap,visitSpawnCandidates,rollBoarStats,stepBoarState}=ForestHunter.ai;
 const {WDEFS,AMMO_COLORS,AMMO_NAMES,createWeapon,requiresAim,weaponFireGate,rollShotDamage,shotSpread,beginReloadState,reloadProgress,stepReloadFrame,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate,processPelletContacts,isStalePelletContact,reloadCueNames,rayCircleDistanceXZ,solidCircleStop,insideWall,shopWallStop,convexSupportGapXZ,convexSupportSweepFractionXZ}=ForestHunter.weapons;
 const {createAudioSystem}=ForestHunter.audio;
@@ -56,7 +56,8 @@ function applyGameLanguage(language){
   for(const s of shops){ForestHunter.assets.updateShopSigns(s.mesh,language,shopName(s.id));updateShopStockLabels(s);}
   sceneDirty=true;
   updateShopHud();if(shopOpen)renderShop();updateNavigator();updateShopInteraction();
-  if(gameStarted&&gamePaused&&!gameOver)menu.pauseStats(P,SETTINGS.difficulty,runSeconds,runContracts);
+  if(gameStarted&&gamePaused&&!gameOver){menu.pauseStats(P,SETTINGS.difficulty,runSeconds,runContracts);renderHuntLog(false);}
+  if(gameOver)renderHuntLog(true);
 }
 let runSeconds=0,runContracts=0,ownedUpgrades=[],lockPending=false,lockTimer=0,previewCamera=null,previewClock=0,lastPreviewFrame=0;
 let unlimitedArsenalActive=false;
@@ -64,7 +65,8 @@ const shops=[],shopWalls=[];let shopInteriorLight=null,shopLightSite=null;
 const SHOP_DOOR_WIDTH=1.55,SHOP_DOOR_ANGLE=Math.PI/2,SHOP_DOOR_SPEED=2.8;
 const _doorLocalBox=new THREE.Box3(new THREE.Vector3(0,0,-.20),new THREE.Vector3(SHOP_DOOR_WIDTH,3.15,.20));
 let gpsVisual=null,gpsRequested=false,gpsAmount=0,gpsCamp=-1;
-let shopOpen=false,activeShop=null,navigatorTarget=0,shopCategory="all",shopQuery="",shopReceipt="",shopQuantities=new Map();
+let shopOpen=false,activeShop=null,navigatorTarget=0;
+let shopCatalog=null;
 const shopCart=createShopCart();
 const shopHistory=[];let shopHistorySequence=0;
 const SHOP_HISTORY_LIMIT=100;
@@ -83,7 +85,7 @@ let jumpQueued=false, spawnTimer=0, lastHeadshotShot=-1;
 let contract=null, lastContractId='', contractSerial=0;
 let shootableProps=[], _propMeshes=[], deployables=[];
 let upgradeCountdownToken=0, upgradeChoiceArmed=false;
-let sunLight=null, environment=null;
+let sunLight=null, environment=null, huntField=null;
 let deathCinematic=null, lockRequestId=0, lockViaEscape=false, unlockedResume=false, nativeUnlockAt=-Infinity;
 let viewBobTime=0, viewBobX=0, viewBobY=0, weaponSwayX=0, weaponSwayY=0;
 const VISUAL_MAX={grass:1800,dust:280};
@@ -154,12 +156,13 @@ const P = {
   damageGrace:0, lastDamageSource:null,
 };
 
-const UPGRADES=createUpgradeCatalog({
-  getPlayer:()=>P,
-  getConfig:()=>CFG,
-  onRadar:()=>activateRadar(),
-  onArmorEnabled:()=>{const el=document.getElementById('armor-text');if(el)el.style.display='block';}
-});
+const hunt=P.hunt=mastery.create();
+const huntUi=ForestHunter.ui.mastery;
+const huntEnglish=()=>menu.prefs.language==='en';
+const huntText=(ru,en)=>huntEnglish()?en:ru;
+function renderHuntLog(final){
+  huntUi.log(document.getElementById(final?'hunt-report':'hunt-pause'),hunt,huntEnglish(),final,P,menu.prefs);
+}
 
 // ===== AUDIO =====
 const audio=createAudioSystem(()=>SETTINGS.volume);
@@ -204,9 +207,11 @@ const FX = {
     ForestHunter.assets.withVisualRandom(()=>{
       this.initRocketFX();
       this.blast=ForestHunter.assets.createGromEffects(THREE,scene,environment,makeSmokeTexture());
+      // Decode the two shared maps before the herd appears on a quick start.
+      ForestHunter.assets.prepareBoarCoat(THREE,renderer);
     });
     this.bulletBlood=ForestHunter.assets.createBulletBlood(THREE,scene,(x,z)=>environment.groundHeight(x,z));
-    this.surfaceImpact=ForestHunter.assets.createSurfaceImpacts(THREE,scene,(x,z)=>environment.groundHeight(x,z));
+    this.surfaceImpact=ForestHunter.assets.createSurfaceImpacts(THREE,scene,(x,z)=>environment.groundHeight(x,z),renderer);
     // Pre-create particle pool
     const geo=new THREE.SphereGeometry(0.07,4,3);
     for(let i=0;i<60;i++){
@@ -269,9 +274,9 @@ const FX = {
     const warm=new THREE.Scene();
     warm.fog=scene.fog;
     scene.traverseVisible(o=>{if(o.isLight)warm.children.push(o);});
-    warm.children.push(this.muzzleMeshPool[0].mesh,this.muzzleSmokePool[0].mesh,
+    warm.children.push(this.muzzleMeshPool[0].mesh,this.muzzleSmokePool[0].mesh,this.tracerPool[0].mesh,
       this.rocketModels[0],this.rocketGlows[0].mesh,this.smokePool[0].mesh,this.pool[0].mesh);
-    for(const name of ['grom-volume','grom-fire','grom-wave','grom-cloud','grom-fragment','upgrade-spark']){
+    for(const name of ['grom-volume','grom-fire','grom-cloud','upgrade-spark','boar-contact-shadows']){
       const sample=scene.getObjectByName(name);
       if(sample)warm.children.push(sample);
     }
@@ -280,11 +285,13 @@ const FX = {
     this.surfaceImpact.prepare(warm);
     const transient=new Set([...this.flashPool,...this.explosionLightPool].map(f=>f.light));
     transient.add(shopInteriorLight);
-    // The main post-processing target and direct rendering both use sRGB.
-    // Extra light counts correspond to a shot, combined FX and burst/tail.
-    const counts=SETTINGS.quality==='low'?[0,1,2]:[0,1,2,7,3];
+    // Both cameras use the same light layout at rest and during a shot.
+    // Count only permanent lights, even on a quality change mid-flash.
+    scene.userData.forestIdlePoints=warm.userData.forestIdlePoints=
+      warm.children.filter(o=>o.isPointLight&&!transient.has(o)&&o.layers.test(camera.layers)).length;
+    const counts=SETTINGS.quality==='low'?[1,2]:[1,2,7,3];
     this.preparation=renderer.prepareForestPrograms?.(scene,camera,
-      [...warm.children.filter(o=>!o.isLight),this.shellPool[0].mesh],transient,counts);
+      [...warm.children.filter(o=>!o.isLight),this.shellPool[0].mesh],transient,counts,!gameStarted);
     if(!this.preparation&&previous?.endsWith('-'+renderer.shadowMap.enabled)!==true)renderer.compile(warm,camera);
   },
   initRocketFX(){
@@ -382,6 +389,9 @@ const FX = {
     f.active=true;f.duration=f.life=rocket?.071:reduced?.029:.049;f.rocket=rocket;
     if(rocket&&!reduced)this.rocketBurst(pos,true);
     const fm=this.muzzleMeshPool.find(x=>!x.active)||this.muzzleMeshPool[0];
+    // A click can arrive just before the next simulation step. Its elapsed
+    // interval predates this flash, which must reach the screen at least once.
+    f.createdFrame=fm.createdFrame=weaponType==='sniper'?renderer.info.render.frame:-1;
     const axis=direction||camera.getWorldDirection(this.flashDirection);
     const seed=rocket?P.shotCount*2.39:variant*19.0;
     const steps=low||reduced?8:SETTINGS.quality==='medium'?12:16;
@@ -508,9 +518,11 @@ const FX = {
     f.light.position.copy(pos);f.light.visible=true;f.light.intensity=f.brightness;
   },
   explosion(pos,compact=false,rocket=false){
+    // Keep the legacy pool's occupancy and random draws for reproducible
+    // combat. Only the material-specific Grom ejecta render for rockets.
     for(let i=0;i<20;i++){
       const p=this._get(); if(!p)break;
-      p.mesh.visible=true; p.mesh.position.copy(pos);
+      p.mesh.visible=!rocket; p.mesh.position.copy(pos);
       p.mesh.material.color.setHex(compact?(i<9?0xeeb15a:0x795334):(i<10?0xff6600:0xff2200));
       p.mesh.scale.setScalar(compact?.32+i%4*.11:1);
       p.vel.set((Math.random()-.5)*14,Math.random()*10+2,(Math.random()-.5)*14);
@@ -550,6 +562,7 @@ const FX = {
     if(!gamePaused&&!gameOver)advanceArrows(dt);
     for(const f of this.flashPool){
       if(!f.active)continue;
+      if(f.createdFrame===renderer.info.render.frame){f.createdFrame=-1;continue;}
       f.life-=dt;
       if(f.life<=0){f.light.intensity=0;f.light.visible=false;f.active=false;}
       else f.light.intensity=f.brightness*(f.life/f.duration)**1.8;
@@ -562,6 +575,7 @@ const FX = {
     }
     for(const f of this.muzzleMeshPool){
       if(!f.active)continue;
+      if(f.createdFrame===renderer.info.render.frame){f.createdFrame=-1;continue;}
       f.life-=dt;
       const uniforms=f.mesh.material.uniforms;
       if(f.life<=0){f.mesh.visible=false;uniforms.strength.value=0;f.active=false;}
@@ -754,6 +768,14 @@ function addWeapon(type,assistanceOnly=false,prepared=null){
   if(P.magBonus>0)w.magazine=Math.round(w.baseMag*(1+P.magBonus));
   w.assistanceOnly=assistanceOnly;
   w.model=w.model||wmodel(type);w.model.visible=P.weapons.length===0;camera.add(w.model);
+  if(type==='sniper'){
+    renderer.includeForestActors?.(w.model.children);
+    // The rifle starts hidden in the full arsenal. Upload its shared maps
+    // once, before equip + aim can land in the same frame.
+    const maps=new Set();
+    w.model.traverse(o=>{if(o.material?.map?.image)maps.add(o.material.map);});
+    for(const map of maps)renderer.initTexture(map);
+  }
   P.weapons.push(w);
   return w;
 }
@@ -1121,8 +1143,8 @@ class Boar{
 
   noticesPlayer(toP,dist,dt){
     if(!this.foraging)return dist<this.alertRadius;
-    const heard=this.lastNoise!==P.shotCount;
-    this.lastNoise=P.shotCount;
+    const heard=this.lastNoise!==P.shotCount&&hunt.quietShot!==P.shotCount;
+    if(hunt.quietShot!==P.shotCount)this.lastNoise=P.shotCount;
     if(dist<10||(heard&&dist<this.hearRadius))return true;
     if(dist<24&&shopSheltered(playerObj.position))return true;
     if(dist<30&&P.onGround&&actionActive('run')&&
@@ -1216,13 +1238,15 @@ class Boar{
     const patrolDistance=this.patrolTarget
       ? Math.hypot(this.patrolTarget.x-this.mesh.position.x,this.patrolTarget.z-this.mesh.position.z)
       : Infinity;
-    const intercept=trackBoarTarget(this,pp,toLen,dt);
-    const approach=pursuitWaypoint(this,pp,dist,dt);
+    const speed=this.speed*(this.slowUntil>runSeconds?1-this.slowRate:1);
+    const lured=this.lureUntil>runSeconds;
+    const intercept=lured?null:trackBoarTarget(this,pp,toLen,dt);
+    const approach=lured?routeBoar(this,this.lure,dt,false):pursuitWaypoint(this,pp,dist,dt);
     if(!approach?.ram)this.ram=null;
     if(approach&&this.state===BS.CHARGE){this.state=BS.CHASE;this.chargeT=0;}
     const decision=stepBoarState({
       state:this.state,idleT:this.idleT,alertTimer:this.alertTimer,
-      chargeCooldown:approach?Math.max(this.chargeCooldown,dt+.2):this.chargeCooldown,chargeT:this.chargeT,attackCooldown:this.attackCooldown,
+      chargeCooldown:approach||this.noCharge>runSeconds?Math.max(this.chargeCooldown,dt+.2):this.chargeCooldown,chargeT:this.chargeT,attackCooldown:this.attackCooldown,
       isBoss:this.isBoss,attackRange:this.attackRange,alertRadius:this.alertRadius
     },{
       distance:approach?Math.max(dist,this.attackRange+1.1):dist,canAttack:!cooling&&!this.ramRecovery&&canBoarAttack(this,pp),
@@ -1263,7 +1287,7 @@ class Boar{
     }else if(cooling){
       this.braking=Math.max(0,this.braking-dt);
       decision.action='brake';
-      const remaining=chargeSpeed(this.speed,this.variantKey)*this.braking*1.72*dt;
+      const remaining=chargeSpeed(speed,this.variantKey)*this.braking*1.72*dt;
       if(remaining>0&&!moveBoarSafely(this,this.chargeDir,remaining,{radius:0},pp))this.braking=0;
     }else if(approach&&this.state===BS.CHASE){
       if(approach.backstep){
@@ -1280,7 +1304,7 @@ class Boar{
         if(length>=.035){
           const aligned=steerBoar(this,pp,dir,dt,this.isBoss?4.1:6.4);
           if(aligned>.995){
-            const step=Math.min(this.speed*dt,length)/length;
+            const step=Math.min(speed*dt,length)/length;
             const dx=(approach.x-startX)*step,dz=(approach.z-startZ)*step;
             const free=boarWorldContactFraction(this,pp,dx,dz,boarSolidExtra(this));
             root.position.x+=dx*free;root.position.z+=dz*free;
@@ -1292,12 +1316,12 @@ class Boar{
     }else if(decision.action==='patrol'&&this.patrolTarget){
       const waypoint=routeBoar(this,this.patrolTarget,dt,false);
       const dir=new THREE.Vector3(waypoint.x-startX,0,waypoint.z-startZ);
-      const pace=Math.min(1.74,this.speed*.32)*steerBoar(this,pp,dir,dt,2.4);
+      const pace=Math.min(1.74,speed*.32)*steerBoar(this,pp,dir,dt,2.4);
       moveBoarSafely(this,dir,pace*dt,null,pp);
     }else if(decision.action==='chase'&&toLen>0.01){
       const pursuit=intercept||toP;
       const remaining=pursuit.length();
-      const pace=this.speed*steerBoar(this,pp,pursuit,dt,this.isBoss?3.9:6.4);
+      const pace=speed*steerBoar(this,pp,pursuit,dt,this.isBoss?3.9:6.4);
       moveBoarSafely(this,pursuit,Math.min(pace*dt,remaining),null,pp);
     }else if(decision.action==='turn'||decision.action==='alert'){
       if(toLen>.01){
@@ -1326,7 +1350,7 @@ class Boar{
       }
       decision.action='chargeWindup';
     }else if(decision.action==='chargeMove'){
-      const chSpd=chargeSpeed(this.speed,this.variantKey);
+      const chSpd=chargeSpeed(this.speed,this.variantKey)*(this.slowUntil>runSeconds?1-this.slowRate:1);
       // Resolve an already-reached target before translating. Otherwise
       // sweep the same attack range along each valid movement candidate.
       // In particular, never compute knockback from the far side of a
@@ -1343,19 +1367,28 @@ class Boar{
         struck=boarStrikeFacesPlayer(pp.x-root.position.x,pp.z-root.position.z,Math.atan2(this.chargeDir.x,this.chargeDir.z),this.isBoss)
           &&boarStrikeClear(root.position,pp);
         if(struck){
-          playerTakeDmg(this.damage*2.1,root.position,true);
-          playerKnockback(root.position,this.isBoss?9.0:6.8,this.isBoss?17:12.5);
+          if(!playerTakeDmg(this.damage*2.1,root.position,true))
+            playerKnockback(root.position,this.isBoss?9.0:6.8,this.isBoss?17:12.5);
         }else this.braking=.25;
         this.state=BS.CHASE;
         this.chargeT=0;
       }
       if(decision.chargeExpired&&!struck)this.braking=.26;
+      if(hunt.owned.dodge&&!struck){
+        const dx=root.position.x-startX,dz=root.position.z-startZ;
+        const t=THREE.MathUtils.clamp(((pp.x-startX)*dx+(pp.z-startZ)*dz)/(dx*dx+dz*dz||1),0,1);
+        if(Math.hypot(startX+t*dx-pp.x,startZ+t*dz-pp.z,dy)<=3)this.nearMiss=true;
+        if(this.nearMiss&&this.state!==BS.CHARGE&&boarStrikeClear(root.position,pp)){
+          mastery.evade(hunt,runSeconds);addFeed(gameMessage('huntEvade'));
+        }
+      }
     }
     if(decision.attack&&boarStrikeClear(root.position,pp)){
-      playerTakeDmg(this.damage,root.position,true);
-      playerKnockback(root.position,this.isBoss?7.0:5.0,this.isBoss?15:10.5);
+      if(!playerTakeDmg(this.damage,root.position,true))
+        playerKnockback(root.position,this.isBoss?7.0:5.0,this.isBoss?15:10.5);
       struck=true;
     }
+    if(this.state!==BS.CHARGE||decision.captureChargeDirection)this.nearMiss=false;
     if(struck||decision.action==='miss'){
       this.lungeTime=.16;
       if(this.head)this.head.position.z=this.headBaseZ+.18;
@@ -1397,7 +1430,7 @@ class Boar{
     const cause=this.lastHitMeta.weaponType;
     const bullet=shot&&FX.bulletBlood.supports(cause);
     this.startFlash();
-    this.braking=0;this.foraging=false;
+    this.braking=0;this.foraging=false;this.lureUntil=0;
     if(pt&&this.visual){
       const local=this.mesh.worldToLocal(pt.clone());
       this.visual.flinch(local,bullet?Math.min(1,.48+amt/280):1.23);
@@ -1408,6 +1441,7 @@ class Boar{
     if(!this.trappedBy){this.state=BS.CHASE;this.chargeT=0;}
     this.chargeCooldown=Math.min(this.chargeCooldown,0.55);
     boars.forEach(b=>{
+      if(meta?.silent&&b.foraging&&horizontalDistanceSq(b.mesh.position,this.mesh.position)>meta.silent**2)return;
       if(b!==this&&!b.dead&&!b.dying&&!b.removed&&!b.trappedBy&&horizontalDistanceSq(b.mesh.position,this.mesh.position)<this.hearRadius*this.hearRadius){
         b.state=BS.CHASE;
         b.chargeCooldown=Math.min(b.chargeCooldown,1.0);
@@ -1429,9 +1463,10 @@ class Boar{
     _boarMeshes=_boarMeshes.filter(m=>m.userData.boar!==this);
     if(this.radarDot)this.radarDot.visible=false;
     this.updateFlash(1);
+    huntField.onKill(this);
     const awarded=registerKill(this);
     sobolSound('die',this.mesh.position,.95);
-    if(P.vampHeal>0)P.hp=Math.min(P.maxHp,P.hp+P.vampHeal);
+    if(this.lastHitMeta.headshot)mastery.refill(hunt,P.weapons.find(w=>w.type===this.lastHitMeta.weaponType),unlimitedArsenalActive,runSeconds);
 
     const xpReward=killXpReward(this);
     grantXP(xpReward,!this.isBoss);
@@ -2114,19 +2149,41 @@ function createDeathBlood(pos,isBoss){
   const size=isBoss?5.4:2.8;
   const geo=new THREE.PlaneGeometry(size,size,20,20);
   geo.rotateX(-Math.PI/2);
-  const vertices=geo.attributes.position;
-  const base=walkSurfaceHeight(pos.x,pos.z);
-  for(let i=0;i<vertices.count;i++){
-    const x=pos.x+vertices.getX(i),z=pos.z+vertices.getZ(i);
-    vertices.setY(i,walkSurfaceHeight(x,z)-base+.028);
-  }
-  vertices.needsUpdate=true;
   const mat=new THREE.MeshBasicMaterial({map,transparent:true,opacity:.96,depthWrite:false,alphaTest:.015,
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
   const mesh=new THREE.Mesh(geo,mat);
   mesh.name='boar-death-blood';
-  mesh.position.set(pos.x,base,pos.z);
+  mesh.position.copy(pos);
+  fitGroundStain(mesh);
   return mesh;
+}
+function fitGroundStain(mesh){
+  const pos=mesh.position,vertices=mesh.geometry.attributes.position;
+  pos.y=walkSurfaceHeight(pos.x,pos.z);
+  for(let i=0;i<vertices.count;i++){
+    const x=pos.x+vertices.getX(i),z=pos.z+vertices.getZ(i);
+    vertices.setY(i,walkSurfaceHeight(x,z)-pos.y+.028);
+  }
+  vertices.needsUpdate=true;
+  mesh.geometry.computeBoundingSphere();
+}
+function updateCraterMarks(x,z,radius){
+  // Old world-space marks belong to the surface that just gave way.
+  for(const mesh of scene.children){
+    if(!mesh.visible)continue;
+    if(mesh.name==='boar-death-blood'){
+      if((mesh.position.x-x)**2+(mesh.position.z-z)**2<(radius+3.85)**2)fitGroundStain(mesh);
+    }else if(mesh.name==='surface-impact-mark'&&['ground','mud'].includes(mesh.userData.surface)){
+      const g=mesh.geometry;
+      if(!g.boundingSphere)g.computeBoundingSphere();
+      const p=g.boundingSphere.center;
+      if((p.x-x)**2+(p.z-z)**2<(radius+g.boundingSphere.radius)**2)mesh.visible=false;
+    }
+  }
+  for(const a of arrows)if(a.stuck&&a.ground&&(a.point.x-x)**2+(a.point.z-z)**2<radius*radius){
+    a.point.y=environment.groundHeight(a.point.x,a.point.z);
+    updateEmbeddedArrow(a,0);
+  }
 }
 
 // ===== BOSS SPAWN =====
@@ -2376,7 +2433,7 @@ function shoot(){
 
   P.shotCount++;
   const damageState=rollShotDamage({
-    baseDamage:w.dmg,dmgMult:P.dmgMult,
+    baseDamage:w.dmg,dmgMult:rocketShot?1:P.dmgMult,
     berserker:P.berserker,hp:P.hp,maxHp:P.maxHp,
     deadlyShot:P.deadlyShot,shotCount:P.shotCount,
     critChance:P.critChance
@@ -2385,11 +2442,13 @@ function shoot(){
   const isCrit=damageState.critical;
   if(damageState.deadly)showMsg(gameMessage('deadlyShot'),700);
 
-  const spread=shotSpread(w.spread,P.aiming);
+  const spread=shotSpread(w.spread,P.aiming)*(hunt.hipEnd>runSeconds&&['smg','rifle'].includes(w.type)?.5:1);
   const origin=rc.ray.origin.clone();
   // Delayed impacts in a single volley share their own scoring state across weapon switches.
   const volley=w.type==='crossbow'||hasVisualMagazine(w)?{headshot:false,id:P.shotCount}:null;
   if(hasVisualMagazine(w))volley.offset=mpos.clone().sub(origin);
+  mastery.beginShot(hunt,volley,w.type,runSeconds);
+  if(w.type==='crossbow'&&hunt.owned.quiet)hunt.quietShot=P.shotCount;
   const fire=()=>{
     const d=rc.ray.direction.clone();d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
     doHit(new THREE.Raycaster(origin.clone(),d),dmg,mpos,isCrit,{weaponType:w.type,visualTracer:true,volley});
@@ -2588,7 +2647,12 @@ function advancePellets(dt){
         }
       }
       p.tip.copy(pelletTip);
-      if(done)pellets.splice(pellets.indexOf(p),1);
+      if(done){
+        if(!target||corpse){
+          if(p.type==='smg'&&p.volley.id>hunt.lastHit){hunt.streak=0;hunt.lastHit=p.volley.id;hunt.target=null;}
+        }
+        pellets.splice(pellets.indexOf(p),1);
+      }
     },
     shouldStop:()=>gameOver||gamePaused
   });
@@ -2626,10 +2690,16 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
   const hasBlast=Boolean(opts.explosionRadius&&opts.explosionDmg);
   const bullet=FX.bulletBlood.supports(opts.weaponType);
   const reduced=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
+  const v=opts.volley;
+  const detonate=point=>{
+    if(v?.shell){v.shell=false;explode(point);}
+  };
   if(first.type==='obstacle'){
     const point=obstacle.point;
+    huntField.onStoneOrTree(obstacle,v,opts.weaponType,dmg);
     const destroyed=hasBlast&&opts.weaponType==='bazooka'&&destroyScenery(obstacle,ray.direction);
-    const contact=destroyed||obstacle.receiver?.ruin||(!bullet&&!hasBlast)?null:(obstacle.groundContact?{hit:obstacle.groundContact,kind:'ground'}:
+    const soil=hasBlast&&opts.weaponType==='bazooka'&&obstacle.kind==='ground';
+    const contact=soil||destroyed||obstacle.receiver?.ruin||(!bullet&&!hasBlast)?null:(obstacle.groundContact?{hit:obstacle.groundContact,kind:'ground'}:
       FX.surfaceImpact.find(ray,obstacle.receiver?.section||obstacle.receiver,obstacle.distance,opts.range||130));
     if(opts.visualTracer!==false)FX.tracer(startPos,contact?.hit.point||point,opts.weaponType);
     if(bullet||hasBlast){
@@ -2649,6 +2719,7 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
     }else if(opts.weaponType==='crossbow'){
       if(!reduced)FX.smoke(point,true,0,.24,.42);
     }else FX.impact(point,false);
+    detonate(point);
     if(hasBlast)explode(point,opts.explosionRadius,opts.explosionDmg*0.8,opts.weaponType);
     return contact?.hit.point||point;
   }
@@ -2661,16 +2732,23 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
     else if(opts.weaponType==='smg')snd('smgPing',.52/(1+ray.origin.distanceTo(hit.point)*.045));
     damageProp(prop,dmg,hit.point,!bullet,hasBlast&&opts.weaponType==='bazooka');
     if(hasBlast&&prop.exploded)FX.blast.wreck(hit.point,'barrel');
+    detonate(hit.point);
     if(hasBlast)explode(hit.point,opts.explosionRadius,opts.explosionDmg*0.75,opts.weaponType);
     return;
   }
   if(first.type==='boar'){
     const {hit:h,boar}=liveHit;
     const headshot=userDataUp(h.object,'hitZone')==='head'&&!hasBlast;
-    const dealt=hasBlast&&opts.weaponType==='bazooka'?boar.hp:dmg*(headshot?1.8:1);
+    const base=hasBlast&&opts.weaponType==='bazooka'?boar.hp:dmg*(headshot?1.8:1);
+    const dealt=v&&!hasBlast?mastery.hit(hunt,boar,opts.weaponType,v,headshot,base,runSeconds,h.distance):base;
+    const silent=opts.weaponType==='crossbow'&&hunt.owned.quiet&&boar.hp===boar.maxHp&&dealt>=boar.hp;
+    if(silent)mastery.count(hunt,'quiet');
+    else if(opts.weaponType==='crossbow'&&v&&hunt.quietShot===v.id)hunt.quietShot=null;
     const rocketDirection=hasBlast&&opts.weaponType==='bazooka'?ray.direction.clone():null;
     if(opts.visualTracer!==false)FX.tracer(startPos,h.point,opts.weaponType);
-    boar.takeDmg(dealt,h.point,{headshot,weaponType:opts.weaponType||'unknown',rocketDirection},{hit:h,ray,id:opts.volley?.id});
+    boar.takeDmg(dealt,h.point,{headshot,weaponType:opts.weaponType||'unknown',rocketDirection,
+      silent:silent?(hunt.mastered.quiet?5:12):0},{hit:h,ray,id:v?.id});
+    huntField.afterHit(boar,h.point,ray,v,dealt);
     if(headshot&&(opts.volley?!opts.volley.headshot:lastHeadshotShot!==P.shotCount)){
       if(opts.volley)opts.volley.headshot=true;
       else lastHeadshotShot=P.shotCount;
@@ -2682,7 +2760,7 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
     else if(headshot)showMsg(gameMessage('headshot'),520);
     else if(crit)showMsg(gameMessage('critical'),500);
     if(hasBlast)explode(h.point,opts.explosionRadius,opts.explosionDmg,opts.weaponType,boar,rocketDirection);
-    else if(P.explosive)explode(h.point);
+    else detonate(h.point);
     return;
   }
 
@@ -2718,7 +2796,7 @@ function launchArrow(ray,start,damage,critical,range,shot={}){
 function embedArrow(a,point,anchor,root,kind){
   const animal=kind==='boar';
   a.stuck=true;a.mesh.name='embeddedArrow';a.age=0;
-  a.anchor=anchor;a.root=root;a.animal=animal;
+  a.anchor=anchor;a.root=root;a.animal=animal;a.ground=kind==='ground';
   a.point=point.clone();a.axis=a.ray.direction.clone();
   if(anchor){
     anchor.updateWorldMatrix(true,false);
@@ -2764,13 +2842,15 @@ function advanceArrows(dt){
     const corpse=FX.bulletBlood.hitCorpse(boars,arrowRay.ray,first.distance,true);
     a.distance+=corpse?.distance??first.distance;
     if(!corpse&&first.type==='none'){
-      if(a.distance>=a.range){releaseArrow(a);continue;}
+      if(a.distance>=a.range){if(hunt.quietShot===a.shot.id)hunt.quietShot=null;releaseArrow(a);continue;}
       // Blend out the view-model offset while the scene ray travels to the next frame.
       const blend=1-THREE.MathUtils.smoothstep(a.distance,0,5);
       a.ray.at(a.distance,arrowTip).lerp(arrowDirection.copy(a.start).addScaledVector(a.ray.direction,a.distance),blend);
       placeArrow(a,arrowTip,a.ray.direction,0);
       continue;
     }
+    // Delay the sound alert only until we know whether the arrow killed on contact.
+    if((corpse||first.type!=='boar')&&hunt.quietShot===a.shot.id)hunt.quietShot=null;
     if(corpse||first.type==='boar'){
       const boar=corpse?.boar||liveHit.boar;
       const contact=corpse||FX.bulletBlood.arrowContact(boar,liveHit.hit,a.ray);
@@ -2859,7 +2939,7 @@ function destroyScenery(obstacle,direction){
   }else if(obstacle.kind==='tree'){
     const i=_treeColliders.findIndex(c=>c.impact===r);if(i<0)return false;
     const tree=_treeColliders[i];
-    if(!environment.fellTree(tree,obstacle.point,direction,FX.blast,isBlocked)){
+    if(!environment.fellTree(tree,obstacle.point,direction,FX.blast,isBlocked,hunt.owned.timber?huntField.treeFall:null)){
       const {x,z}=_treeColliders.splice(i,1)[0];
       _treeGrid.remove(x,z);
     }
@@ -2915,6 +2995,27 @@ function advanceRockets(dt){
     if(hit.first.type==='none')continue;
     resolveShot(hit,rocketRay.ray,rocket.damage,rocket.position,rocket.critical,rocket.options);
     const ground=hit.first.type==='obstacle'&&hit.obstacle?.kind==='ground';
+    const floor=environment.groundHeight(rocket.position.x,rocket.position.z);
+    const radius=environment.scorchGround(rocket.position.x,rocket.position.z,rocket.position.y-floor,ground);
+    if(ground){
+      // Damage was resolved at the original impact. Fit the fire and nearby
+      // items to the excavated surface before drawing the first frame.
+      const {x,z}=rocket.position;
+      rocket.position.y=environment.groundHeight(x,z);
+      updateCraterMarks(x,z,radius);
+      for(const item of pickups){
+        const p=item.mesh.position;
+        if((p.x-x)**2+(p.z-z)**2>radius*radius)continue;
+        const h=environment.groundHeight(p.x,p.z);
+        p.y+=h-item.supportY;item.supportY=h;
+      }
+      for(const d of deployables){
+        const p=d.mesh.position;
+        if((p.x-x)**2+(p.z-z)**2>(radius+.72)**2)continue;
+        p.y=environment.groundHeight(p.x,p.z)+.012;
+        fitSled(d.mesh,p,d.type,d.mesh.userData.fieldHeading);
+      }
+    }
     const puff=rocket.position.clone();
     puff.y+=.23;
     if(!menu.prefs.reduced)FX.rocketBurst(puff);
@@ -2924,14 +3025,10 @@ function advanceRockets(dt){
     let fire=null;
     if(ground)fire=rocket.position;
     else if(!tree&&hit.first.type!=='boar'&&!hit.obstacle?.receiver?.site&&!hit.obstacle?.receiver?.ruin){
-      puff.y=environment.groundHeight(puff.x,puff.z)+1;
+      puff.y=floor+1;
       const down=new THREE.Ray(puff,new THREE.Vector3(0,-1,0));
       const hitGround=environment.groundHitDistance(down,2,true);
-      if(hitGround){
-        fire=hitGround.point;
-        FX.surfaceImpact.emit({hit:hitGround,kind:'ground'},down.direction,camera,
-          {blast:true,reduced:true,wet:environment.weather().wetnessAmount()>.40});
-      }
+      if(hitGround)fire=hitGround.point;
     }
     FX.blast.burst(rocket.position,ground,rank,tree,false,fire);
     snd('rocketImpact',.30+.70*(rocket.remaining/ROCKET_RANGE));
@@ -2943,7 +3040,7 @@ function explode(pos,radius=2.5,baseDmg=80,weaponType='explosive',directTarget=n
   boars.forEach(b=>{
     if(!b.dead&&!b.dying&&!b.removed){
       const d=b.mesh.position.distanceTo(pos);
-      if(d<radius)b.takeDmg(blastFalloff(baseDmg,d,radius)*P.dmgMult,pos,
+      if(d<radius)b.takeDmg(blastFalloff(baseDmg,d,radius),pos,
         {weaponType,rocketDirection:b===directTarget?rocketDirection:null});
     }
   });
@@ -3046,7 +3143,7 @@ function sledPlacement(type=P.weapons[P.curWeapon]?.type){
   if(deployables.some(d=>!d.removed&&horizontalDistanceSq(d.mesh.position,sledPoint)<2.25))return 'sledSpace';
   return '';
 }
-function fitSled(mesh,point,type='trap'){
+function fitSled(mesh,point,type='trap',heading=playerObj.rotation.y){
   const {x,z}=point,h=environment.groundHeight,r=.36;
   const up=new THREE.Vector3(h(x-r,z)-h(x+r,z),2*r,h(x,z-r)-h(x,z+r)).normalize();
   mesh.position.copy(point);
@@ -3062,7 +3159,7 @@ function fitSled(mesh,point,type='trap'){
     mesh.position.y=y;
   }
   mesh.quaternion.setFromUnitVectors(THREE.Object3D.DefaultUp,up);
-  mesh.rotateY(playerObj.rotation.y);
+  mesh.userData.fieldHeading=heading;mesh.rotateY(heading);
 }
 function makeSledGuide(){
   const ring=new THREE.Group(),paint=new THREE.MeshBasicMaterial({color:0xfab74e,transparent:true,
@@ -3285,6 +3382,7 @@ function triggerDeployable(d,boar,index=0){
   if(!d||d.triggered||d.removed||!boar||boar.dead||boar.removed||(d.type==='trap'&&boar.trappedBy))return;d.triggered=true;
   if(d.type==='trap'){
     d.caughtBoar=boar;boar.trappedBy=d;boar.state=BS.IDLE;boar.chargeT=0;
+    huntField.snare(boar);
     d.contact=catchPose(boar,d,index);
     d.mesh.children[3].visible=false;
     animateSled(d);
@@ -3305,10 +3403,11 @@ function triggerDeployable(d,boar,index=0){
       const dist=Math.sqrt(supportDistanceSq(b.mesh.position,pos,relativeHeight(b.mesh.position),.02));
       if(dist>=WDEFS.mine.blastRadius)continue;
       hits++;
-      b.takeDmg(blastFalloff(WDEFS.mine.dmg,dist,WDEFS.mine.blastRadius)*P.dmgMult,pos,{weaponType:'mine'});
+      b.takeDmg(blastFalloff(WDEFS.mine.dmg,dist,WDEFS.mine.blastRadius),pos,{weaponType:'mine'});
       if(b.dead)kills++;
       else if(!reduced&&!b.trappedBy)b.visual?.krotReaction(1-dist/WDEFS.mine.blastRadius);
     }
+    huntField.echo(pos,WDEFS.mine.dmg,WDEFS.mine.blastRadius);
     addFeed(gameMessage('mineTriggered',{id:d.id,hits,kills}));
   }
 }
@@ -3443,7 +3542,7 @@ function findSafeSpawn(center,minDist,maxDist,attempts=24,extraRadius=0.8){
   }
   return visitSpawnCandidates(minDist,maxDist,attempts,Math.random,candidate)?p:null;
 }
-function firstObstacleHit(ray,maxDist,visual=false,rocket=false){
+function firstObstacleHit(ray,maxDist,visual=false,rocket=false,ignore=null){
   let best=maxDist+1,bestKind='none',shopSolid=false,receiver=null;
   for(const c of _treeColliders){
     if(rocket){
@@ -3466,6 +3565,7 @@ function firstObstacleHit(ray,maxDist,visual=false,rocket=false){
     if(contact&&contact.distance<best){best=contact.distance;bestKind='tree';receiver=contact.receiver;}
   }
   if(!rocket)for(const s of structureBoxes){
+    if(ignore&&s.impact===ignore)continue;
     const t=rayCircleDistanceXZ(ray,s,s.r,maxDist,s.h||5);
     if(t!==null&&t<best){best=t;bestKind='structure';receiver=s.impact;}
   }
@@ -3634,16 +3734,22 @@ function playerTakeDmg(amt,fromPos=null,animal=false){
   showDamageDirection(fromPos);
   if(P.armor>0)amt=Math.round(amt*(1-P.armor));
   amt=Math.max(1,Number.isFinite(amt)?amt:1);
-  P.hp=Math.max(0,P.hp-amt);
+  const wound=mastery.wound(hunt,P,amt,animal,runSeconds);
+  if(wound.guarded)addFeed(gameMessage('huntGuard'));
+  P.hp=wound.after;
   if(!menu.prefs.reduced)P.weapons[P.curWeapon]?.model?.reactViewHit?.();
   snd('hit');
   const vig=document.getElementById('dmg-vfx');
   vig.style.opacity=1; setTimeout(()=>{vig.style.opacity=0;},200);
   if(P.hp<=0){
-    if(P.lastStand&&!P.lastStandUsed){P.lastStandUsed=true;P.hp=Math.round(P.maxHp*0.4);P.damageGrace=1.15;showMsg(gameMessage('secondChance'),3000);updateHUD();return;}
+    if(P.lastStand&&!P.lastStandUsed){
+      P.lastStandUsed=true;P.hp=Math.round(P.maxHp*0.4);P.damageGrace=1;hunt.wound=0;
+      if(hunt.stats.wrap){hunt.stats.wrap.healed+=P.hp;mastery.count(hunt,'wrap');}
+      showMsg(gameMessage('secondChance'),3000);updateHUD();return wound.anchored;
+    }
     playerDie(fromPos||P.lastDamageSource);
   }
-  updateHUD();
+  updateHUD();return wound.anchored;
 }
 function finishDeathScreen(){
   document.getElementById('hud').style.display='none';
@@ -3653,6 +3759,7 @@ function finishDeathScreen(){
   document.getElementById('final-level').textContent=P.level;
   document.getElementById('final-headshots').textContent=P.headshots;
   document.getElementById('final-combo').textContent=P.maxCombo;
+  renderHuntLog(true);
   const record=menu.saveRun({score:P.score,kills:P.kills,level:P.level,headshots:P.headshots,maxCombo:P.maxCombo,seconds:Math.floor(runSeconds),contracts:runContracts,difficulty:SETTINGS.difficulty,date:new Date().toISOString()});
   document.getElementById('final-new-record').hidden=!record.newRecord;
   document.getElementById('final-time').textContent=menu.duration(runSeconds);
@@ -3744,11 +3851,15 @@ function updatePlayer(dt){
   const move=playerMoveVector.set(dir.x*forward-dir.z*sideways,0,dir.z*forward+dir.x*sideways);
   const moving=move.lengthSq()>0;
   if(moving)move.normalize();
-  for(let i=0;i<count;i++)stepPlayerMotion(dt/count,move,spd,moving);
+  const pace=(P.aiming&&hunt.walkEnd>runSeconds?CFG.walkSpeed:spd)*(hunt.rushEnd>runSeconds?1.25:1);
+  for(let i=0;i<count;i++)stepPlayerMotion(dt/count,move,pace,moving);
   if(moving&&P.stepTimer>(isRun ? .26:.46)&&P.onGround){P.stepTimer=0;snd('step');}
   if(jumpQueued&&P.onGround){P.vel.y=10;P.onGround=false;}
   jumpQueued=false;
-  if(P.regen>0&&P.hp<P.maxHp)P.hp=Math.min(P.maxHp,P.hp+P.regen*dt);
+  if(hunt.wound&&runSeconds>=hunt.healAt){
+    const before=P.hp;mastery.recover(hunt,P,runSeconds);
+    if(P.hp>before)addFeed(gameMessage('huntDress',{hp:Math.round(P.hp-before)}));
+  }
 }
 function stepPlayerMotion(dt,move,spd,moving){
   if(P.knockback)advanceKnockback(dt);
@@ -3889,6 +4000,7 @@ function addFeed(text,duration=2300){
 function registerKill(boar){
   P.combo=P.comboTimer>0?P.combo+1:1;
   P.comboTimer=CFG.comboSeconds;
+  if(P.hunt?.owned.tempo){P.comboTimer+=1.5;P.hunt.stats.tempo.uses++;}
   P.maxCombo=Math.max(P.maxCombo,P.combo);
   const points=killPoints(boar,P.combo,SETTINGS.diff.scoreMult);
   P.kills++;P.score+=points;
@@ -3934,6 +4046,9 @@ function completeContract(){
   // Active/pending boss guards still prevent duplicate spawns.
   grantXP(contract.rewardXp);
   P.cash+=contract.rewardCash;
+  const rare=mastery.contractReward(hunt,contract,P.level);
+  if(rare)addFeed(gameMessage('huntRare',{name:huntUi.entry(rare,huntEnglish())[0]}),5200);
+  addFeed(gameMessage('huntSwap'),3100);
   snd('levelup');
   showMsg(gameMessage('contractAward',{points:rewardScore}),3200);
   addFeed(gameMessage('suppliesAward'),3400);
@@ -3948,6 +4063,7 @@ function grantXP(amount,canTriggerBoss=true){
     level:P.level,xp:P.xp,xpToNext:P.xpToNext,levelStreak:P.levelStreak
   },amount,{canTriggerBoss,bossActive,bossSpawnPending});
   P.level=result.level;P.xp=result.xp;P.xpToNext=result.xpToNext;P.levelStreak=result.levelStreak;
+  P.dmgMult=mastery.multiplier(P.level);
   upgradeQueue+=result.upgradeQueueDelta;
   if(result.shouldScheduleBoss)scheduleBossSpawn(2500);
   if(result.gained>0)setTimeout(()=>processUpgradeQueue(),700);
@@ -3955,71 +4071,92 @@ function grantXP(amount,canTriggerBoss=true){
 function processUpgradeQueue(){
   if(upgradeQueue>0&&!gamePaused&&!gameOver){upgradeQueue--;showUpgradeMenu();}
 }
-function showUpgradeMenu(){
+function claimHuntOption(id,level,master){
+  if(mastery.bonuses.includes(id)){
+    const w=P.weapons[P.curWeapon];
+    if(id==='supply'&&w)w.totalAmmo+=w.baseMag*2;
+    if(id==='care')P.hp=Math.min(P.maxHp,P.hp+35);
+    if(id==='bounty')P.cash+=150;
+    if(id==='cache'){P.cash+=100;hunt.shells=Math.min(18,hunt.shells+6);}
+    if(id==='respite')P.damageGrace=Math.max(P.damageGrace,6);
+    if(id==='pay')P.score+=300;
+    if(id==='award'){P.cash+=75;P.score+=150;}
+    return;
+  }
+  if(!mastery.learn(hunt,id,level,master))throw Error('Invalid mastery offer');
+  if(master&&id==='wrap')P.lastStand=true;
+}
+function showUpgradeMenu(replace=null){
   if(gameOver)return;
-  gamePaused=true;
-  resetCombatInput();
-  upgradeChoiceArmed=false;
+  gamePaused=true;resetCombatInput();upgradeChoiceArmed=false;
   const token=++upgradeCountdownToken;
   document.getElementById('pause-screen').style.display='none';
-  const screen=document.getElementById('upgrade-screen');
-  const container=document.getElementById('uopts');
+  const screen=document.getElementById('upgrade-screen'),container=document.getElementById('uopts');
+  const reroll=document.getElementById('hunt-swap'),en=huntEnglish(),level=P.level-upgradeQueue;
   if(document.pointerLockElement)document.exitPointerLock();
-  snd('levelup');
-
-  const pool=[];
-  UPGRADES.t1.filter(up=>canOfferUpgrade(up,P)).forEach(u=>pool.push({...u,tierClass:'t1',tierLabel:'Базовое'}));
-  if(P.level>=3)UPGRADES.t2.filter(up=>canOfferUpgrade(up,P)).forEach(u=>pool.push({...u,tierClass:'t2',tierLabel:'Продвинутое'}));
-  if(P.level>=5)UPGRADES.t3.filter(up=>canOfferUpgrade(up,P)).forEach(u=>pool.push({...u,tierClass:'t3',tierLabel:'Элитное'}));
-  for(let i=pool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[pool[i],pool[j]]=[pool[j],pool[i]];}
-  const cardCount=upgradeCardCount(P.level);
-  const options=pool.slice(0,Math.min(cardCount,pool.length));
-
-  container.innerHTML='';container.className='locked';
+  if(!replace)snd('levelup');
+  const evolutions=mastery.evolutionOptions(hunt,P,menu.prefs);
+  const master=evolutions.length>0;
+  const options=master?evolutions:mastery.levelOptions(hunt,P,menu.prefs,replace||[]);
+  const subtitle=document.getElementById('upgrade-subtitle');
+  screen.classList.toggle('earned',master);
+  document.getElementById('hunt-title').textContent=master?huntText('Альфа повержен','Alpha defeated'):huntText('Уровень ','Level ')+level;
+  const power=Math.round((mastery.multiplier(level)-1)*100);
+  subtitle.textContent=master?huntText('Выберите мастерство · трофей остаётся у вас','Choose mastery · keep your trophy'):
+    huntText('Выберите один приём · урон пуль, дроби и стрел +','Choose one skill · bullets, pellets and arrows +')+power+'%';
+  container.replaceChildren();container.className='locked';
   DOM.upgradeCountdown.hidden=false;
   DOM.upgradeCountNumber.textContent='•';
-  DOM.upgradeCountLabel.textContent='Выбор улучшения';
-  DOM.upgradeCountHint.textContent='Отпустите кнопки мыши, затем выберите способность.';
-  document.getElementById('upgrade-subtitle').textContent=`Уровень ${P.level} · выберите одно улучшение`;
-  const clean=up=>up.name.replace(/^[^А-Яа-яЁёA-Za-z]+/u,'');
-  const deltas={dmg:()=>`×${P.dmgMult.toFixed(2)} → ×${(P.dmgMult+.2).toFixed(2)}`,hp:()=>`${P.maxHp} → ${P.maxHp+40} HP`,spd:()=>'+15% скорости',reload:()=>`${Math.round(P.reloadMult*100)}% → ${Math.round(Math.max(.15,P.reloadMult-.2)*100)}%`,crit:()=>`${Math.round(P.critChance*100)}% → ${Math.round(Math.min(.65,P.critChance+.12)*100)}%`,regen:()=>`${P.regen.toFixed(1)} → ${(P.regen+1.5).toFixed(1)}/с`,vamp:()=>'+10 HP за убийство',mag:()=>'+50% базового объёма',loot:()=>'+50% денег за убийства',adr:()=> '×1,5 при HP < 30%',armor:()=>`${Math.round(P.armor*100)}% → ${Math.round(Math.min(.72,P.armor+.18)*100)}%`,instinct:()=>'+10% / −10%',explode:()=> 'Радиус 2,5 м',berserk:()=> '+40% при HP < 50%',radar:()=> 'Обнаружение целей',last:()=> '40% HP',death:()=> '×3 каждый 5-й',multi:()=>`${Math.round(P.multiShot*100)}% → ${Math.round(Math.min(.6,P.multiShot+.15)*100)}%`};
+  DOM.upgradeCountLabel.textContent=huntText('Выбор улучшения','Choose an upgrade');
+  DOM.upgradeCountHint.textContent=huntText('Отпустите кнопки мыши, затем выберите способность.','Release the mouse buttons before choosing.');
   const owned=document.getElementById('upgrade-owned');
-  owned.textContent=ownedUpgrades.length?'Получено: '+ownedUpgrades.join(' · '):'Пока нет полученных улучшений';
-  const finishChoice=(up)=>{
-    if(!upgradeChoiceArmed||token!==upgradeCountdownToken||gameOver)return;
-    upgradeChoiceArmed=false;++upgradeCountdownToken;
-    up.apply();ownedUpgrades.push(clean(up));
-    screen.style.display='none';container.innerHTML='';
-    updateHUD();showMsg(gameMessage('upgradeAcquired',{name:clean(up)}),2200);
-    if(upgradeQueue>0){
-      // The next locked choice must already own the screen when this handler returns.
-      upgradeQueue--;showUpgradeMenu();
-    }else{
-      gamePaused=true;requestPointerLockSafe();
-    }
-    updateCursorState();
+  owned.textContent=hunt.history.filter(v=>!v.master).map(({id})=>huntUi.entry(id,en)[hunt.mastered[id]?3:0]).join(' · ')||
+    huntText('Победите Альфу, чтобы усилить один из приёмов','Defeat Alpha to evolve one of your skills');
+  const live=()=>upgradeChoiceArmed&&token===upgradeCountdownToken&&!gameOver;
+  const guarded=(button,run)=>{
+    let fresh=false;
+    button.onpointerdown=e=>{fresh=live()&&e.button===0;};
+    button.onclick=e=>{
+      if(!live()||e.detail>0&&!fresh)return;
+      fresh=false;upgradeChoiceArmed=false;++upgradeCountdownToken;run();
+    };
   };
-  options.forEach((up,i)=>{
-    const card=document.createElement('button');card.type='button';card.disabled=true;
-    card.className=`ucard ${up.tierClass}`;
-    const tier=document.createElement('span');tier.className='tier';tier.textContent=up.tierLabel;
-    card.append(tier,ForestHunter.ui.upgradeIcon(up.id));
-    const name=document.createElement('h3');name.textContent=clean(up);
-    const delta=document.createElement('strong');delta.className='perk-delta';delta.textContent=deltas[up.id]?.()||'';
-    const desc=document.createElement('p');desc.textContent=up.desc.replace('каждый kill','каждое убийство');
-    const key=document.createElement('kbd');key.textContent=`[${i+1}]`;
-    card.append(name,delta,desc,key);let freshPointer=false;
-    card.addEventListener('pointerdown',e=>{freshPointer=upgradeChoiceArmed&&e.button===0;});
-    card.addEventListener('click',e=>{if(e.detail>0&&!freshPointer)return;finishChoice(up);});container.append(card);
+  // Keep the contract credit if fewer than three fresh choices remain.
+  reroll.hidden=master||!hunt.swap||mastery.levelOptions(hunt,P,menu.prefs,options,()=>0).length<3;
+  reroll.disabled=true;
+  reroll.textContent=huntText('Заменить карты · 1','Redraw cards · 1');
+  guarded(reroll,()=>{hunt.swap=false;showUpgradeMenu(options);});
+  options.forEach((id,i)=>{
+    const info=huntUi.card(id,en,master,{level,enemyHp:SETTINGS.diff.enemyHp,bullet:WDEFS.smg.dmg,dmgMult:mastery.multiplier(level)});
+    const card=document.createElement('button');card.type='button';card.disabled=true;card.dataset.skill=id;
+    const role=mastery.roles[id],pair=!master&&mastery.partner(hunt,id);
+    card.className='ucard t'+(role===undefined?1:role+1)+(pair?' synergy':'');
+    const part=(tag,cls,value)=>{const el=document.createElement(tag);el.className=cls;el.textContent=value;card.append(el);};
+    part('span','tier',master?huntText('Мастерство','Mastery'):
+      [huntText('Стрелок','Marksman'),huntText('Выживальщик','Survivor'),huntText('Ловчий','Trapper')][role]||huntText('Снабжение','Supplies'));
+    card.append(ForestHunter.ui.upgradeIcon(info.icon));
+    part('h3','',info.name);part('strong','perk-delta',info.value);part('p','',info.desc);
+    const link=master?huntText('Основа · ','Base · ')+info.base:pair?huntText('Связка · ','Pairs with · ')+huntUi.entry(pair,en)[0]:
+      info.next?huntText('Мастерство · ','Mastery · ')+info.next:huntText('Разовая награда','One-time reward');
+    part('span','hunt-link',link);part('kbd','',String(i+1));
+    guarded(card,()=>{
+      claimHuntOption(id,level,master);ownedUpgrades.push(info.name);
+      screen.style.display='none';container.replaceChildren();reroll.disabled=true;
+      updateHUD();showMsg(gameMessage('upgradeAcquired',{name:info.name}),2200);
+      if(upgradeQueue>0){upgradeQueue--;showUpgradeMenu();}
+      else{gamePaused=true;requestPointerLockSafe();}
+      updateCursorState();
+    });
+    container.append(card);
   });
-  screen.style.display='flex';updateCursorState();
+  screen.style.display='flex';screen.scrollTop=0;updateCursorState();
   setTimeout(()=>{
     if(token!==upgradeCountdownToken||gameOver)return;
     DOM.upgradeCountdown.hidden=true;container.className='ready';
     container.querySelectorAll('button').forEach(card=>card.disabled=false);
+    reroll.disabled=reroll.hidden;
     upgradeChoiceArmed=true;container.querySelector('button')?.focus({preventScroll:true});
   },550);
-
 }
 
 // ===== HUD =====
@@ -4033,7 +4170,7 @@ function updateHUD(){
   if(w){
     const sled=w.type==='trap';
     const caught=sled?deployables.reduce((n,d)=>n+(d.caughtBoar?1:0),0):0;
-    const weaponView=buildWeaponHud(w,P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES,menu.prefs.language,caught);
+    const weaponView=buildWeaponHud(w,w.deployable||w.type==='bazooka'?1:P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES,menu.prefs.language,caught);
     const stats=weaponView.stats;
     const weaponName=gameText('hud.model.'+w.type,{},gameText('weapon.'+w.type,{},w.name));
     if(HUD_LAST.wname!==weaponName){DOM.wname.textContent=weaponName;HUD_LAST.wname=weaponName;}
@@ -4413,6 +4550,10 @@ function updateShopDoors(dt){
   }
 }
 function shopItemName(kind,type,short=false){
+  if(kind==='gear'){
+    const gear=GEAR[type];
+    return gear.weapon?gameText('gear.'+gear.mode,{weapon:gameText('weapon.'+gear.weapon)}):gameText('gear.'+type);
+  }
   if(kind==='health')return gameText('shopHealth');
   const weapon=gameText('weapon.'+type,{},WDEFS[type]?.name||type);
   if(kind==='weapon')return weapon;
@@ -4424,6 +4565,14 @@ function shopOfferReason(kind,type,offer){
   if(offer.available)return 'shopAvailable';
   const owned=P.weapons.some(w=>w.type===type&&!w.assistanceOnly);
   if(kind==='weapon'&&owned)return 'shopOwned';
+  if(kind==='gear'){
+    const gear=GEAR[type],gun=P.weapons.find(w=>w.type===gear.weapon&&!w.assistanceOnly);
+    if(type==='vest'&&hunt.vest)return 'shopOwned';
+    if(type==='shells'&&hunt.shells>12)return 'gear.full';
+    if(gear.weapon&&!gun)return 'shopRequiresWeapon';
+    if(gear.weapon&&gun.module===gear.mode)return 'gear.installed';
+    if(gun&&(gun.reloading||gun.visualReloadLeft))return 'gear.busy';
+  }
   if(!offer.stock)return 'shopSoldOut';
   if(kind==='ammo'&&!owned)return 'shopRequiresWeapon';
   if(kind==='health'&&P.hp>=P.maxHp-.5)return 'shopFullHealth';
@@ -4776,7 +4925,6 @@ function updateShopHud(){
     DOM.cash.parentElement.classList.toggle('large',P.cash>=10000);
     HUD_LAST.cash=P.cash;HUD_LAST.cashLanguage=menu.prefs.language;
   }
-  if(shopOpen)document.getElementById('shop-balance').textContent=gameText('shopBalance',{cash:P.cash});
 }
 function shopName(id){return gameText('shopName'+id);}
 function stowGps(immediate=false){
@@ -4840,82 +4988,18 @@ function cycleNavigator(camps=false){
   }
   updateNavigator();
 }
-function renderShop(){
-  const shop=activeShop;if(!shop)return;
-  if(restockShop(shop.inventory,runSeconds))updateShopStockLabels(shop);
-  document.getElementById('shop-title').textContent=shopName(shop.id);
-  document.getElementById('shop-subtitle').textContent=gameText('shopSpecialty'+shop.id)+' · '+gameText('shopReputation',{points:P.shopReputation,discount:shopReputationDiscount(P)});
-  document.getElementById('shop-balance').textContent=gameText('shopBalance',{cash:P.cash});
-  document.getElementById('shop-close').textContent=gameText('shopClose');
-  document.getElementById('shop-restock').textContent=gameText('shopRestock',{seconds:Math.ceil(shop.inventory.nextRestock-runSeconds)});
-  document.getElementById('shop-receipt').textContent=shopReceipt;
-  const tabs=document.getElementById('shop-tabs');tabs.replaceChildren();
-  for(const kind of ['all','weapon','ammo','health','sell','cart','history']){
-    const b=document.createElement('button');b.type='button';b.textContent=gameText('shopCategory.'+kind);b.dataset.category=kind;
-    b.setAttribute('aria-pressed',String(shopCategory===kind));if(kind==='cart')b.textContent=gameText('shopCartTab',{count:shopCart.size});b.addEventListener('click',()=>{shopCategory=kind;document.getElementById('shop-items').scrollTop=0;renderShop();document.querySelector('[data-category="'+kind+'"]').focus({preventScroll:true});});tabs.append(b);
+function renderShop(reset=false){
+  if(!shopOpen||!activeShop)return;
+  if(restockShop(activeShop.inventory,runSeconds))updateShopStockLabels(activeShop);
+  if(!shopCatalog){
+    shopCatalog=ForestHunter.ui.createShopCatalog({
+      player:P,cart:shopCart,history:shopHistory,language:()=>menu.prefs.language,
+      text:gameText,shopName,shopItemName,shopOfferReason,currentSaleOffer,
+      allowed:shopTradeLegal,buy:buyShopItem,sell:sellShopItem,add:addShopCart,
+      quote:purchaseQuote,checkout:checkoutShopCart,close:closeShop
+    });
   }
-  const search=document.getElementById('shop-search');search.placeholder=gameText('shopSearch');search.setAttribute('aria-label',gameText('shopSearch'));search.value=shopQuery;search.disabled=shopCategory==='cart'||shopCategory==='history';
-  search.oninput=()=>{shopQuery=search.value;renderShopItems();};
-  renderShopItems();
-}
-function focusShopQuantity(key,delta){
-  const row=document.querySelector('[data-item="'+key+'"]');
-  const buttons=row?.querySelectorAll('.shop-quantity button');
-  const target=buttons?.[delta<0?0:1],other=buttons?.[delta<0?1:0];
-  (target&&!target.disabled?target:other&&!other.disabled?other:row?.querySelector('button:not(:disabled)')||document.getElementById('shop-close')).focus({preventScroll:true});
-}
-function renderShopItems(){
-  const list=document.getElementById('shop-items'),scroll=list.scrollTop;
-  renderShopItemsBody(list);list.scrollTop=scroll;
-}
-function renderShopItemsBody(list){
-  list.replaceChildren();
-  if(shopCategory==='history'){renderShopHistory(list);return;}
-  if(shopCategory==='cart'){renderShopCart(list);return;}
-  if(shopCategory==='sell'){renderShopSales(list);return;}
-  function add(kind,type,label){
-    if(shopCategory!=='all'&&shopCategory!==kind)return;
-    if(shopQuery&&!label.toLocaleLowerCase().includes(shopQuery.trim().toLocaleLowerCase()))return;
-    const inventory=activeShop.inventory,key=kind+':'+type;
-    const base=stockOffer(P,inventory,kind,type);if(!base)return;
-    let qty=Math.min(Math.max(1,shopQuantities.get(key)||1),Math.max(1,base.max));
-    const offer=stockOffer(P,inventory,kind,type,qty);
-    const row=document.createElement('article');row.className='shop-item';row.dataset.item=key;
-    const meta=document.createElement('div');meta.className='shop-item-meta';
-    const category=document.createElement('small');category.textContent=gameText('shopCategory.'+kind);
-    const name=document.createElement('strong');name.textContent=label;
-    const stock=document.createElement('span');stock.className='shop-stock';stock.textContent=gameText('shopStock',{count:offer.stock});
-    const details=document.createElement('span');details.className='shop-details';
-    if(kind==='weapon'){const w=WDEFS[type];details.textContent=gameText(type==='mine'?'shopMineStats':'shopWeaponStats',{damage:w.dmg,capacity:w.mag});}
-    else if(kind==='ammo'){const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);details.textContent=w?gameText('shopReserve',{count:w.totalAmmo}):gameText('shopRequiresWeapon');}
-    else details.textContent=gameText('health',{hp:Math.ceil(P.hp),max:P.maxHp});
-    const priceLabel=document.createElement('span');priceLabel.className='shop-details';priceLabel.textContent=gameText('shopPrice',{price:offer.price});
-    meta.append(shopPreview(kind,type),category,name,stock,details,priceLabel);
-    const actions=document.createElement('div');actions.className='shop-actions';
-    if(kind!=='weapon'){
-      const adjust=document.createElement('div');adjust.className='shop-quantity';
-      const n=document.createElement('span');n.textContent=String(qty);
-      for(const delta of [-1,1]){
-        const b=document.createElement('button');b.type='button';b.textContent=delta<0?'−':'+';b.setAttribute('aria-label',gameText(delta<0?'shopLess':'shopMore'));b.disabled=delta<0?qty<=1:qty>=offer.max;
-        b.addEventListener('click',()=>{shopQuantities.set(key,qty+delta);renderShopItems();focusShopQuantity(key,delta);});
-        if(delta<0)adjust.append(b,n);else adjust.append(b);
-      }actions.append(adjust);
-    }
-    const button=document.createElement('button');button.type='button';
-    const price=offer.price*qty;
-    button.textContent=offer.available?gameText('shopBuy',{price}):gameText(shopOfferReason(kind,type,offer));
-    if(!offer.available)button.title=gameText('shopPrice',{price});
-    button.disabled=!offer.available;button.dataset.kind=kind;button.dataset.type=type;
-    button.addEventListener('click',()=>{if(buyShopItem(kind,type,qty,offer.price)){shopReceipt=gameText('shopPurchased',{name:label,count:qty,price});shopQuantities.delete(key);renderShop();(document.querySelector('[data-kind="'+kind+'"][data-type="'+type+'"]:not(:disabled)')||document.getElementById('shop-close')).focus({preventScroll:true});}});
-    const addCart=document.createElement('button');addCart.type='button';addCart.dataset.cartAdd=key;addCart.textContent=gameText('shopCartAdd');
-    addCart.disabled=!offer.available||(shopCart.get(key)?.quantity||0)+qty>offer.max;
-    addCart.addEventListener('click',()=>{if(addShopCart(kind,type,qty,offer.price)){shopReceipt=gameText('shopCartAdded',{name:label,count:qty});renderShop();(document.querySelector('[data-cart-add="'+key+'"]:not(:disabled)')||document.querySelector('[data-category=cart]')).focus({preventScroll:true});}});
-    actions.append(button,addCart);row.append(meta,actions);list.append(row);
-  }
-  for(const type of Object.keys(SHOP_PRICES))if(type!=='pistol')add('weapon',type,shopItemName('weapon',type));
-  for(const type of Object.keys(SHOP_AMMO))add('ammo',type,shopItemName('ammo',type));
-  add('health','medkit',shopItemName('health','medkit'));
-  if(!list.children.length){const empty=document.createElement('p');empty.className='shop-empty';empty.textContent=gameText('shopEmpty');list.append(empty);}
+  shopCatalog.show(activeShop.inventory,runSeconds,reset);
 }
 function shopTradeLegal(){return !!(shopOpen&&gameStarted&&!gameOver&&gamePaused&&activeShop&&insideShop()===activeShop);}
 function purchaseQuote(entries,shopId){
@@ -4925,43 +5009,6 @@ function purchaseQuote(entries,shopId){
 function recordShopTrade(operation,shopId,lines,total){
   shopHistory.push({sequence:++shopHistorySequence,shopId,operation,total,lines:lines.map(({kind,type,quantity,price})=>({kind,type,quantity,price}))});
   if(shopHistory.length>SHOP_HISTORY_LIMIT)shopHistory.shift();
-}
-function renderShopHistory(list){
-  if(!shopHistory.length){const empty=document.createElement('p');empty.className='shop-empty';empty.textContent=gameText('shopHistoryEmpty');list.append(empty);return;}
-  for(const entry of [...shopHistory].reverse()){
-    const row=document.createElement('article');row.className='shop-history-row';row.dataset.trade=String(entry.sequence);
-    const heading=document.createElement('strong');heading.textContent=gameText(entry.operation==='buy'?'shopHistoryBuy':'shopHistorySell',{sequence:entry.sequence,shop:shopName(entry.shopId),price:entry.total});row.append(heading);
-    for(const line of entry.lines){
-      const detail=document.createElement('span');detail.className='shop-details';
-      const name=line.kind==='trophy'?gameText('shopTrophy.'+line.type):shopItemName(line.kind,line.type,line.kind==='ammo');
-      detail.textContent=name+' · '+gameText('shopCartLine',{count:line.quantity,price:line.price,total:line.quantity*line.price});row.append(detail);
-    }
-    list.append(row);
-  }
-}
-// Small cached catalog schematics; no WebGL renderer, scene or texture allocation.
-const shopPreviewCache=new Map();
-const shopPreviewShapes={
-  pistol:'M6 14H11V12H15V14H39V12H43V14H50V22H34L31 28H23L20 39H9L14 23H6ZM24 23L23 26H30L31 23Z',
-  smg:'M4 20L13 16H34V13H53V17H71V22H53L49 29H38L35 39H27L29 28H14L4 34Z M38 25H57V31H38Z',
-  shotgun:'M3 32L20 21H40V16H77V20H49V25H25L10 38Z M39 23H59V29H39Z',
-  rifle:'M3 32L18 19H44V15H74V20H47V24H39L42 34L35 39L29 25H24L19 35H13L16 25L7 36Z',
-  sniper:'M3 33L18 21H43V16H78V20H44L40 25H30L26 35H20L22 26L7 38Z M28 11H47V15H28Z M34 25H42V35H34Z',
-  crossbow:'M4 28H70V32H30L25 41H19L21 32H4Z M54 10L78 25L54 44L60 27Z M48 24H73V27H48Z',
-  bazooka:'M4 15H69L78 20V28L69 33H4L9 24Z M22 33H32L30 42H23Z M48 11H58V15H48Z',
-  trap:'M10 28L16 17L31 12H49L64 17L70 28L64 39H16Z M20 27L28 21H52L60 27L52 33H28Z',
-  mine:'M12 36Q8 31 30 12Q40 3 50 12Q72 31 68 36Q66 41 12 36Z M46 16Q57 20 57 29 M26 23L31 16 M31 24L36 17',
-  medkit:'M14 13H66V39H14Z M34 18H46V23H51V30H46V35H34V30H29V23H34Z'
-};
-function shopPreview(kind,type){
-  const key=kind+':'+type;
-  if(!shopPreviewCache.has(key)){
-    const shape=shopPreviewShapes[type]||'M27 12L19 24L28 38L40 43L52 38L61 24L53 12L48 25L40 30L32 25Z';
-    const artwork=kind==='ammo'?'<rect x="4" y="5" width="72" height="42" rx="4" fill="#6b6546" stroke="#d3bb80"/><path d="'+shape+'" fill="#e8d8a8" transform="translate(9 4) scale(.8)"/><path d="M9 10H71" stroke="#d3bb80" stroke-width="2"/>':'<path d="'+shape+'" fill="#d8c99a" stroke="#e9d8a7" stroke-width="1" fill-rule="evenodd"/>';
-    const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 50">'+artwork+'</svg>';
-    shopPreviewCache.set(key,'data:image/svg+xml,'+encodeURIComponent(svg));
-  }
-  const img=document.createElement('img');img.className='shop-preview';img.src=shopPreviewCache.get(key);img.alt='';img.width=80;img.height=50;img.dataset.preview=key;return img;
 }
 function completeShopPurchase(entries,shopId,shelf=null){
   const shop=shelf||activeShop;
@@ -4987,6 +5034,7 @@ function completeShopPurchase(entries,shopId,shelf=null){
     else if(line.kind==='ammo')P.weapons.find(w=>w.type===line.type&&!w.assistanceOnly).totalAmmo+=line.amount;
   }
   P.hp=plan.hp;P.cash=plan.cash;Object.assign(shop.inventory.stock,plan.stock);shop.inventory.nextRestock=plan.nextRestock;
+  for(const line of plan.lines)if(line.kind==='gear')applyGear(P,line.type,WDEFS);
   recordShopTrade('buy',shopId,plan.lines,plan.total);
   updateShopStockLabels(shop);snd('pickup');updateSlots();sceneDirty=true;return true;
 }
@@ -5003,31 +5051,6 @@ function addShopCart(kind,type,quantity,price){
 function checkoutShopCart(version,shopId){
   if(version!==shopCart.version||!shopCart.size||!completeShopPurchase([...shopCart.values()],shopId))return false;
   clearShopCart();return true;
-}
-function renderShopCart(list){
-  const version=shopCart.version,shopId=activeShop.id,entries=[...shopCart.values()];
-  const plan=purchaseQuote(entries,shopId),total=entries.reduce((sum,e)=>sum+e.price*e.quantity,0);
-  const action=(key,fn,disabled=false)=>{const b=document.createElement('button');b.type='button';b.textContent=gameText(key);b.disabled=disabled;b.addEventListener('click',fn);return b;};
-  const refresh=(selector,alternate)=>{renderShop();(document.querySelector(selector+':not(:disabled)')||(alternate&&document.querySelector(alternate+':not(:disabled)'))||document.querySelector('[data-category=cart]')).focus({preventScroll:true});};
-  const summary=document.createElement('div');summary.className='shop-cart-summary';
-  const label=document.createElement('strong');label.textContent=gameText('shopCartTotal',{price:total});summary.append(label);
-  if(entries.length){
-    const confirm=action('shopCartConfirm',()=>{if(checkoutShopCart(version,shopId)){shopReceipt=gameText('shopCartPurchased',{price:total});refresh('[data-category=cart]');}else{shopReceipt=gameText('shopCartInvalid');refresh('[data-category=cart]');}},!plan.ok);confirm.dataset.cartConfirm='true';summary.append(confirm);
-    const clear=action('shopCartClear',()=>{clearShopCart();refresh('[data-category=cart]');});clear.dataset.cartClear='true';summary.append(clear);
-    const reprice=action('shopCartReprice',()=>{shopCart.reprice(P,activeShop.inventory);refresh('[data-cart-confirm]');},!entries.some(e=>stockOffer(P,activeShop.inventory,e.kind,e.type,e.quantity)?.price!==e.price));reprice.dataset.cartReprice='true';summary.append(reprice);
-  }
-  const status=document.createElement('span');status.className='shop-details';status.textContent=gameText(entries.length?(plan.ok?'shopAvailable':plan.reason):'shopCartEmpty');summary.append(status);list.append(summary);
-  for(const e of entries){
-    const key=e.kind+':'+e.type,offer=stockOffer(P,activeShop.inventory,e.kind,e.type,e.quantity);
-    const row=document.createElement('article');row.className='shop-item shop-cart-row';row.dataset.cartItem=key;
-    const meta=document.createElement('div');meta.className='shop-item-meta';
-    const name=document.createElement('strong');name.textContent=shopItemName(e.kind,e.type);
-    const line=document.createElement('span');line.className='shop-details';line.textContent=gameText('shopCartLine',{count:e.quantity,price:e.price,total:e.price*e.quantity});
-    const status=document.createElement('span');status.className='shop-stock';status.textContent=gameText(offer?.price!==e.price?'shopCartPriceChanged':offer?.available?'shopAvailable':offer?shopOfferReason(e.kind,e.type,offer):'shopUnavailable');meta.append(shopPreview(e.kind,e.type),name,line,status);
-    const actions=document.createElement('div');actions.className='shop-actions';
-    for(const delta of [-1,1]){const b=action(delta<0?'shopLess':'shopMore',()=>{shopCart.adjust(e,delta);refresh('[data-cart-item="'+key+'"] [data-cart-delta="'+delta+'"]','[data-cart-item="'+key+'"] [data-cart-delta="'+(-delta)+'"]');},delta<0?e.quantity<=1:e.quantity>=(offer?.max||0));b.textContent=delta<0?'−':'+';b.setAttribute('aria-label',gameText(delta<0?'shopLess':'shopMore'));b.dataset.cartDelta=String(delta);actions.append(b);}
-    const remove=action('shopCartRemove',()=>{shopCart.remove(key);refresh('[data-cart-confirm]');});remove.dataset.cartRemove=key;actions.append(remove);row.append(meta,actions);list.append(row);
-  }
 }
 function currentSaleOffer(kind,type,quantity=1){
   return shopSaleOffer(P,kind,type,quantity,{equipmentBlocked:unlimitedArsenalActive,activeDeployables:(type==='trap'||type==='mine')&&countDeployables(type)>0});
@@ -5051,61 +5074,31 @@ function sellShopItem(kind,type,quantity=1){
     w.totalAmmo-=offer.amount*quantity;
   }else if(kind==='trophy'){
     P.trophies[type]-=quantity;addShopReputation(P,quantity);
+    if(type!=='normal'&&!hunt.pack){
+      const gun=P.weapons[P.curWeapon],w=gun&&!gun.assistanceOnly?gun:P.weapons[0];
+      hunt.pack=true;w.totalAmmo+=w.baseMag*2;
+      addFeed(gameMessage('huntPack',{n:w.baseMag*2}),3800);
+    }
   }else return false;
   P.cash+=offer.price*quantity;recordShopTrade('sell',activeShop.id,[{kind,type,quantity,price:offer.price}],offer.price*quantity);updateShopStockLabels(activeShop);snd('pickup');updateSlots();sceneDirty=true;return true;
-}
-function renderShopSales(list){
-  function add(kind,type,label){
-    if(shopQuery&&!label.toLocaleLowerCase().includes(shopQuery.trim().toLocaleLowerCase()))return;
-    const key='sell:'+kind+':'+type,base=currentSaleOffer(kind,type);
-    if(!base)return;
-    const qty=Math.min(Math.max(1,shopQuantities.get(key)||1),Math.max(1,base.max));
-    const offer=currentSaleOffer(kind,type,qty);
-    const row=document.createElement('article');row.className='shop-item shop-sale-item';row.dataset.item=key;
-    const meta=document.createElement('div');meta.className='shop-item-meta';
-    const name=document.createElement('strong');name.textContent=label;
-    const stock=document.createElement('span');stock.className='shop-stock';stock.textContent=gameText('shopSaleOwned',{count:offer.owned});
-    const details=document.createElement('span');details.className='shop-details';details.textContent=gameText(kind==='weapon'?'shopSaleWeaponNote':kind==='ammo'?'shopSaleAmmoNote':'shopSaleTrophyNote',{count:offer.amount});
-    const price=document.createElement('span');price.className='shop-details';price.textContent=gameText('shopPrice',{price:offer.price});
-    meta.append(shopPreview(kind,type),name,stock,details,price);
-    const actions=document.createElement('div');actions.className='shop-actions';
-    if(kind!=='weapon'){
-      const adjust=document.createElement('div');adjust.className='shop-quantity';
-      const n=document.createElement('span');n.textContent=String(qty);
-      for(const delta of [-1,1]){
-        const b=document.createElement('button');b.type='button';b.textContent=delta<0?'−':'+';b.setAttribute('aria-label',gameText(delta<0?'shopLess':'shopMore'));b.disabled=delta<0?qty<=1:qty>=offer.max;
-        b.addEventListener('click',()=>{shopQuantities.set(key,qty+delta);renderShopItems();focusShopQuantity(key,delta);});
-        if(delta<0)adjust.append(b,n);else adjust.append(b);
-      }actions.append(adjust);
-    }
-    const b=document.createElement('button');b.type='button';b.dataset.saleKind=kind;b.dataset.saleType=type;
-    b.disabled=!offer.available;b.textContent=gameText(offer.available?'shopSell':offer.reason||'shopSaleUnavailable',{price:offer.price*qty});
-    b.addEventListener('click',()=>{if(sellShopItem(kind,type,qty)){shopReceipt=gameText('shopSold',{name:label,count:qty,price:offer.price*qty});shopQuantities.delete(key);renderShop();(document.querySelector('[data-sale-kind="'+kind+'"][data-sale-type="'+type+'"]:not(:disabled)')||document.getElementById('shop-close')).focus({preventScroll:true});}});
-    actions.append(b);row.append(meta,actions);list.append(row);
-  }
-  for(const w of P.weapons)if(!w.assistanceOnly){
-    if(w.type!=='pistol')add('weapon',w.type,shopItemName('weapon',w.type));
-    add('ammo',w.type,shopItemName('ammo',w.type,true));
-  }
-  for(const type of Object.keys(SHOP_TROPHIES))add('trophy',type,gameText('shopTrophy.'+type));
-  if(!list.children.length){const empty=document.createElement('p');empty.className='shop-empty';empty.textContent=gameText('shopEmpty');list.append(empty);}
 }
 function openShop(shop){
   if(!gameStarted||gamePaused||gameOver||isUpgradeOpen())return;
   const hit=shopInteraction();
   if(hit?.shop!==shop||hit.kind!=='counter')return;
-  shopCategory="all";shopQuery="";shopReceipt="";shopQuantities.clear();clearShopCart();
+  clearShopCart();
   activeShop=shop;shopOpen=true;gamePaused=true;resetCombatInput();unlockedResume=false;
   ForestHunter.assets.shopkeeperTrade(shop.keeper,true,menu.prefs.reduced);sceneDirty=true;
   if(document.pointerLockElement)document.exitPointerLock();
   document.getElementById('shop-screen').hidden=false;
-  renderShop();updateShopInteraction();updateCursorState();
-  document.getElementById('shop-close').focus();
+  renderShop(true);updateShopInteraction();updateCursorState();
+  document.getElementById('shop-screen').focus({preventScroll:true});
 }
 function closeShop(){
   if(!shopOpen)return;
   // Keep the position, orientation and movement state when leaving the UI.
   ForestHunter.assets.shopkeeperTrade(activeShop.keeper,false,menu.prefs.reduced);
+  shopCatalog?.close();
   shopOpen=false;activeShop=null;clearShopCart();document.getElementById('shop-screen').hidden=true;
   updateNavigator();sceneDirty=true;
   requestPointerLockSafe(true);
@@ -5123,6 +5116,7 @@ function showOpticPower(model){
   DOM.wname.dataset.power=(menu.prefs.language==='en'?value:value.replace('.',','))+'×';
 }
 function setAimState(held){
+  if(!held)huntField?.resetAim();
   if(held)stowGps(true);
   aimHeld=held;
   const msg=document.getElementById('msg');
@@ -5133,6 +5127,7 @@ function setAimState(held){
     clearTimeout(msg._t);msg.style.opacity=0;msg._gameMessage=null;
   }
   P.aiming=Boolean(held&&weapon&&!weapon.deployable);
+  renderer?.setForestScopeActive?.(P.aiming&&weapon.type==='sniper');
   document.body.classList.toggle('sled-view',!!weapon?.deployable);
   if(!weapon?.deployable)document.body.classList.remove('sled-action');
   document.body.classList.toggle('sobol-view',weapon?.type==='pistol');
@@ -5210,7 +5205,7 @@ function setPaused(paused,requestLock=true,viaEscape=false){
     resetCombatInput();ps.style.display='flex';
     const w=P.weapons[P.curWeapon];
     document.getElementById('pw').textContent=w?`Оружие: ${w.name}`:'Оружие: нет';
-    menu.pauseStats(P,SETTINGS.difficulty,runSeconds,runContracts);
+    menu.pauseStats(P,SETTINGS.difficulty,runSeconds,runContracts);renderHuntLog(false);
     if(document.pointerLockElement)document.exitPointerLock();
     menu.focus('resume-btn');
   }else if(requestLock){
@@ -5242,7 +5237,12 @@ async function toggleFullscreen(){
   }catch(e){menu.toast('Полноэкранный режим недоступен в этом браузере');}
 }
 function updateFullscreenButtons(){
-  document.querySelectorAll('.fullscreen-btn').forEach(btn=>{btn.textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';});
+  const expanded=Boolean(document.fullscreenElement);
+  document.querySelectorAll('.fullscreen-btn').forEach(btn=>{
+    btn.classList.toggle('is-fullscreen',expanded);
+    const label=btn.querySelector('span')||btn;
+    label.textContent=expanded?'Выйти из полного экрана':'На весь экран';
+  });
 }
 
 function loadSavedSettings(){
@@ -5279,6 +5279,11 @@ function updateAdaptivePerformance(rawDt){
   const next=stepAdaptiveWindow({level:previous,slow:PERF.slowWindows,fast:PERF.fastWindows},sample.adaptiveFps,ADAPTIVE_RECOVERY_WINDOWS);
   PERF.slowWindows=next.slow;PERF.fastWindows=next.fast;
   if(next.level!==previous){
+    // Crossing level zero on these presets changes every shadow shader.
+    // Keep measuring, but decide from a fresh window once the scope is down.
+    if(P.aiming&&P.weapons[P.curWeapon]?.type==='sniper'&&
+       (SETTINGS.quality==='high'||SETTINGS.quality==='ultra')&&
+       (previous===0||next.level===0))return;
     PERF.adaptiveLevel=next.level;applyAdaptiveVisualBudget();
     addFeed(gameMessage(next.level>previous?'adaptiveLower':next.level===0?'adaptiveRestore':'adaptivePartialRestore'),2600);
   }
@@ -5362,7 +5367,7 @@ function init(){
   scene.fog=new THREE.FogExp2(0xa0aaa4,0.0105);
 
   camera=new THREE.PerspectiveCamera(75,window.innerWidth/window.innerHeight,0.1,800);
-  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance',precision:'highp'});
+  renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance',precision:'highp',forestOptics:true});
   renderer.setSize(window.innerWidth,window.innerHeight,false);
   renderer.domElement.style.width='100%';
   renderer.domElement.style.height='100%';
@@ -5392,6 +5397,9 @@ function init(){
     getPlayer:()=>playerObj,getBoars:()=>boars,
     getSunLight:()=>sunLight,getReducedMotion:()=>menu.prefs.reduced,weatherLights:{hemi,ambient:amb,fill}
   });
+  huntField=ForestHunter.game.createHuntField({THREE,scene,camera,player:P,actors:()=>boars,now:()=>runSeconds,
+    live:boarContactActive,ground:(x,z)=>environment.groundHeight(x,z),obstacle:firstObstacleHit,trace:traceShot,
+    prop:nearestPropHit,FX,BS,notify:(key,args)=>addFeed(gameMessage(key,args)),english:huntEnglish});
   environment.createSkyEnvironment();
 
   playerObj=new THREE.Object3D();
@@ -5467,19 +5475,17 @@ function init(){
   document.addEventListener('pointerlockerror',()=>pointerLockFailed());
   document.addEventListener('keydown',e=>{
     if(menu.dialogOpen()||e.defaultPrevented)return;
-    if(shopOpen){
-      if(e.code==='Escape'&&!e.repeat){e.preventDefault();closeShop();}
-      if(e.code==='Tab'){
-        const items=[...document.querySelectorAll('#shop-screen button:not(:disabled),#shop-search:not(:disabled)')];
-        if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1)?.focus();}
-        else if(!e.shiftKey&&document.activeElement===items.at(-1)){e.preventDefault();items[0]?.focus();}
-      }
-      return;
-    }
+    if(shopOpen){shopCatalog.keydown(e);return;}
     if(isUpgradeOpen()){
       if(!upgradeChoiceArmed||e.repeat){if(e.code==='Enter'||e.code==='Space'||/^Digit[1-5]$/.test(e.code))e.preventDefault();return;}
       const cards=[...document.querySelectorAll('#uopts button:not(:disabled)')];
       const i=cards.indexOf(document.activeElement);
+      if(e.code==='Tab'){
+        const swap=document.getElementById('hunt-swap');
+        const choices=swap.disabled?cards:[...cards,swap];
+        e.preventDefault();choices[(choices.indexOf(document.activeElement)+(e.shiftKey?choices.length-1:1))%choices.length].focus();
+        return;
+      }
       if(/^Digit[1-5]$/.test(e.code)){e.preventDefault();cards[Number(e.code.slice(-1))-1]?.click();}
       else if(e.code==='ArrowRight'||e.code==='ArrowLeft'){e.preventDefault();cards[(Math.max(0,i)+(e.code==='ArrowRight'?1:cards.length-1))%cards.length]?.focus();}
       return;
@@ -5546,10 +5552,13 @@ function init(){
     if(e.button===2)setAimState(false);
   });
   document.addEventListener('contextmenu',e=>{if(gameStarted&&!gamePaused&&!gameOver)e.preventDefault();});
+  const hud=document.getElementById('hud');
+  hud.setAttribute('inert','');
   document.getElementById('start-btn').addEventListener('click',()=>{
     if(gameStarted)return;
     document.getElementById('start-screen').style.display='none';
-    document.getElementById('hud').style.display='block';
+    hud.removeAttribute('inert');
+    hud.style.display='block';
     P.knockback=null;gameStarted=true;updateMenuBackground();
     gamePaused=true;
     applyArsenalPreference();
@@ -5605,7 +5614,9 @@ function animate(){
     updateShopDoors(dt);
     updatePlayer(dt);
     updateShopkeepers(dt,rawDt);
-    updateAdaptivePerformance(rawDt);
+    // The first interval spans the menu. Start the meter on the next
+    // frame so that its initial sample also excludes first-scene upload.
+    if(lastSceneMode==='live')updateAdaptivePerformance(rawDt);
     updateViewMotion(dt);
     if(measure){const now=performance.now();playerMs=now-mark;mark=now;}
     environment.updateEnvironmentVisuals(dt);
@@ -5630,6 +5641,7 @@ function animate(){
         p.update(dt);
         if(p.age>CFG.pickupLifetime&&supportDistanceSq(pp,p.mesh.position,relativeHeight(pp),p.mesh.position.y-p.supportY)>900)removePickupAt(i);
       }
+      huntField.update();
       updateDeployables(dt);
       updateSledFocus(dt);
       updateReloads(dt);

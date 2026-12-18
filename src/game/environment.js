@@ -25,11 +25,7 @@
     const volumetric=globalThis.ForestHunter.game.createVolumetricLighting({THREE,renderer});
     let contactShadows;
     function renderFrame(camera){
-      if(getBoars){
-        contactShadows??=globalThis.ForestHunter.assets.withVisualRandom(()=>
-          globalThis.ForestHunter.assets.boarShadows(THREE,scene,contactHeight||groundHeight));
-        contactShadows(getBoars(),getPlayer().position);
-      }
+      if(contactShadows)contactShadows(getBoars(),getPlayer().position);
       cullWoodland(camera);
       volumetric.render(scene,camera,sunDirection,getSunLight(),skyDome.material.uniforms.cloudCover.value,weather?.rainAmount()||0);
     }
@@ -50,21 +46,119 @@
     let groundHeights=null,terrainDetail=null,groundMesh=null;
     const groundRaycaster=new THREE.Raycaster(),groundRayHits=[];
     const forestDummy=new THREE.Object3D();
-    function groundHeight(x,z){
+    let groundCeiling=Infinity;
+    // The undamaged terrain is a 28 x 28 grid. Refine only struck cells.
+    // Each keeps the original diagonal, UVs and vertex tint at its borders.
+    const cuts=new Map(),segments=64;
+    function interpolate(a,b,c,d,fx,fz){
+      return fx+fz<=1?a+(d-a)*fx+(b-a)*fz:c+(b-c)*(1-fx)+(d-c)*(1-fz);
+    }
+    function groundHeight(x,z){return terrainHeight(x,z,false);}
+    function terrainHeight(x,z,original){
       const size=CFG.worldSize,step=size/28,u=Math.max(0,Math.min(27.99999,(x+size/2)/step)),v=Math.max(0,Math.min(27.99999,(z+size/2)/step));
       if(!groundHeights)return 0;
       const i=Math.floor(u),j=Math.floor(v),fx=u-i,fz=v-j,k=j*29+i;
-      const a=groundHeights[k],b=groundHeights[k+29],c=groundHeights[k+30],d=groundHeights[k+1];
-      return fx+fz<=1?a+(d-a)*fx+(b-a)*fz:c+(b-c)*(1-fx)+(d-c)*(1-fz);
+      const tile=!original&&cuts.size&&cuts.get(j*28+i);
+      if(tile){
+        const x=fx*segments,z=fz*segments,col=Math.floor(x),row=Math.floor(z);
+        const n=segments+1,p=row*n+col,h=tile.attributes.position;
+        return interpolate(h.getZ(p),h.getZ(p+n),h.getZ(p+n+1),h.getZ(p+1),x-col,z-row);
+      }
+      return interpolate(groundHeights[k],groundHeights[k+29],groundHeights[k+30],groundHeights[k+1],fx,fz);
     }
-    // Exact nearest hit against the same immutable triangles used by groundHeight.
+    function subdivideGround(i,j){
+      const key=j*28+i;
+      if(cuts.has(key))return cuts.get(key);
+      const source=groundMesh.geometry,k=j*29+i,step=CFG.worldSize/28;
+      const tile=new THREE.PlaneGeometry(step,step,segments,segments);
+      const tint=new THREE.BufferAttribute(new Float32Array(tile.attributes.position.count*3),3);
+      tile.setAttribute('color',tint);
+      for(let row=0,p=0;row<=segments;row++)for(let col=0;col<=segments;col++,p++){
+        const u=col/segments,v=row/segments;
+        for(const name of ['position','normal','color','uv']){
+          const a=source.attributes[name],b=tile.attributes[name],s=a.itemSize;
+          for(let q=0;q<s;q++){
+            const g=a.array,m=k*s+q;
+            b.array[p*s+q]=interpolate(g[m],g[m+s*29],g[m+s*30],g[m+s],u,v);
+          }
+        }
+      }
+      const mesh=new THREE.Mesh(tile,groundMesh.material);
+      mesh.name='forest-ground-cut';mesh.receiveShadow=groundMesh.receiveShadow;
+      groundMesh.add(mesh);mesh.updateWorldMatrix(true,false);
+      // Remove only the two coarse faces. A ray can now reach the actual
+      // bottom. One replacement per cell, shared by overlapping craters.
+      source.index.array.fill(0,key*6,key*6+6);
+      source.index.needsUpdate=true;
+      cuts.set(key,tile);
+      return tile;
+    }
+    function crater(x,z,spread){
+      const step=CFG.worldSize/28,half=CFG.worldSize*.5,r=2.28*spread;
+      const cell=t=>Math.max(0,Math.min(27,Math.floor((t+half)/step)));
+      const changed=[],roots=[];
+      for(const batch of forestBatches)for(const tree of batch.records){
+        if((tree.x-x)**2+(tree.z-z)**2<(r+.85)**2)roots.push(tree);
+      }
+      for(let j=cell(z-r);j<=cell(z+r);j++)for(let i=cell(x-r);i<=cell(x+r);i++){
+        const tile=subdivideGround(i,j),pos=tile.attributes.position,k=j*29+i;
+        const x0=i*step-half,z0=j*step-half;
+        const start=t=>Math.max(0,Math.floor((t-r)*segments/step));
+        const end=t=>Math.min(segments,Math.ceil((t+r)*segments/step));
+        const x1=start(x-x0),x2=end(x-x0),z1=start(z-z0),z2=end(z-z0);
+        for(let b=z1;b<=z2;b++)for(let a=x1;a<=x2;a++){
+          const p=b*(segments+1)+a,px=pos.getX(p),pz=-pos.getY(p);
+          const d=Math.hypot(px-x,pz-z)/spread;
+          if(d>=2.28)continue;
+          const base=interpolate(groundHeights[k],groundHeights[k+29],groundHeights[k+30],groundHeights[k+1],a/segments,b/segments);
+          const rough=wood.noise(px*2.7,pz*2.7,79)-.5;
+          const bowl=1-wood.smooth(.05,1.52,d+.086*rough);
+          const lip=wood.smooth(1.13,1.62,d)*(1-wood.smooth(1.62,2.28,d));
+          let delta=(-.59+.074*rough)*bowl+(.136+.11*rough)*lip;
+          // Keep the earth directly under a trunk or anchored stump intact.
+          for(const tree of roots)delta*=wood.smooth(.36,.85,Math.hypot(px-tree.x,pz-tree.z));
+          // Dig from the current floor. Harder subsoil reduces the bite of
+          // each successive hit. A neighbouring berm cannot refill a hole.
+          const prior=pos.getZ(p),depth=Math.max(0,base-prior);
+          if(delta<0)pos.setZ(p,base-depth+delta*Math.max(0,1-depth/2.1));
+          else if(depth<.0001)pos.setZ(p,Math.max(prior,base+delta));
+        }
+        pos.needsUpdate=true;
+        tile.computeBoundingBox();tile.computeBoundingSphere();
+        changed.push({tile,x0,z0,x1,x2,z1,z2});
+      }
+      const h=step/segments;
+      for(const {tile,x0,z0,x1,x2,z1,z2} of changed){
+        const n=tile.attributes.normal;
+        for(let b=z1;b<=z2;b++)for(let a=x1;a<=x2;a++){
+          const px=x0+a*h,pz=z0+b*h;
+          if((px-x)**2+(pz-z)**2>r*r)continue;
+          // Neighbours can be in a different cell. Plane local Y is world -Z.
+          const sx=groundHeight(px-h,pz)-groundHeight(px+h,pz);
+          const sy=groundHeight(px,pz+h)-groundHeight(px,pz-h);
+          const inv=1/Math.hypot(sx,sy,2*h);
+          n.setXYZ(b*(segments+1)+a,sx*inv,sy*inv,2*h*inv);
+        }
+        n.needsUpdate=true;
+      }
+      for(const {timber:log} of timber){
+        const {box,group,b,size}=log,pad=r+b.radius*size;
+        if(log.stump||x<box.min.x-pad||x>box.max.x+pad||z<box.min.z-pad||z>box.max.z+pad)continue;
+        const side=new THREE.Vector3(0,1,0).applyQuaternion(group.quaternion);
+        if(Math.abs(side.y)>.48)continue;
+        side.set(side.z,0,-side.x).normalize();
+        seatTimber(log,side,1);
+        group.updateWorldMatrix(true,true);
+      }
+    }
+    // Exact nearest hit against the same triangles used by groundHeight.
     // Called on ballistic events only, not for actor support in the frame loop.
     function groundHitDistance(ray,maxDist,withContact=false){
       if(!groundMesh||maxDist<=0)return null;
       groundRaycaster.ray.copy(ray);
       groundRaycaster.near=0;groundRaycaster.far=maxDist;
       groundRayHits.length=0;
-      groundRaycaster.intersectObject(groundMesh,false,groundRayHits);
+      groundRaycaster.intersectObject(groundMesh,true,groundRayHits);
       const hit=groundRayHits.find(h=>h.distance>0);
       groundRayHits.length=0;
       return withContact?hit??null:hit?hit.distance:null;
@@ -269,7 +363,7 @@
 
     // Only a flexing branch needs private positions. The draw interval,
     // UVs, indices, tint and rest pose still belong to the shared template.
-    function bendBoughs(part,group,side){
+    function bendBoughs(part,group,side,settling){
       const source=part.restShape||part.geometry;
       const pos=source.attributes.position,rest=pos.array,index=source.index.array;
       const {start,count}=source.drawRange;
@@ -278,19 +372,20 @@
       const e=logMatrix.multiplyMatrices(group.matrix,part.matrix).elements;
       const invX=1/(e[0]**2+e[1]**2+e[2]**2),invY=1/(e[4]**2+e[5]**2+e[6]**2),invZ=1/(e[8]**2+e[9]**2+e[10]**2);
       let dst=part.restShape?part.geometry.attributes.position:null;
+      let clearance=Infinity;
       const sx=side.x,sz=side.z;
       for(let j=first;j<end;j+=3){
         const x=rest[j],y=rest[j+1],z=rest[j+2];
         const wy=e[1]*x+e[5]*y+e[9]*z+e[13];
         if(dst){dst.array[j]=x;dst.array[j+1]=y;dst.array[j+2]=z;}
-        if(wy>1.5)continue;
+        if(wy>groundCeiling&&!settling)continue;
         const wx=e[0]*x+e[4]*y+e[8]*z+e[12],wz=e[2]*x+e[6]*y+e[10]*z+e[14];
         const gap=wy-groundHeight(wx,wz);
-        if(gap>=.24)continue;
+        if(gap>=.24){clearance=Math.min(clearance,gap);continue;}
         if(!dst){
           const g=new THREE.BufferGeometry();
           for(const [key,a] of Object.entries(source.attributes))g.setAttribute(key,a);
-          dst=pos.clone().setUsage(THREE.DynamicDrawUsage);
+          dst=new THREE.BufferAttribute(rest.slice(0,end),3).setUsage(THREE.DynamicDrawUsage);
           g.setAttribute('position',dst);g.setIndex(source.index);g.setDrawRange(start,count);
           g.boundingSphere=source.boundingSphere.clone();g.boundingSphere.radius+=1;
           g.userData=source.userData;
@@ -301,7 +396,9 @@
         const lateral=(wx-group.position.x)*sx+(wz-group.position.z)*sz;
         const spread=Math.max(0,-gap)*.53*THREE.MathUtils.clamp(lateral*1.6,-1,1);
         const dx=sx*spread,dz=sz*spread;
-        const dy=groundHeight(wx+dx,wz+dz)+.024+.216*.216/(.456-gap)-wy;
+        const bentGap=.024+.216*.216/(.456-gap);
+        clearance=Math.min(clearance,bentGap);
+        const dy=groundHeight(wx+dx,wz+dz)+bentGap-wy;
         dst.array[j]=x+(dx*e[0]+dy*e[1]+dz*e[2])*invX;
         dst.array[j+1]=y+(dx*e[4]+dy*e[5]+dz*e[6])*invY;
         dst.array[j+2]=z+(dx*e[8]+dy*e[9]+dz*e[10])*invZ;
@@ -309,24 +406,35 @@
       if(dst){
         dst.updateRange.offset=first;dst.updateRange.count=end-first;dst.needsUpdate=true;
       }
+      return clearance;
     }
-    function seatTimber(log,side){
+    function seatTimber(log,side,settle=0){
       const {group}=log,body=group.children[0],p=body.geometry.attributes.position;
       group.updateMatrix();
       logMatrix.multiplyMatrices(group.matrix,body.matrix);
-      let lift=0;
+      let lift=-Infinity;
       for(let i=0;i<p.count;i++){
         const v=logVertex.fromBufferAttribute(p,i).applyMatrix4(logMatrix);
         lift=Math.max(lift,groundHeight(v.x,v.z)+.012-v.y);
       }
-      group.position.y+=lift;
+      group.position.y+=Math.max(0,lift);
       updateTimberBounds(log);
+      let gap=-lift;
       for(const part of group.children){
-        if(part!==body&&part.isInstancedMesh)bendBoughs(part,group,side);
+        if(part!==body&&part.isInstancedMesh)gap=Math.min(gap,bendBoughs(part,group,side,settle>0));
+      }
+      // When the supporting limb broke off, settle the unsupported half
+      // onto the ground instead of retaining the height of the whole log.
+      if(settle>0&&gap>.04){
+        group.position.y-=settle*(gap-.04);
+        updateTimberBounds(log);
       }
     }
     function fireOnWood(group,point,power){
       const mesh=new THREE.Object3D();
+      // r128 worldToLocal uses the last rendered matrix. A new fragment
+      // has not had a render pass yet when the explosion creates its fire.
+      group.updateWorldMatrix(true,false);
       mesh.position.copy(point);group.worldToLocal(mesh.position);group.add(mesh);
       return {mesh,size:power,timber:true,life:20};
     }
@@ -378,20 +486,22 @@
         target.y=floor+(covered?.32:.08)*size;
         const tilt=THREE.MathUtils.clamp((endY-floor+(covered?.16:-.06))/length,-.27,.28);
         const finish=new THREE.Quaternion().setFromAxisAngle(side,Math.acos(tilt));
+        // The impact can be rendered before the next simulation tick.
+        seatTimber(next.timber,side);
         let age=0;
         falling.push(dt=>{
           if(!timber.has(next))return false;
           const t=Math.min(1,(age+=dt)/.54),ease=t*(2-t);
           piece.position.lerpVectors(start,target,ease);piece.position.y+=1.36*t*(1-t);
           piece.quaternion.copy(group.quaternion).slerp(finish,ease);
-          seatTimber(next.timber,side);
+          seatTimber(next.timber,side,THREE.MathUtils.smoothstep(t,.5,1));
           return t<1;
         });
       }
       clearSection(group);blast.ignitePieces(fires);
       return true;
     }
-    function fellTree(collider,point,direction,blast,isBlocked){
+    function fellTree(collider,point,direction,blast,isBlocked,onLanding){
       const receiver=collider.impact;
       const b=forestBatches.find(batch=>batch.trunks===receiver.mesh);
       const r=b.records[receiver.index],base=groundHeight(r.x,r.z);
@@ -472,12 +582,16 @@
         upper.quaternion.setFromAxisAngle(axis,angle);
         upper.position.copy(origin).addScaledVector(away,slide*slip);
         upper.position.y=y;
-        if(angle>.16)seatTimber(wood.timber,axis);
+        if(angle>.16)seatTimber(wood.timber,axis,THREE.MathUtils.smoothstep(t,.88,1));
         else updateTimberBounds(wood.timber);
         if(t===1&&!landed){
           landed=true;tip.copy(upper.position).addScaledVector(away,reach);
           tip.y=groundHeight(tip.x,tip.z)+.24;
           blast.shakeCrown(tip,Math.min(length,b.radius*size));
+          if(onLanding){
+            tip.set(0,length,0).applyQuaternion(upper.quaternion).add(upper.position);
+            onLanding(upper.position,tip,radius);
+          }
         }
         return bounce<.75;
       }
@@ -1320,6 +1434,7 @@
         colors.push(col.r,col.g,col.b);
       }
       groundHeights=Float32Array.from({length:pos.count},(_,i)=>pos.getZ(i));
+      groundCeiling=Math.max(...groundHeights)+.24;
       geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
       geo.computeVertexNormals();
       const groundMat=new THREE.MeshStandardMaterial({vertexColors:true,map:groundTexture,roughness:.95,metalness:0});
@@ -1359,6 +1474,9 @@
       // The scene root is an identity transform; dynamic children still update.
       scene.updateMatrix();scene.matrixAutoUpdate=false;scene.updateMatrixWorld(true);
       for(const root of scene.children.slice(firstWorldChild))registerScenery(root);
+      // Include the hidden contact mesh in shader preparation before the hunt.
+      if(getBoars)contactShadows=globalThis.ForestHunter.assets.withVisualRandom(()=>
+        globalThis.ForestHunter.assets.boarShadows(THREE,scene,contactHeight||groundHeight));
     }
     
     function createSkyEnvironment(){
@@ -1776,6 +1894,37 @@
       applySunShadowBudget(renderer,sunLight,shadows,profile.shadow,cap);
     }
 
+    // Intersect the thermal footprint with the ground. A hit high in a
+    // crown must not clear a patch below it. Only visit neighbouring tiles.
+    function scorchGround(x,z,height=0,direct=false){
+      const r2=2.45**2-Math.max(0,height)**2;
+      if(r2<.25)return;
+      const depth=direct?Math.max(0,terrainHeight(x,z,true)-groundHeight(x,z)):0;
+      const spread=1+Math.min(.5,.31*depth);
+      const radius=Math.sqrt(r2)*spread,limit=radius*1.15+.3;
+      if(direct)globalThis.ForestHunter.assets.withVisualRandom(()=>crater(x,z,spread));
+      habitat.scorch(x,z,radius);
+      const player=getPlayer();
+      if(player)terrainDetail.update(player.position.x,player.position.z,true);
+      for(const {mesh,radius:extent,solid} of coverRange){
+        if(solid)continue;
+        const dx=mesh.position.x-x,dz=mesh.position.z-z;
+        if(dx*dx+dz*dz>(extent+limit)**2)continue;
+        // Include dormant instances. Pressed vegetation only restores its
+        // vertical scale when the device is picked up, never its position.
+        const a=mesh.instanceMatrix.array;
+        let dirty=false;
+        for(let j=12;j<a.length;j+=16){
+          const u=dx+a[j],v=dz+a[j+2];
+          if(u*u+v*v>limit*limit||a[j+1]<-90)continue;
+          if(u*u+v*v>radius*radius&&habitat.at(x+u,z+v,3)>=48/255)continue;
+          a[j+1]=-1000;dirty=true;
+        }
+        if(dirty)mesh.instanceMatrix.needsUpdate=true;
+      }
+      return radius;
+    }
+
     // Each patch is smaller than half the minimum spacing between items.
     function pressGrass(x,z){
       const changed=[];
@@ -1802,7 +1951,7 @@
       };
     }
 
-    return {pressGrass,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
+    return {pressGrass,scorchGround,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
   }
 
   return {createEnvironmentSystem};

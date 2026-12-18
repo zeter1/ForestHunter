@@ -62,4 +62,25 @@ assert.equal(field.at(16,15,0),0);
 field.stamp(-200,-200,3,.54,.88);
 assert.ok(field.at(-200,-200,0)>.84);
 assert.equal(field.at(200,200,0),0);
-console.log('PASS woodland: trail, contact shading, edges, 10 meshes, 13 WebP textures');
+// Scars survive overlapping hits, subsequent contact stamps and many
+// independent blasts without corrupting the track or wrapping at the border.
+const channels=(x,z)=>[0,1,2].map(k=>field.at(x,z,k));
+const initial=channels(13,15),outer=field.at(16,15,3),edge=field.at(200,200,3);
+field.texture.needsUpdate=false;
+field.scorch(13,15,2.45);
+const char=field.at(13,15,3);
+assert.ok(field.texture.needsUpdate&&char<48/255);
+assert.equal(field.at(16,15,3),outer);
+assert.deepEqual(channels(13,15),initial);
+field.texture.needsUpdate=false;
+field.scorch(13,15,2.45);
+assert.equal(field.texture.needsUpdate,false);
+field.scorch(15,15,2.45);
+field.stamp(13,15,1,.61);
+field.scorch(-200,-200,2.45);
+assert.ok(field.at(-200,-200,3)<48/255);
+assert.equal(field.at(200,200,3),edge);
+for(let i=0;i<200;i++)field.scorch(-175+i%50*7,55+Math.floor(i/50)*9,2.45);
+assert.equal(field.at(13,15,3),char);
+assert.deepEqual(channels(13,15),initial);
+console.log('PASS woodland: trail, contact shading, persistent burns, edges, 10 meshes, 13 WebP textures');

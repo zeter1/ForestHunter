@@ -4,7 +4,8 @@
  * SPDX-License-Identifier: MIT
  * Forest Hunter modification of Three.js r128. Upstream three.js SHA256
  * ffb3e7d06010b75b3ab9ee862085e75073f028986116e454615fdfe69dd66084.
- * Local edits: Forest shader scheduling, no-op hook spelling matching
+ * Local edits: Forest shader scheduling, shared scope output and flash
+ * lighting, no-op hook spelling matching
  * three.min.js (part of the cache key), two escaped source URLs for packaging.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -12938,6 +12939,16 @@
 			parameters.map ? getTexelDecodingFunction('mapTexelToLinear', parameters.mapEncoding) : '', parameters.matcap ? getTexelDecodingFunction('matcapTexelToLinear', parameters.matcapEncoding) : '', parameters.envMap ? getTexelDecodingFunction('envMapTexelToLinear', parameters.envMapEncoding) : '', parameters.emissiveMap ? getTexelDecodingFunction('emissiveMapTexelToLinear', parameters.emissiveMapEncoding) : '', parameters.lightMap ? getTexelDecodingFunction('lightMapTexelToLinear', parameters.lightMapEncoding) : '', getTexelEncodingFunction('linearToOutputTexel', parameters.outputEncoding), parameters.depthPacking ? '#define DEPTH_PACKING ' + parameters.depthPacking : '', '\n'].filter(filterEmptyLine).join('\n');
 		}
 
+		// Forest: reuse the main program for the scope, but write the original
+		// linear colour into its texture. The glass applies the display transform.
+		if (renderer.forestOptics && !parameters.isRawShaderMaterial && parameters.outputEncoding === sRGBEncoding) {
+			prefixFragment += '\nuniform bool forestLinear;\n' +
+				'vec4 forestEncode(vec4 c){return forestLinear ? c : linearToOutputTexel(c);}\n#define linearToOutputTexel forestEncode\n';
+			if (parameters.toneMapping !== NoToneMapping) {
+				prefixFragment += 'vec3 forestTone(vec3 c){return forestLinear ? c : toneMapping(c);}\n#define toneMapping forestTone\n';
+			}
+		}
+
 		vertexShader = resolveIncludes(vertexShader);
 		vertexShader = replaceLightNums(vertexShader, parameters);
 		vertexShader = replaceClippingPlaneNums(vertexShader, parameters);
@@ -13167,6 +13178,7 @@
 			}
 
 			const currentRenderTarget = renderer.getRenderTarget();
+			const optic = renderer.forestOptics && currentRenderTarget?.isForestOptic;
 			const parameters = {
 				isWebGL2: isWebGL2,
 				shaderID: shaderID,
@@ -13180,7 +13192,7 @@
 				instancing: object.isInstancedMesh === true,
 				instancingColor: object.isInstancedMesh === true && object.instanceColor !== null,
 				supportsVertexTextures: vertexTextures,
-				outputEncoding: currentRenderTarget !== null ? getTextureEncodingFromMap(currentRenderTarget.texture) : renderer.outputEncoding,
+				outputEncoding: currentRenderTarget && !optic ? getTextureEncodingFromMap(currentRenderTarget.texture) : renderer.outputEncoding,
 				map: !!material.map,
 				mapEncoding: getTextureEncodingFromMap(material.map),
 				matcap: !!material.matcap,
@@ -13693,7 +13705,11 @@
 		const matrix4 = new Matrix4();
 		const matrix42 = new Matrix4();
 
-		function setup(lights) {
+		// In the hunt leave one zero-colour slot at the end of the array.
+		// Its view-space position is behind the camera. It has no scene node,
+		// shadow or lifetime. A real flash replaces it on the next setup.
+		const idlePoint = {position:new Vector3(0,0,1), color:new Color(0,0,0), distance:0, decay:0};
+		function setup(lights, reserveAt) {
 			let r = 0,
 					g = 0,
 					b = 0;
@@ -13829,6 +13845,7 @@
 				}
 			}
 
+			if (pointLength === reserveAt) state.point[pointLength++] = idlePoint;
 			state.ambient[0] = r;
 			state.ambient[1] = g;
 			state.ambient[2] = b;
@@ -13942,8 +13959,8 @@
 			shadowsArray.push(shadowLight);
 		}
 
-		function setupLights() {
-			lights.setup(lightsArray);
+		function setupLights(reserveAt) {
+			lights.setup(lightsArray, reserveAt);
 		}
 
 		function setupLightsView(camera) {
@@ -17282,6 +17299,7 @@
 		this.gammaFactor = 2.0; // for backwards compatibility
 
 		this.outputEncoding = LinearEncoding; // physical lights
+		this.forestOptics = parameters.forestOptics === true;
 
 		this.physicallyCorrectLights = false; // tone mapping
 
@@ -17855,11 +17873,16 @@
 			if (retiring.size) retireTimer = setTimeout(retirePrograms, 32);
 		}
 		this.includeForestActors = roots => { if (forestQueue) forestQueue.include(roots); };
+		let scopeActive = false;
+		this.setForestScopeActive = active => {
+			scopeActive = active;
+			if (!active && forestQueue) forestQueue.resume();
+		};
 		this.cancelForestPrograms = function () {
 			if (forestQueue) forestQueue.cancel();
 			forestQueue = null;
 		};
-		this.prepareForestPrograms = function (scene, camera, extras, excluded, offsets) {
+		this.prepareForestPrograms = function (scene, camera, extras, excluded, offsets, startup) {
 			if (_isContextLost || _currentRenderTarget !== null) return false;
 			const ext = _gl.getExtension('KHR_parallel_shader_compile');
 			if (!ext) return false;
@@ -17881,17 +17904,18 @@
 			const visibleCount = objects.length;
 			for (const extra of extras) extra.traverse(add);
 			state.setupLights();
-			let cursor = 0, offset = 0, index = 0, jobs, timer, stopped = false;
+			let cursor = 0, offset = 0, index = 0, jobs, timer, stopped = false, draining = false;
 			let deadline = performance.now() + 30000;
+			let pausedAt = null;
 			const drawnCounts = new Set();
 			const queue = forestQueue = {
 				// For a shot before the background queue reaches its light count,
 				// issue the missing links together before the first blocking query.
 				firstDraw(world, list, lights) {
 					if (stopped || world !== scene || world.overrideMaterial || stats.done) return;
-					const count = lights.lights.state.point.length;
-					if (drawnCounts.has(count)) return;
-					drawnCounts.add(count);
+					const pass = lights.lights.state.point.length * 2 + (_currentRenderTarget?.isForestOptic ? 1 : 0);
+					if (drawnCounts.has(pass)) return;
+					drawnCounts.add(pass);
 					const batch = new Set();
 					for (const items of [list.opaque, list.transparent]) {
 						for (const item of items) {
@@ -17904,8 +17928,22 @@
 							submit({m,p}, 0);
 						}
 					}
+					// Complete the first light layout before queuing the world draw.
+					// Querying these links after it can serialize an immediate shot
+					// with the entire first frame. Leave extra light counts to pump.
+					if (startup && drawnCounts.size === 1 && offset === 0 && !scopeActive) {
+						while (cursor < objects.length) collect(objects[cursor++]);
+						for (const program of pending) finish(program);
+						stats.pending = 0;
+					}
 				},
 				stats,
+				resume() {
+					if (stopped || pausedAt === null) return;
+					deadline += performance.now() - pausedAt;
+					pausedAt = null;
+					timer = setTimeout(pump, 0);
+				},
 				get deadline() { return deadline; },
 				ready: program => _gl.getProgramParameter(program.program, ext.COMPLETION_STATUS_KHR),
 				drop(program) {
@@ -17959,13 +17997,13 @@
 					if (!recipes.has(key)) {
 						const recipe = {m,p, visible:cursor<=visibleCount};
 						recipes.set(key, recipe);
-						if (pending.size < 24 && offsets[0] === 0) submit(recipe, 0);
+						submit(recipe, offsets[0]);
 					}
 				}
 			}
 			function submit(recipe, additional) {
 				const m = recipe.m;
-				if (additional && m.isSpriteMaterial) return;
+				if (additional > 1 && m.isSpriteMaterial) return;
 				if (additional && m.isShaderMaterial && !m.lights && !recipe.visible && additional!==1 && additional!==7) return;
 				const p = {...recipe.p, numPointLights:recipe.p.numPointLights + additional};
 				const key = cache.getProgramCacheKey(p);
@@ -17991,6 +18029,14 @@
 				pending.add(program);
 				stats.submitted++;
 			}
+			function finish(program) {
+				program.forestFinish();
+				if (program.diagnostics && !program.diagnostics.runnable) throw Error('Shader link failed');
+				program.getUniforms();
+				program.getAttributes();
+				pending.delete(program);
+				stats.ready++;
+			}
 			function pump() {
 				const start = performance.now();
 				if (stopped) return;
@@ -17998,10 +18044,18 @@
 					queue.cancel();
 					return;
 				}
+				// Driver reflection for unrelated bursts may wait on the current
+				// draw. Resume from the aim-release event instead of polling.
+				if (scopeActive) {
+					pausedAt = start;
+					return;
+				}
 				try {
 					// Fill the batch over several short tasks before polling.
 					// A partial batch must not serialize all remaining shaders.
-					if (pending.size >= 24 || (jobs && offset >= offsets.length)) {
+					const batchSize = offset === 0 ? 24 : 4;
+					if (draining || pending.size >= batchSize || (jobs && offset >= offsets.length)) {
+						draining = true;
 						// Reflection can wait for unrelated links on the same driver.
 						// Drain a completed batch before submitting another.
 						for (const program of pending) {
@@ -18013,15 +18067,11 @@
 						}
 						for (const program of pending) {
 							if (performance.now() - start > 3) break;
-							program.forestFinish();
-							if (program.diagnostics && !program.diagnostics.runnable) throw Error('Shader link failed');
-							program.getUniforms();
-							program.getAttributes();
-							pending.delete(program);
-							stats.ready++;
+							finish(program);
 						}
+						draining = pending.size > 0;
 					}
-					while (pending.size < 24 && performance.now() - start < 5) {
+					while (!draining && pending.size < batchSize && performance.now() - start < 5) {
 						if (cursor < objects.length) {
 							collect(objects[cursor++]);
 							continue;
@@ -18030,8 +18080,17 @@
 							Number(!a.m.isMeshStandardMaterial && !a.m.isMeshLambertMaterial) -
 							Number(!b.m.isMeshStandardMaterial && !b.m.isMeshLambertMaterial));
 						if (offset >= offsets.length || !jobs.length) break;
+						const speculative = offset > 0;
 						submit(jobs[index++], offsets[offset]);
-						if (index === jobs.length) { index = 0; offset++; }
+						if (index === jobs.length) {
+							index = 0;
+							offset++;
+							// Finish the shared scene / single shot before starting
+							// variants for simultaneous lights and explosions.
+							if (offset === 1 && pending.size) draining = true;
+						}
+						// Spread optional links across tasks to avoid a long driver queue.
+						if (speculative && pending.size) break;
 					}
 					stats.maxTask = Math.max(stats.maxTask, performance.now() - start);
 					stats.pending = pending.size;
@@ -18064,7 +18123,7 @@
 					}
 				}
 			});
-			currentRenderState.setupLights();
+			currentRenderState.setupLights(scene.userData.forestIdlePoints);
 			scene.traverse(function (object) {
 				const material = object.material;
 
@@ -18163,7 +18222,7 @@
 			if (_clippingEnabled === true) clipping.beginShadows();
 			const shadowsArray = currentRenderState.state.shadowsArray;
 			shadowMap.render(shadowsArray, scene, camera);
-			currentRenderState.setupLights();
+			currentRenderState.setupLights(scene.userData.forestIdlePoints);
 			currentRenderState.setupLightsView(camera);
 			if (_clippingEnabled === true) clipping.endShadows(); //
 
@@ -18432,7 +18491,8 @@
 			textures.resetTextureUnits();
 			const fog = scene.fog;
 			const environment = material.isMeshStandardMaterial ? scene.environment : null;
-			const encoding = _currentRenderTarget === null ? _this.outputEncoding : _currentRenderTarget.texture.encoding;
+			const optic = _this.forestOptics && _currentRenderTarget?.isForestOptic;
+			const encoding = _currentRenderTarget === null || optic ? _this.outputEncoding : _currentRenderTarget.texture.encoding;
 			const envMap = cubemaps.get(material.envMap || environment);
 			const vertexAlphas = material.vertexColors === true && object.geometry && object.geometry.attributes.color && object.geometry.attributes.color.itemSize === 4;
 			const materialProperties = properties.get(material);
@@ -18499,6 +18559,7 @@
 			}
 
 			if (refreshProgram || _currentCamera !== camera) {
+				if (_this.forestOptics) p_uniforms.setValue(_gl, 'forestLinear', !!optic);
 				p_uniforms.setValue(_gl, 'projectionMatrix', camera.projectionMatrix);
 
 				if (capabilities.logarithmicDepthBuffer) {

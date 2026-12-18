@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.17-improved" data-revision="104">
+<meta name="game-version" content="2026.12.18-improved" data-revision="107">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{overflow:hidden;background:#000;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;user-select:none;}
@@ -93,6 +93,8 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 
 /* HUD */
 #hud{display:none;}
+/* Prepare the HUD behind the opaque WebGL canvas while the menu is open. */
+#hud[inert]{display:block;z-index:-1;will-change:transform}
 
 /* Boss bar */
 #boss-wrap{
@@ -173,6 +175,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 </style>
 <link rel="stylesheet" href="src/styles/menu.css">
 <link rel="stylesheet" href="src/styles/hud.css">
+<link rel="stylesheet" href="src/styles/shop.css">
 <link rel="icon" type="image/svg+xml" href="src/assets/forest-mark.svg">
 </head>
 <body>
@@ -193,7 +196,19 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
         <button type="button" class="menu-btn " data-action="about" data-icon="info"><span>Об игре</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn " data-action="contacts" data-icon="mail"><span>Контакты разработчика</span><span class="arrow" aria-hidden="true">›</span></button>
       </nav>
-      <div class="menu-footer"><span>UI 2.0 · ПК / WebGL</span><button class="fullscreen-btn" type="button">На весь экран</button></div>
+      <div class="menu-footer">
+        <div id="start-language" role="group" aria-label="Язык игры">
+          <button type="button" lang="ru" aria-label="Русский" title="Русский" aria-pressed="true">RU</button>
+          <button type="button" lang="en" aria-label="English" title="English" aria-pressed="false">EN</button>
+        </div>
+        <button class="fullscreen-btn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path class="expand" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>
+            <path class="collapse" d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/>
+          </svg>
+          <span>На весь экран</span>
+        </button>
+      </div>
       <button id="start-btn" type="button" hidden>Запуск</button>
     </section>
     <aside class="menu-aside" aria-label="Личный рекорд">
@@ -212,6 +227,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
     <div class="menu-stat-grid">
       <div class="menu-stat"><span>Кабанов убито</span><strong id="final-kills">—</strong></div><div class="menu-stat"><span>Уровень</span><strong id="final-level">—</strong></div><div class="menu-stat"><span>Попаданий в голову</span><strong id="final-headshots">—</strong></div><div class="menu-stat"><span>Лучшая серия</span><strong id="final-combo">—</strong></div><div class="menu-stat"><span>Время охоты</span><strong id="final-time">—</strong></div><div class="menu-stat"><span>Контракты</span><strong id="final-contracts">—</strong></div>
     </div><p id="final-record" class="menu-record"></p>
+    <div id="hunt-report" class="hunt-log"></div>
     <div class="menu-nav">
       <button id="new-hunt-btn" class="menu-btn primary" data-icon="restart" type="button">Новая охота</button>
       <button id="death-home-btn" class="menu-btn" data-icon="home" type="button">Главное меню</button>
@@ -235,6 +251,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
     <aside class="menu-aside">
       <div class="eyebrow">Текущая охота</div><div class="record-score" id="pause-score">0</div><p class="menu-lead">Очков</p>
       <div class="menu-stat-grid"><div class="menu-stat"><span>Уровень</span><strong id="pause-level">—</strong></div><div class="menu-stat"><span>Кабанов убито</span><strong id="pause-kills">—</strong></div><div class="menu-stat"><span>Здоровье</span><strong id="pause-hp">—</strong></div><div class="menu-stat"><span>Сложность</span><strong id="pause-difficulty">—</strong></div><div class="menu-stat"><span>Время</span><strong id="pause-time">—</strong></div><div class="menu-stat"><span>Контракты</span><strong id="pause-contracts">—</strong></div></div>
+      <div id="hunt-pause" class="hunt-log"></div>
     </aside>
   </div>
 </div>
@@ -255,8 +272,8 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 <div id="menu-toast" role="status" hidden></div>
 
 <!-- UPGRADE -->
-<div id="upgrade-screen">
-  <h2>Уровень повышен</h2>
+<div id="upgrade-screen" role="dialog" aria-modal="true" aria-labelledby="hunt-title">
+  <h2 id="hunt-title">Уровень повышен</h2>
   <p id="upgrade-subtitle">Подготовка выбора улучшения…</p>
   <div id="upgrade-countdown">
     <div id="upgrade-count-number">3</div>
@@ -264,11 +281,13 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
     <div id="upgrade-count-hint">Стрельба остановлена. Карточки пока заблокированы.</div>
   </div>
   <div id="uopts" class="locked"></div>
+  <button type="button" id="hunt-swap" hidden disabled></button>
   <p id="upgrade-owned"></p>
 </div>
 
 <!-- HUD -->
 <div id="hud"><div id="fps-indicator" hidden>FPS —</div>
+  <div id="hunt-hint" hidden></div><div id="hunt-bank" hidden></div>
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
 <defs>
  <linearGradient id="fh-metal" x2="0.15" y2="1"><stop stop-color="#fff0b2"/><stop offset=".44" stop-color="#edbc65"/><stop offset="1" stop-color="#b77935"/></linearGradient>
@@ -388,30 +407,89 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 </div>
 </div>
 
-<section id="shop-screen" hidden role="dialog" aria-modal="true" aria-labelledby="shop-title">
-  <div class="shop-panel">
-    <header><div><h2 id="shop-title">Магазин охотника</h2><p id="shop-subtitle"></p></div><div class="shop-header-end"><p id="shop-balance"></p><p id="shop-restock"></p></div><button id="shop-close" type="button">Закрыть (Esc)</button></header>
-    <div class="shop-toolbar"><div id="shop-tabs" role="group"></div><input id="shop-search" type="search" autocomplete="off"></div>
-    <div id="shop-receipt" role="status"></div>
-    <div id="shop-items"></div>
+<section id="shop-screen" hidden tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg"><defs>
+<linearGradient id="ar-bronze" x1="0" x2="0.4" y1="0" y2="1"><stop stop-color="#fff3c2"/><stop offset=".38" stop-color="#ffd888"/><stop offset="1" stop-color="#c4934b"/></linearGradient>
+<symbol id="ar-crest" viewBox="0 0 64 72">
+ <path fill="#132019" stroke="url(#ar-bronze)" stroke-width="2.1" d="M32 2 61 15v31L32 69 3 46V15Z"/>
+ <path fill="#26392d" stroke="#978052" d="m32 7 24.5 11v26L32 63.5 7.5 44V18Z"/>
+ <path fill="url(#ar-bronze)" d="m32 12-10 15h5L17 39h12v5h6v-5h12L37 27h5ZM17 23l-6 10h3l-5 7h6l6-9h-3l1-2Zm30 0-2 6 1 2h-3l6 9h6l-5-7h3Z"/>
+ <path stroke="url(#ar-bronze)" stroke-width="2.8" fill="none" d="m14 43 18 13 18-13"/><path fill="#ffe4a0" d="m32 46 3 2-3 2-3-2z"/>
+</symbol>
+<symbol id="ar-wallet" viewBox="0 0 24 24"><path d="M19 8V5a1 1 0 0 0-1.3-1L5 7a2.5 2.5 0 0 0-2 2.5V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2H5"/><path d="M21 12h-5a2 2 0 0 0 0 4h5M16.5 14h.1"/></symbol>
+<symbol id="ar-cart" viewBox="0 0 24 24"><path d="M2 3h3l2.8 12H19l2.5-9H6M9 10.5h11"/><circle cx="9.5" cy="19.5" r="1.3"/><circle cx="18" cy="19.5" r="1.3"/></symbol>
+<symbol id="ar-x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+<symbol id="ar-search" viewBox="0 0 24 24"><circle cx="10.6" cy="10.6" r="6.8"/><path d="m16 16 5 5"/></symbol>
+<symbol id="ar-sort-icon" viewBox="0 0 24 24"><path d="M4 5h16M4 12h11M4 19h6"/></symbol>
+<symbol id="ar-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="ar-back" viewBox="0 0 24 24"><path d="m14 5-7 7 7 7"/></symbol>
+<symbol id="ar-next" viewBox="0 0 24 24"><path d="m10 5 7 7-7 7"/></symbol>
+<symbol id="ar-all" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+<symbol id="ar-weapon" viewBox="0 0 24 24"><path d="M3 5h17l2 1v5H12l-3 8H3l3-9H2V7Zm8 6-1 4h4l2-4M5 8h2m12 0h3"/></symbol>
+<symbol id="ar-ammo" viewBox="0 0 24 24"><path d="M4 21V10L5 8V6l1.5-3L8 6v2l1 2v11Zm11 0V10l1-2V6l1.5-3L19 6v2l1 2v11ZM4 17.5h5m6 0h5M4 11h5m6 0h5"/></symbol>
+<symbol id="ar-health" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="15" rx="2.5"/><path d="M9 6V3h6v3m-3 4v7m-3.5-3.5h7"/></symbol>
+<symbol id="ar-gear" viewBox="0 0 24 24"><path d="M21 5.5a6.3 6.3 0 0 1-7.9 8.3l-6.5 6.5a2.3 2.3 0 0 1-3.2-3.2l6.5-6.5a6.3 6.3 0 0 1 8.3-7.9L14 7l.5 2.5 2.5.5Z"/></symbol>
+<symbol id="ar-sell" viewBox="0 0 24 24"><path d="M3 4v8l9.5 9.5 9-9L12 3H4Z"/><circle cx="8" cy="8" r="1.4"/></symbol>
+<symbol id="ar-history" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1.8 8M3 4v6h6M12 7v5l3 2"/></symbol>
+<symbol id="ar-box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 10 9-5M3 7l9 5v10M7.5 4.5l9 5V13"/></symbol>
+<symbol id="ar-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6" stroke-width="2.5"/></symbol>
+<symbol id="ar-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/><circle cx="12" cy="12" r="1" fill="currentColor"/></symbol>
+<symbol id="ar-mag" viewBox="0 0 24 24"><path d="M3 20V9l2-4 2 4v11Zm7 0V9l2-4 2 4v11Zm7 0V9l2-4 2 4v11ZM3 16h4m3 0h4m3 0h4"/></symbol>
+<symbol id="ar-rate" viewBox="0 0 24 24"><path d="M3 18a10 10 0 1 1 18 0H3ZM12 15l4-6M6 12l1 1m1-5 1 1m3-3v2m6 4-1 1"/></symbol>
+<symbol id="ar-reset" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 1.6 6M3 5v6h6"/></symbol>
+<symbol id="ar-compare" viewBox="0 0 24 24"><path d="M3 7h18l-4-4M21 17H3l4 4"/></symbol>
+<symbol id="ar-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+<symbol id="ar-split" viewBox="0 0 24 24"><path d="M12 2v20M9 5H3v14h6m6 0h6V5h-6"/></symbol>
+<symbol id="ar-trash" viewBox="0 0 24 24"><path d="M3 6h18M6 6l1 15h10l1-15m-8 4v7m4-7v7M9 6V3h6v3"/></symbol>
+<symbol id="ar-life" viewBox="0 0 24 24"><path d="M3 12h4l3-9 4 18 3-9h4"/></symbol>
+<symbol id="ar-pin" viewBox="0 0 24 24"><path d="m12 1 3 7 7 1-5 5 1.2 7-6.2-3.3L5.8 21 7 14 2 9l7-1Z"/></symbol>
+</defs></svg>
+<div class="shop-wrap">
+<div class="shop-panel" id="shop-store">
+<header>
+  <div class="art" aria-hidden="true"></div>
+  <svg class="badge" viewBox="0 0 64 72" aria-hidden="true"><use href="#ar-crest"/></svg>
+  <div class="identity">
+    <h1 id="shop-title">Лесной арсенал</h1>
+    <div id="shop-subtitle"></div>
   </div>
+  <div class="head-actions">
+    <div class="balance"><svg class="i"><use href="#ar-wallet"/></svg><div><span>Баланс</span><strong id="shop-balance"></strong></div></div>
+    <button id="shop-bag" data-category="cart"><svg class="i"><use href="#ar-cart"/></svg><span class="basket-label">Корзина</span><b id="shop-bag-count">0</b></button>
+    <button id="shop-close" aria-label="Закрыть магазин (Esc)" title="Закрыть магазин (Esc)"><svg class="i"><use href="#ar-x"/></svg><span>Esc</span></button>
+  </div>
+</header>
+<div id="shop-inside">
+  <aside id="shop-rail">
+    <nav id="shop-tabs" aria-label="Разделы магазина"></nav>
+    <div class="drop">
+      <svg class="i"><use href="#ar-box"/></svg>
+      <div><span id="shop-supply"></span><strong id="shop-restock"></strong></div>
+    </div>
+  </aside>
+  <section id="shop-browse" aria-label="Товары">
+    <div id="shop-items" role="region" aria-label="Прокрутка каталога" tabindex="0">
+    <div id="shop-tools">
+      <div id="shop-find"><svg class="i"><use href="#ar-search"/></svg><input id="shop-search" type="search" aria-label="Поиск товаров" autocomplete="off" placeholder="Поиск товаров"><kbd>/</kbd><button type="button" id="shop-clear" hidden aria-label="Очистить поиск"><svg class="i"><use href="#ar-x"/></svg></button></div>
+      <button id="shop-can" aria-pressed="false" title="Только то, что можно купить сейчас"><i></i><span id="shop-affordable"></span></button>
+      <label id="shop-sort-box"><svg class="i"><use href="#ar-sort-icon"/></svg><select id="shop-sort" aria-label="Порядок товаров"></select><svg class="i"><use href="#ar-down"/></svg></label>
+    </div>
+    <div id="shop-grid" role="group" aria-label="Выбор товара"></div>
+    </div>
+    <div id="shop-readout"><span id="shop-range"></span><span id="shop-legend"></span></div>
+  </section>
+  <section id="shop-detail" aria-label="Выбранный товар" tabindex="-1"></section>
+  <section id="shop-ledger" hidden></section>
+</div>
+</div>
+<div id="shop-foot"><div class="keys"></div><div id="shop-receipt" role="status" hidden></div></div>
+</div>
+<dialog id="shop-drawer"><button class="dismiss" data-go="hide" autofocus></button></dialog>
 </section>
 <style>
 .nav-head{display:flex;justify-content:space-between;font-size:10px;letter-spacing:1.5px;color:#c0c8ab}.nav-dial{position:relative;width:106px;height:106px;margin:6px auto;border:1px solid #718268;border-radius:50%;background:repeating-conic-gradient(#93a18580 0deg 1deg,transparent 1deg 15deg),radial-gradient(circle,#22372b 0 60%,#15251c 61%);overflow:hidden}
 #nav-compass{position:absolute;inset:0;border-radius:50%;font-size:10px;font-weight:700;color:#e1e9d4}#nav-compass span{position:absolute;display:block}.nav-n{top:3px;left:46px;color:#f2ca75}.nav-s{bottom:3px;left:47px}.nav-e{right:5px;top:45px}.nav-w{left:4px;top:45px}
 #nav-arrow{position:absolute;inset:24px 31px;transform-origin:center;filter:drop-shadow(0 2px 3px #000)}#nav-arrow svg{width:100%;height:100%}#nav-target{display:block;color:#f2d89e;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#nav-distance{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0}#nav-status{color:#d9e7cd;font-size:11px}#nav-hint{margin-top:5px;color:#b5c3a9;font-size:10px}
-#shop-screen[hidden]{display:none}
-#shop-screen{position:fixed;inset:0;z-index:260;display:grid;place-items:center;background:rgba(3,10,5,.82);padding:16px;cursor:default;color:#edf1e8}
-.shop-panel{width:min(980px,100%);max-height:92vh;display:flex;flex-direction:column;overflow:hidden;background:linear-gradient(145deg,#223127,#101b15);border:1px solid #8e773f;border-radius:16px;padding:24px;box-shadow:0 16px 70px #000c}
-.shop-panel header{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px;padding-bottom:14px;border-bottom:1px solid #4f5941}
-.shop-panel h2{color:#f3d28a;margin:0 0 6px;font-size:clamp(20px,3vw,32px);font-family:Georgia,serif}.shop-header-end{text-align:right;margin-left:auto}
-#shop-subtitle,#shop-restock{color:#b4c0aa;font-size:12px;margin:3px 0}#shop-balance{color:#ffe09a;font-weight:700;font-size:19px;margin:0}
-.shop-toolbar{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;align-items:center;margin-bottom:12px}#shop-tabs{display:flex;flex-wrap:wrap;gap:6px}
-#shop-screen #shop-tabs button{background:#263b2b;color:#d9e3ce;border:1px solid #53634b}#shop-screen #shop-tabs button[aria-pressed=true]{background:#e5bd66;color:#142017;border-color:#e5bd66}
-#shop-search{min-width:145px;flex:1;max-width:250px;background:#101d16;color:#e9efdf;border:1px solid #66735a;border-radius:6px;padding:10px;font:inherit}
-#shop-receipt{color:#b9dda5;font-size:13px;min-height:1.4em;margin-bottom:8px}
-#shop-items{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:10px;overflow:auto;min-height:0;align-content:start;grid-auto-rows:max-content;scroll-padding:8px}
-.shop-panel>header,.shop-toolbar,#shop-receipt{flex-shrink:0}.shop-cart-summary{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px;background:#1a2a20;border:1px solid #53634b;border-radius:8px}.shop-cart-summary .shop-details{flex-basis:100%}.shop-cart-row .shop-actions{display:flex;flex-wrap:wrap;justify-content:flex-end}.shop-cart-row .shop-actions button{white-space:normal!important}.shop-item:not(.shop-sale-item) .shop-actions>button{white-space:normal!important;max-width:100%;overflow-wrap:anywhere}
 #shop-guide{position:absolute;z-index:19;top:65%;left:50%;transform:translate(-50%,-100%);width:min(760px,94vw);box-sizing:border-box;padding:14px 22px;border:1px solid #c49c59;border-left:3px solid #ffbd31;border-radius:6px;background:linear-gradient(115deg,#112a21f5,#0e1816f5);box-shadow:0 5px 25px #0e150960;color:#e9e5d3;text-align:center;pointer-events:none;font:500 clamp(14px,2vh,18px)/1.35 "Segoe UI",sans-serif}
 #shop-guide[hidden]{display:none}
 #shop-guide strong{display:block;color:#ffefc9;font-size:1.15em;margin-bottom:4px}
@@ -430,20 +508,6 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 #shop-interact[data-product].unavailable kbd{background:#61574b;color:#e3d3bd;box-shadow:inset 0 0 0 1px #a39179}
 @media(max-height:540px){#shop-interact[data-product]{top:66%!important;font-size:11px;padding:4px 10px!important}#shop-interact[data-product] small{margin:1px}#shop-interact[data-product] span{padding-top:2px}}
 #shop-interact{max-width:min(90vw,720px);white-space:normal!important;text-align:center}
-.shop-item{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:108px;min-width:0;padding:12px;background:linear-gradient(120deg,#2c4030,#1d2c22);border:1px solid #52634d;border-radius:9px;font-size:14px}
-.shop-item-meta{display:grid;gap:5px;min-width:0}.shop-item-meta small{color:#c3b484;text-transform:uppercase;font-size:10px;letter-spacing:1px}.shop-item-meta strong{font-size:15px;overflow-wrap:anywhere}.shop-stock{color:#c0d2b6;font-size:12px}.shop-details{color:#acb8a5;font-size:11px}.shop-actions{display:grid;justify-items:end;gap:8px}.shop-quantity{display:flex;align-items:center;gap:8px;font-variant-numeric:tabular-nums}.shop-quantity button{min-width:30px;padding:5px!important}.shop-empty{color:#b4c0aa;grid-column:1/-1}
-@media(max-width:600px){.shop-panel{padding:12px}.shop-panel header{flex-wrap:wrap}.shop-header-end{text-align:left;margin-left:0}#shop-search{max-width:none}}
-#shop-screen button{background:#e5bd66;color:#142017;border:0;border-radius:6px;padding:9px 12px;font-weight:700;cursor:pointer;white-space:nowrap}
-/* Sale cards need their full width for localized names and status text. */
-.shop-sale-item{flex-direction:column;align-items:stretch;justify-content:space-between;gap:12px;min-height:144px}
-.shop-sale-item .shop-item-meta strong{overflow-wrap:break-word}
-.shop-sale-item .shop-actions{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
-#shop-screen .shop-sale-item .shop-actions>button{white-space:normal;text-align:center;flex:1;min-width:0;overflow-wrap:break-word}
-#shop-screen button:disabled{opacity:.42;cursor:not-allowed}
-#shop-screen button:focus-visible,#shop-search:focus-visible{outline:2px solid white;outline-offset:-2px}
-.shop-preview{display:block;width:80px;height:50px;max-width:100%;object-fit:contain;background:#14231a;border:1px solid #53634b;border-radius:6px;box-sizing:border-box}
-.shop-history-row{grid-column:1/-1;display:grid;gap:7px;min-width:0;padding:12px;background:#203226;border:1px solid #52634d;border-radius:8px;overflow-wrap:anywhere}.shop-history-row strong{color:#f3d28a}.shop-history-row .shop-details{font-size:13px}
-@media(max-height:560px){.shop-panel{padding:10px;max-height:96vh}.shop-panel header{margin-bottom:5px;padding-bottom:5px;gap:5px}.shop-toolbar{margin-bottom:4px;gap:4px}#shop-screen button{padding:5px 8px}#shop-search{padding:5px}#shop-receipt{margin-bottom:4px}}
 </style>
 <script src="src/vendor/three-r128.js"></script>
 <script>
@@ -456,6 +520,8 @@ if(!window.THREE){
 <script src="src/game/config.js"></script>
 <script src="src/game/player-rules.js"></script>
 <script src="src/game/progression.js"></script>
+<script src="src/game/mastery.js"></script>
+<script src="src/game/hunt-field.js"></script>
 <script src="src/game/performance.js"></script>
   <script src="src/assets/forest-boulder.js"></script>
   <script src="src/assets/forest-boar.js"></script>
@@ -503,6 +569,10 @@ if(!window.THREE){
 <script src="src/ui/game-locale.js"></script>
   <script src="src/ui/hud-model.js"></script>
 <script src="src/ui/menu-icons.js"></script>
+<script src="src/ui/shop-art.js"></script>
+<script src="src/ui/shop-catalog.js"></script>
+<script src="src/ui/mastery.js"></script>
+<script src="src/ui/field-guide.js"></script>
 <script src="src/ui/menu-locale.js"></script>
 <script src="src/ui/menu-controller.js"></script>
 <script src="src/game/hunt-contracts.js"></script>

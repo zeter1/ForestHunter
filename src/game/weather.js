@@ -130,12 +130,14 @@
           'if(blastWave.z<1.6){vec2 away=rootPos-blastWave.xy;float r=length(away);'+
           'float age=blastWave.z-r*.075;float s=clamp(age,0.,.85);'+
           'float pulse=sin(s*12.)*exp(-s*4.)*(1.-smoothstep(1.,8.,r))*(1.-smoothstep(.64,.85,s));'+
-          (canopy?'transformed.xz+=away/max(.1,r)*pulse*.32;':
+          // A rotated log already flexes against the terrain. A local XZ
+          // impulse on that mesh would push the settled boughs underground.
+          (canopy?'if(dot(modelMatrix[1].xz,modelMatrix[1].xz)<.00001)transformed.xz+=away/max(.1,r)*pulse*.32;':
           'float amp=max(0.,position.y)*pulse;transformed.y-=abs(amp)*.74;'+
           'transformed.xz+=vec2(dot(instanceMatrix[0].xz,away),dot(instanceMatrix[2].xz,away))/max(.1,r)*amp;')+
           '}\n#endif');
       };
-      const priorKey=cache();material.customProgramCacheKey=()=>priorKey+(canopy?'|weather-canopy-v2':'|weather-wind-v2');
+      const priorKey=cache();material.customProgramCacheKey=()=>priorKey+(canopy?'|weather-canopy-v3':'|weather-wind-v2');
     }
     function setTarget(name,seconds=12,override=true){
       if(!Object.hasOwn(WEATHER,name)||!Number.isFinite(seconds)||seconds<0)throw new RangeError('Invalid weather target');

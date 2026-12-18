@@ -22,7 +22,18 @@
 .menu-btn .arrow{margin-left:auto;color:inherit;opacity:.65}
 .menu-btn:focus-visible,#menu-dialog :focus-visible,.ucard:focus-visible,.menu-shell :focus-visible{outline:3px solid #fff;outline-offset:3px}
 .menu-footer{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;font-size:12px;color:var(--muted);margin-top:24px}
-.menu-footer button{font:inherit;color:var(--muted);background:none;border:0;text-decoration:underline;cursor:pointer;padding:8px}
+#start-screen .menu-footer{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:stretch;gap:10px;margin-top:16px}
+#start-language{display:inline-flex;align-items:stretch;padding:3px;gap:3px;background:#0d1712;border:1px solid #415745;border-radius:var(--radius)}
+#start-language button{border:0;border-radius:5px;font:700 13px/1 "Segoe UI",sans-serif;letter-spacing:.04em;min-width:40px;min-height:34px;color:#c1cebf;background:none;cursor:pointer}
+#start-language button:hover{background:#2b3a2f;color:#fff}
+#start-language button[aria-pressed=true]{color:#141c15;background:var(--gold)}
+#start-language button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.menu-footer .fullscreen-btn{display:flex;align-items:center;justify-content:center;gap:10px;padding:8px 10px;border:1px solid #516449;border-radius:var(--radius);background:linear-gradient(140deg,#243627,#16231a);box-shadow:inset 0 1px #ffffff08;color:var(--text);font:600 14px/1.26 "Segoe UI",sans-serif;cursor:pointer;transition:background-color .16s,border-color .16s,box-shadow .16s}
+.menu-footer .fullscreen-btn svg{width:21px;height:21px;flex:none;stroke:var(--gold);stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.fullscreen-btn:not(.is-fullscreen) .collapse,.fullscreen-btn.is-fullscreen .expand{display:none}
+.menu-footer .fullscreen-btn:hover,.menu-footer .fullscreen-btn:focus-visible{border-color:var(--gold);color:#ffe0a4;box-shadow:inset 0 0 20px #e4b56518}
+.menu-footer .fullscreen-btn:active{background:#344731}
+@media(max-width:365px){#start-language button{min-width:34px}.menu-footer .fullscreen-btn{gap:6px;padding:6px;font-size:13px}}
 .menu-aside,.menu-panel{background:rgba(13,23,16,.91);border:1px solid var(--line);border-radius:12px;padding:clamp(18px,3vw,34px);max-width:640px;width:100%;justify-self:end}
 .menu-aside h2,.menu-panel h2{font-size:clamp(22px,3vw,32px);margin:8px 0 16px}
 .menu-record{font-size:16px;line-height:1.5;color:var(--muted);margin:8px 0}
@@ -166,4 +177,106 @@ body.ui-live-background #start-screen{background:linear-gradient(90deg,#08110ce6
  #death-screen #final-score{font-size:64px}
  #death-screen .menu-stat-grid{margin:12px 0}
  #death-screen .menu-stat{padding:11px 13px}
+}
+
+/* Hunter skills. Keep cards in place while the input guard expires. */
+#upgrade-screen{padding:clamp(16px,3vw,48px);background:radial-gradient(ellipse at 50% 35%,#20352ce8,#080f0bf5 72%);overflow:auto}
+#upgrade-screen>*{flex-shrink:0}
+#upgrade-screen h2{margin:auto 0 6px;font-size:clamp(28px,4.4vh,46px);letter-spacing:-.025em}
+#upgrade-screen #upgrade-subtitle{margin:0 0 20px;line-height:1.45;color:#c9d6cb}
+#upgrade-screen #uopts{width:min(1100px,100%);grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:16px;justify-content:center}
+#upgrade-screen .ucard{--tier:#f0c482;position:relative;max-width:480px;width:100%;justify-self:center;gap:8px;padding:20px clamp(14px,1.55vw,26px) 16px;min-height:0;border:1px solid #62563d;border-top:3px solid var(--tier);background:linear-gradient(150deg,#2c3025,#141a16);border-radius:8px;cursor:pointer}
+#upgrade-screen .ucard.t2{--tier:#9ed4b5;background:linear-gradient(150deg,#20372e,#111c16);border-color:#425d4e;border-top-color:var(--tier)}
+#upgrade-screen .ucard.t3{--tier:#9cc8e7;background:linear-gradient(150deg,#22363c,#131d20);border-color:#3e5e6d;border-top-color:var(--tier)}
+#upgrade-screen.earned .ucard{--tier:#ffcf77;background:linear-gradient(150deg,#3b3321,#181a14);border-color:#a47b38}
+#upgrade-screen.earned h2{color:#ffcf77}
+#upgrade-screen .ucard:focus-visible,#upgrade-screen .ucard:hover:not(:disabled){border-color:var(--tier);box-shadow:inset 0 0 36px #a4cabb12,0 10px 24px #0005}
+#upgrade-screen .ucard:focus-visible{outline:2px solid #f2f6ec;outline-offset:3px}
+#upgrade-screen .tier{font-size:11px;font-weight:700;letter-spacing:.14em}
+#upgrade-screen .perk-icon{width:clamp(70px,11vh,104px);height:clamp(70px,11vh,104px)}
+#upgrade-screen .ucard h3{font-size:clamp(19px,1.6vw,23px)}
+#upgrade-screen .ucard p{font-size:14px;line-height:1.5;color:#c7d1c8;margin:2px 0 8px;max-width:36ch}
+#upgrade-screen .perk-delta{font-size:clamp(16px,1.3vw,19px);line-height:1.25}
+.hunt-link{font-size:13px;font-weight:500;line-height:1.35;color:#adc0ae;margin-top:auto;border-top:1px solid #ffffff20;width:100%;padding-top:12px}
+.synergy .hunt-link,.earned .hunt-link{color:#f3cc81}
+#upgrade-screen kbd{margin:4px 0 0;min-width:28px}
+#hunt-swap{margin:18px 0 0;background:#283329;color:#f5d496;border:1px solid #947747;border-radius:6px;padding:10px 18px;font:600 14px "Segoe UI",sans-serif;cursor:pointer}
+#hunt-swap:hover,#hunt-swap:focus-visible{background:#463b28;outline:2px solid #e8c788}
+#upgrade-screen #upgrade-owned{margin:16px 0 auto;max-width:min(100%,940px);text-wrap:balance}
+#upgrade-screen #upgrade-countdown{position:absolute;inset:auto 0 8px;min-height:0;margin:0;pointer-events:none}
+#upgrade-count-number,#upgrade-count-label{display:none}
+#upgrade-screen #upgrade-count-hint{background:#0c150fef;padding:5px 10px;border-radius:4px}
+/* Field guide in the existing About dialog. The close button stays in reach. */
+#menu-dialog:has(.forest-guide){padding:0;width:min(670px,calc(100% - 24px));overscroll-behavior:contain;scroll-padding-top:74px;scrollbar-color:#50634e #111d15}
+#menu-dialog:has(.forest-guide) .dialog-top{position:sticky;z-index:2;top:0;padding:12px clamp(16px,4vw,28px);margin:0;background:#111d15;border-bottom:1px solid var(--line)}
+#menu-dialog:has(.forest-guide) .dialog-top h2{font-size:23px}
+#menu-dialog:has(.forest-guide) .dialog-body{padding:0 clamp(16px,4vw,28px) 24px;display:block}
+.forest-guide{min-width:0;font:14px/1.5 "Segoe UI",sans-serif;overflow-wrap:anywhere}
+.forest-guide .guide-cover{margin:0 clamp(-28px,-4vw,-16px);padding:20px clamp(16px,4vw,28px);background:linear-gradient(90deg,#0c160ff5,#122016dc 54%,#1424174d),url("../assets/forest.svg") center 66%/cover}
+.guide-cover h3{margin:0 0 8px;font-size:clamp(22px,6vw,32px);line-height:1;font-weight:900;letter-spacing:-.04em;text-transform:uppercase}
+.guide-cover h3 span{color:var(--gold)}
+.forest-guide .guide-cover p{max-width:49ch;margin:0;color:#e3e9de;text-shadow:0 1px 5px #0e170e}
+.guide-first{display:grid;gap:8px;margin:18px 0;list-style:none;padding:0;counter-reset:guide-step}
+.guide-first li{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:10px;color:#d4dfd1;counter-increment:guide-step}
+.guide-first li:before{content:counter(guide-step);color:var(--gold);font-size:12px;font-weight:700;line-height:22px;border:1px solid #665b38;border-radius:6px;text-align:center;background:#252d1f}
+.guide-chapter{border-top:1px solid var(--line)}
+.guide-chapter:last-of-type{border-bottom:1px solid var(--line)}
+.guide-chapter>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:12px 3px;cursor:pointer;font-size:15px;font-weight:600;line-height:1.35}
+.guide-chapter>summary::-webkit-details-marker{display:none}
+.guide-chapter>summary::after{content:"";flex:none;width:7px;height:7px;margin:0 5px 0 2px;transform:rotate(45deg);border-right:2px solid #aebda8;border-bottom:2px solid #aebda8}
+.guide-chapter[open]>summary:after{transform:rotate(225deg)}
+.guide-chapter[open]>summary,.guide-chapter>summary:hover,.guide-chapter>summary .menu-icon{color:var(--gold)}
+.guide-chapter>summary span{flex:1}
+.guide-chapter>summary small{color:#a7bba8;font-size:12px}
+.guide-content{padding:0 6px 12px}
+.guide-content p{margin:4px 0;color:#bfcebf}
+.guide-content .guide-entry,.guide-weapon{padding:9px 0}
+.guide-binding{display:flex;align-items:center;justify-content:space-between;padding:6px 0;gap:12px}
+.guide-binding kbd{text-align:right;white-space:normal;flex:none;max-width:55%}
+.guide-weapon{display:grid;grid-template-columns:82px minmax(0,1fr);gap:10px;border-top:1px solid #ffffff10}
+.guide-weapon img{width:100%;height:64px;object-fit:contain;align-self:start}
+.guide-weapon small{display:block;color:#e6c382;line-height:1.4;margin-top:3px}
+.forest-guide .guide-author{margin:16px 0 12px;font-size:13px}
+@media(max-width:480px){
+ .guide-weapon{grid-template-columns:56px minmax(0,1fr)}
+ .guide-chapter>summary{gap:9px;font-size:14px}
+ .guide-content{padding-inline:1px}
+ .guide-binding kbd{font-size:12px}
+}
+.hunt-guide{margin:4px 0}
+.hunt-guide details{border-top:1px solid var(--line);font-size:14px;line-height:1.5}
+.hunt-guide summary{padding:10px 4px;cursor:pointer;color:#f2cc83;font-weight:600}
+.hunt-guide summary:hover{color:#fff}
+.hunt-guide article{padding:10px 6px;border-top:1px solid #ffffff14}
+.hunt-guide .perk-icon{width:42px;height:42px;float:left;margin:0 12px 4px 0}
+.hunt-guide p{margin:4px 0 10px;color:#c5d2c4}
+.hunt-guide article p+p{color:#e7c68c;clear:both}
+.hunt-log:empty{display:none}
+.hunt-log{margin:12px 0;min-width:0;text-align:left;border-block:1px solid #435344;color:var(--text);font:14px/1.45 "Segoe UI",sans-serif}
+.hunt-log summary{cursor:pointer;padding:10px 3px;color:#edc584;font-weight:600}
+.hunt-list{max-height:min(28vh,285px);overflow:auto;overscroll-behavior:contain}
+.hunt-list>div{display:flex;align-items:center;gap:10px;padding:7px 6px;border-top:1px solid #ffffff13;color:#c2d0c3;font-size:13px}
+.hunt-list b{display:block;color:#edf1e8}
+.hunt-list .perk-icon{width:38px;height:38px;flex-shrink:0}
+#hunt-hint,#hunt-bank{position:absolute;left:50%;pointer-events:none;color:#ffda8d;text-shadow:0 1px 3px #000,0 1px 5px #000;white-space:nowrap;z-index:4}
+#hunt-hint{top:calc(50% + 45px);transform:translateX(-50%);padding:3px 8px;background:#0a100da8;border-radius:4px;font:600 13px/1.3 "Segoe UI",sans-serif}
+#hunt-bank{transform:translate(-50%,-50%);font:700 28px/1 "Segoe UI",sans-serif}
+@media(max-height:700px),(max-width:840px){
+ #upgrade-screen{padding:16px}
+ #upgrade-screen #uopts{gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+ #upgrade-screen .ucard{padding:12px;gap:5px}
+ #upgrade-screen .ucard p{font-size:13px;line-height:1.35}
+ #upgrade-screen .perk-icon{width:60px;height:60px}
+ #upgrade-screen .hunt-link{padding-top:7px}
+ #upgrade-screen #upgrade-subtitle{margin:0 0 13px;font-size:14px}
+}
+@media(max-width:680px){
+ #upgrade-screen #uopts{grid-template-columns:1fr}
+ #upgrade-screen .ucard{display:grid;grid-template-columns:56px 1fr auto;grid-template-rows:auto auto auto 1fr auto;text-align:left;gap:3px 10px}
+ #upgrade-screen .tier{grid-column:2;grid-row:1}
+ #upgrade-screen .ucard h3{grid-column:2;grid-row:2}
+ #upgrade-screen .perk-icon{grid-column:1;grid-row:1/4;width:54px;height:54px}
+ #upgrade-screen .perk-delta{grid-column:2/4;grid-row:3}
+ #upgrade-screen .ucard p,#upgrade-screen .hunt-link{grid-column:1/-1;max-width:none;margin:0}
+ #upgrade-screen .ucard kbd{grid-column:3;grid-row:1/3;text-align:center}
 }

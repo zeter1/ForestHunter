@@ -10,7 +10,7 @@ const args=hardware?['--use-angle=d3d11','--disable-software-rasterizer']:['--us
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,headless:true,chromiumSandbox:true,args});
 const errors=[],warnings=[],results=[];
 try{
- // Keep the live menu preview from claiming the zero-flash variants before
+ // Keep the live menu preview from claiming the idle variants before
  // the measured first draw. The full game still uses the user's motion setting.
  const ctx=await browser.newContext({reducedMotion:'reduce',viewport:{width:1280,height:720},deviceScaleFactor:1});
  await installSafePointerLock(ctx,true);
@@ -31,6 +31,45 @@ try{
   window.__shaderQA={
     stats,quality:q=>{setQuality(q,true);return stats();},
     stop:()=>renderer.cancelForestPrograms(),
+    scopeBudget:()=>{
+      setQuality('high',true);
+      setAimState(true);
+      updateAdaptivePerformance(.016);
+      const sample=()=>{
+        for(let i=0;i<10;i++)updateAdaptivePerformance(.2);
+        return [PERF.adaptiveLevel,renderer.shadowMap.enabled];
+      };
+      const held=sample();
+      setAimState(false);
+      return {held,released:sample()};
+    },
+    scope:()=>{
+      FX.update(2);
+      if(FX.explosionLightPool.some(f=>f.active||f.light.visible))throw Error('residual explosion');
+      const w=addWeapon('sniper');
+      switchWeapon(P.weapons.indexOf(w));
+      camera.updateMatrixWorld(true);
+      environment.renderFrame(camera);
+      const idle=stats(),view=w.model;
+      setAimState(true);
+      for(let i=0;i<60;i++)view.updateViewVisual({dt:1/60,reloading:false,progress:0,
+        aiming:true,moving:false,running:false,reduced:false,zoom:w.zoom});
+      const draw=()=>{
+        view.renderOptic(renderer,scene,camera,SETTINGS.quality,0);
+        environment.renderFrame(camera);
+        return stats();
+      };
+      const aim=draw(),lens=view.getObjectByName('scopeReticle').material.uniforms.image.value;
+      FX.flash(view.getViewAnchor('muzzle',new THREE.Vector3()),false,'sniper',view.getMuzzleDirection(FX.flashDirection));
+      // The previous frame may have taken longer than the entire flash.
+      FX.update(.1);
+      const lit=FX.flashPool.some(f=>f.active&&f.light.visible&&f.light.intensity>0)&&
+        FX.muzzleMeshPool.some(f=>f.active&&f.mesh.visible&&f.mesh.material.uniforms.strength.value>0);
+      const shot=draw();
+      FX.update(.1);
+      const expired=FX.flashPool.every(f=>!f.active&&!f.light.visible)&&FX.muzzleMeshPool.every(f=>!f.active&&!f.mesh.visible);
+      return {idle,aim,shot,after:draw(),lit,expired,size:lens.image.width};
+    },
     test:(flashes,explosions)=>{
       FX.update(2);camera.updateMatrixWorld(true);
       const point=new THREE.Vector3(.2,.1,-3).applyMatrix4(camera.matrixWorld);
@@ -66,7 +105,10 @@ try{
    for(const [f,e] of [[0,0],[1,0],[1,1],[4,3],[0,3]]){
     const row=await call('test',f,e);results.push({q,...row});
     assert.equal(row.lit,f+e);
-    assert.ok(row.after.hits>row.before.hits,'no prepared programs reused');
+    // A single flash now shares the idle programs. Its muzzle material can
+    // already be bound by the previous profile and require no queue claim.
+    if(f===1&&e===0)assert.equal(row.after.programs,row.before.programs,'single flash linked a program');
+    else assert.ok(row.after.hits>row.before.hits,'no prepared programs reused');
     assert.equal(row.after.early,row.before.early);
     const repeat=await call('test',f,e);
     assert.equal(repeat.after.programs,row.after.programs);
@@ -82,6 +124,21 @@ try{
  }
  const before=await call('stats');await call('stop');const after=await call('stats');
  assert.equal(after.held,0);assert.equal(before.programs-after.programs,before.held);
+ // Reload with empty GPU program caches. No wait for background preparation.
+ await page.goto(new URL('?perf=1&scope=1',process.env.FOREST_URL).href);
+ await page.waitForFunction(()=>window.__shaderQA);
+ await call('quality','medium');
+ const scope=await call('scope');results.push({scope});
+ assert.equal(scope.size,384);
+ assert.ok(scope.lit&&scope.expired,'one visible flash followed by recovery');
+ assert.equal(scope.aim.programs,scope.idle.programs,'the lens must share the scene programs');
+ assert.equal(scope.shot.programs,scope.aim.programs,'the first flash must reuse the idle light layout');
+ assert.equal(scope.after.programs,scope.shot.programs);
+ console.log('SVD idle/aim/shot/recovery',...[scope.idle,scope.aim,scope.shot,scope.after].map(r=>r.programs));
+ const budget=await call('scopeBudget');
+ assert.deepEqual(budget,{held:[0,true],released:[1,false]});
+ results.push({budget});
+ await call('stop');
  assert.deepEqual(errors,[]);assert.deepEqual(warnings,[]);
 }finally{
  writeFileSync(join(out,'shader-results.json'),JSON.stringify({results,errors,warnings},null,2));

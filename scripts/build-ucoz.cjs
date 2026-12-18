@@ -14,7 +14,7 @@ const scripts = [...html.matchAll(tag)].map(m => m[1]);
 if (!revision || !scripts.length || new Set(scripts).size !== scripts.length)
   throw Error('Check game-version and script tags');
 
-const assets = ['src/styles/menu.css', 'src/styles/hud.css', 'src/assets/forest.svg', 'src/assets/forest-mark.svg',
+const assets = ['src/styles/menu.css', 'src/styles/hud.css', 'src/styles/shop.css', 'src/assets/forest.svg', 'src/assets/forest-mark.svg',
   'src/assets/surface-impact-atlas.png', 'src/assets/surface-impact-atlas-local.js'];
 const iconDirs = ['src/assets/upgrade-icons/', 'src/assets/hud-icons/'];
 for (const icons of iconDirs) {

@@ -31,7 +31,8 @@
     g.name=name;return g;
   }
   // x,z map to u,1-v on the rotated PlaneGeometry. R = canopy/litter,
-  // G = ground cover, B = worn path, A = diffuse contact light (not opacity).
+  // G = ground cover, B = worn path. A stores contact light (48..255)
+  // or burnt earth (0..47). This field lives as long as the hunting ground.
   function habitat(T,size,site,heightAt){
     const n=1024,step=size/n,half=size*.5,scale=1/step;
     const rgba=new Uint8Array(n*n*4);
@@ -70,15 +71,30 @@
           const a=1-((u-i)*(u-i)+(v-j)*(v-j))*rr;
           if(a<=0)continue;
           const k=4*(i+n*j);
-          rgba[k+3]=Math.max(48,Math.round(rgba[k+3]*(1-shade*a*a)));
+          if(rgba[k+3]>=48)rgba[k+3]=Math.max(48,Math.round(rgba[k+3]*(1-shade*a*a)));
           if(litter)rgba[k]=Math.max(rgba[k],Math.round(255*litter*a));
         }
       }
     }
+    function scorch(x,z,radius){
+      const u=(x+half)*scale-.5,v=(z+half)*scale-.5,r=radius*scale;
+      const bound=r*1.14,right=Math.min(n-1,Math.floor(u+bound)),last=Math.min(n-1,Math.floor(v+bound));
+      let dirty=false;
+      for(let j=Math.max(0,Math.ceil(v-bound));j<=last;j++){
+        for(let i=Math.max(0,Math.ceil(u-bound));i<=right;i++){
+          const d=Math.hypot(u-i,v-j)/r+.052*(noise(i*.49,j*.49,61)-.5);
+          if(d>=1.11)continue;
+          const k=4*(i+n*j)+3;
+          const ash=Math.min(47,Math.round(4+42*d*d+hash(i,j,83)*1.5));
+          if(ash<rgba[k]){rgba[k]=ash;dirty=true;}
+        }
+      }
+      if(dirty)texture.needsUpdate=true;
+    }
     const texture=new T.DataTexture(rgba,n,n,T.RGBAFormat);
     texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;
     texture.generateMipmaps=true;texture.needsUpdate=true;
-    return {texture,stamp,at,center,porchZ:site.z+5.55};
+    return {texture,stamp,scorch,at,center,porchZ:site.z+5.55};
   }
 
   // The four albedos have different physical repeat distances. Each detail map
@@ -130,7 +146,21 @@
           albedo=mix(albedo,litter*vec3(.81,.76,.62),leaf*(.22+.33*under)*(1.-track*.74));
           albedo*=mix(.81,1.17,smoothstep(.21,.60,grit+.418))*(1.-track*.17)+track*.17;
           float wetEarth=soilWet*(.08+.22*track+.17*under);
-          diffuseColor.rgb*=mapTexelToLinear(vec4(albedo,1.)).rgb*region.a*vec3(.93,.88,.94)*(1.-wetEarth);
+          float shade=region.a;
+          if(region.a<.188){
+            // Break the transition with the same fine grain as the surrounding soil.
+            float edge=region.a+.027*seam;
+            float burn=1.-smoothstep(.115,.183,edge);
+            float coal=smoothstep(.056,.157,edge);
+            float grain=dot(d,vec3(.36,.44,.20))+.33*grit+.29*(litter.r-.52);
+            float ash=smoothstep(.135,.55,grain+.17*leaf+.21*(c.r-.42))*(1.-coal);
+            vec3 charred=mix(vec3(.082,.074,.067),vec3(.241,.148,.099),coal);
+            charred=charred*(.55+1.71*grain)+vec3(.26,.253,.241)*ash;
+            albedo=mix(albedo,charred,burn);
+            w=mix(w,vec4(0.,0.,.32,.68),burn);
+            shade=mix(shade,.54+.38*smoothstep(.03,.11,edge),burn);
+          }
+          diffuseColor.rgb*=mapTexelToLinear(vec4(albedo,1.)).rgb*shade*vec3(.93,.88,.94)*(1.-wetEarth);
           #ifdef USE_NORMALMAP
             vec3 detail=texture2D(normalMap,lawn).rgb*w.x+texture2D(soil3,moss).rgb*w.y
                        +texture2D(soil5,pine).rgb*w.z+texture2D(soil7,stone).rgb*w.w;

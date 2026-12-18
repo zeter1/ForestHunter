@@ -25,13 +25,23 @@ const btn=(label,action,icon='',kind='')=>'<button type="button" class="menu-btn
 const checkbox=(key,label,asSwitch=false)=>'<label class="setting check"><input type="checkbox" '+(asSwitch?'role="switch" ':'')+'data-pref="'+key+'" '+(prefs[key]?'checked':'')+'>'+label+'</label>';
 const stat=(label,id)=>'<div class="menu-stat"><span>'+label+'</span><strong id="'+id+'">—</strong></div>';
 const text=(id,value)=>{const el=$(id);if(el)el.textContent=value;};
-const contacts=[['Сайт','https://dkoles.com/'],['GitHub','https://github.com/zeter1/ForestHunter'],['Email','mailto:zeter11@gmail.com'],['Telegram','https://t.me/zeter1'],['Telegram-группа','https://t.me/zeterchat'],['LinkedIn','https://www.linkedin.com/in/zeter/'],['VK','https://vk.ru/zeter1'],['Facebook','https://www.facebook.com/zeter1'],['Instagram','https://www.instagram.com/zeter1992/'],['TenChat','https://tenchat.ru/zeter'],['X','https://x.com/zeter1'],['Threads','https://www.threads.net/@zeter1992'],['Одноклассники','https://ok.ru/zeter1']];
+const contacts=[['Сайт','https://dkoles.com/'],['GitHub','https://github.com/zeter1'],['Email','mailto:zeter11@gmail.com'],['Telegram','https://t.me/zeter1'],['Telegram-группа','https://t.me/zeterchat'],['LinkedIn','https://www.linkedin.com/in/zeter/'],['VK','https://vk.ru/zeter1'],['Facebook','https://www.facebook.com/zeter1'],['Instagram','https://www.instagram.com/zeter1992/'],['TenChat','https://tenchat.ru/zeter'],['X','https://x.com/zeter1'],['Threads','https://www.threads.net/@zeter1992'],['Одноклассники','https://ok.ru/zeter1']];
 let dialog,body,title,settings,api,returnFocus,view='',captureKey='',toastTimer;
 function savePrefs(){writeJson('forestHunterUi2',prefs);applyPrefs();}
+function chooseLanguage(value){
+  const next=value==='en'?'en':'ru';
+  if(next===prefs.language)return;
+  prefs.language=next;savePrefs();refreshRecords();
+}
 function applyPrefs(){
 document.body.classList.toggle('ui-reduced',Boolean(prefs.reduced));
 document.body.classList.toggle('ui-no-effects',!prefs.effects);
 ui.locale.set(prefs.language);
+for(const button of $('start-language').querySelectorAll('button')){
+  button.setAttribute('aria-pressed',String(button.lang===prefs.language));
+}
+const selector=document.querySelector('[data-language]');
+if(selector)selector.value=prefs.language;
 api?.preferencesChanged?.(prefs);
 const fps=$('fps-indicator');if(fps)fps.hidden=!prefs.fps;
 }
@@ -39,6 +49,10 @@ function toast(message){const el=$('menu-toast');el.textContent=message;el.hidde
 function init(callbacks){
 api=callbacks;
 dialog=$('menu-dialog');body=$('menu-dialog-body');title=$('menu-dialog-title');settings=$('start-settings');
+$('start-language').addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if(button)chooseLanguage(button.lang);
+});
 document.querySelectorAll('[data-icon]').forEach(el=>el.insertAdjacentHTML('afterbegin',ui.icon(el.dataset.icon)));
 dialog.addEventListener('close',()=>{captureKey='';view='';if(settings.parentElement===body)$('settings-storage').append(settings);if(returnFocus?.isConnected&&!returnFocus.closest('[style*="display: none"]'))returnFocus.focus();});
 dialog.addEventListener('cancel',e=>{if(captureKey){e.preventDefault();captureKey='';renderControls();}});
@@ -50,7 +64,7 @@ if(a.startsWith('bind:')){captureKey=a.slice(5);text('capture-status','Нажм�
 if(['hunt','settings','controls','records','about','contacts','restart','home'].includes(a)){open(a,target);}});
 document.addEventListener('change',e=>{
 if(e.target.matches('[data-pref]')){prefs[e.target.dataset.pref]=e.target.checked;savePrefs();}
-if(e.target.matches('[data-language]')){prefs.language=e.target.value==='en'?'en':'ru';savePrefs();refreshRecords();}
+if(e.target.matches('[data-language]'))chooseLanguage(e.target.value);
 if(e.target.matches('[name="hunt-difficulty"]')){const select=$('start-settings').querySelector('.difficulty-select');select.value=e.target.value;select.dispatchEvent(new Event('change',{bubbles:true}));}
 });
 document.addEventListener('input',e=>{
@@ -82,11 +96,15 @@ body.innerHTML='<p>Выберите сложность. Она останетс�
 if(name==='settings')renderSettings();
 if(name==='controls')renderControls();
 if(name==='records')renderRecords();
-if(name==='about')body.innerHTML='<p>Forest Hunter — одиночный браузерный survival FPS на Three.js. Выполняйте контракты, покупайте припасы, развивайте персонажа и сражайтесь с Альфа-вепрём.</p><p>Интерфейс 2.0 · ПК, клавиатура и мышь · WebGL</p>'+btn('Контакты разработчика','contacts','mail');
+if(name==='about'){
+  ui.fieldGuide(body);
+  body.insertAdjacentHTML('beforeend',btn('Контакты разработчика','contacts','mail'));
+}
 if(name==='contacts')body.innerHTML='<p>Автор проекта — Дмитрий Колесниченко (zeter1). Связь, обратная связь и исходный код.</p><div class="contact-grid">'+contacts.map(([label,href])=>'<a href="'+href+'" target="_blank" rel="noopener noreferrer">'+label+'</a>').join('')+'</div>';
 if(name==='restart'||name==='home')body.innerHTML='<p>Прогресс текущей охоты будет потерян. Сохранённые рекорды и настройки останутся.</p><div class="dialog-actions">'+btn('Отмена','close','','primary')+btn(name==='home'?'В главное меню':'Начать заново','confirm-reload',name==='home'?'home':'restart','danger')+'</div>';
 if(!dialog.open)dialog.showModal();
-const first=body.querySelector('input:checked,button,input,select,a');(name==='restart'||name==='home'?body.querySelector('[data-action="close"]'):first||dialog.querySelector('.dialog-close'))?.focus();
+dialog.scrollTop=0;
+const first=body.querySelector('input:checked,button,input,select,a,summary');(name==='restart'||name==='home'?body.querySelector('[data-action="close"]'):first||dialog.querySelector('.dialog-close'))?.focus();
 }
 function updateRangeFill(input){
   const min=Number(input.min),max=Number(input.max);
@@ -110,7 +128,7 @@ body.querySelector('.fullscreen-btn').addEventListener('click',api.fullscreen);
 api.updateFullscreen();
 }
 function renderControls(){
-body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9 / колесо'],['Дверь / торговля',keyAction('KeyE')?'F4':'E'],['Навигатор: сменить цель','F2'],['Навигатор: поднять / убрать','F3'],['Навигатор: лагеря','Shift+F2'],['Навигатор: облегчённый HUD','Shift+F3'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–5 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
+body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9 / колесо'],['Дверь / торговля',keyAction('KeyE')?'F4':'E'],['Навигатор: сменить цель','F2'],['Навигатор: поднять / убрать','F3'],['Навигатор: лагеря','Shift+F2'],['Навигатор: облегчённый HUD','Shift+F3'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–3 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
 }
 function history(){const h=readJson('forestHunterHistoryV2',[]);return Array.isArray(h)?h.filter(x=>x&&Number.isFinite(x.score)).slice(0,10):[];}
 function records(){const r=readJson('forestHunterDifficultyRecordsV2',{});return r&&typeof r==='object'?r:{};}
