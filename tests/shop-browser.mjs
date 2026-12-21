@@ -176,7 +176,7 @@ window.__shopQA={
     const read=()=>{updateShopInteraction();const el=document.getElementById("shop-guide");return {hidden:el.hidden,text:el.textContent,remaining:shopGuide.remaining};};
     const move=(z,elapsed=.02)=>{p.set(s.x,s.base+CFG.playerHeight,s.z+z);updateShopkeepers(.02,elapsed);return read();};
     try{
-      window.__shopQA.doorLocale(false);const outside=move(5),entry=move(2.6),early=move(2.6,9.99);
+      window.__shopQA.doorLocale(false);const outside=move(5),entry=move(2.6),early=move(2.6,5.99);
       gamePaused=true;const pause=read();gamePaused=false;const resume=read();
       const expired=move(2.6,.01),stay=move(2.6,2),exit=move(5),again=move(2.6);
       window.__shopQA.doorLocale(true);const remap=read();menu.prefs.keys.reload="KeyR";const english=read();
@@ -970,15 +970,15 @@ window.__shopQA={
   assert.deepEqual(errors,[]);
   console.log('Shop physical products PASS (18 SKU placements, localized stable labels, occlusion, E/F4, purchase guards, restock, repeat visit)');
    const guide=await qa('shopGuideProbe');
-   assert.ok(guide.outside.hidden&&!guide.entry.hidden&&guide.entry.remaining===10);
-   assert.match(guide.entry.text,/E .*У/);assert.ok(!guide.early.hidden&&guide.pause.hidden&&!guide.resume.hidden);
-   assert.ok(guide.expired.hidden&&guide.stay.hidden&&guide.exit.hidden&&!guide.again.hidden&&guide.again.remaining===10&&guide.left.hidden);
-   assert.match(guide.remap.text,/Press F4 to buy/);assert.match(guide.english.text,/Press E .*У/);
-   console.log('Shop entry guide PASS (10 seconds, pause, reentry, RU/EN, F4)',JSON.stringify(guide));
+   assert.ok(guide.outside.hidden&&!guide.entry.hidden&&guide.entry.remaining===6);
+   assert.match(guide.entry.text,/E .*У/);assert.ok(guide.entry.text.includes("У торговца: подойдите к стойке и нажмите E / У."));assert.ok(!guide.early.hidden&&guide.pause.hidden&&!guide.resume.hidden);
+   assert.ok(guide.expired.hidden&&guide.stay.hidden&&guide.exit.hidden&&!guide.again.hidden&&guide.again.remaining===6&&guide.left.hidden);
+   assert.match(guide.remap.text,/Press F4 to buy/);assert.ok(guide.remap.text.includes("At the counter: approach the merchant and press F4."));assert.match(guide.english.text,/Press E .*У/);assert.ok(guide.english.text.includes("At the counter: approach the merchant and press E / У."));
+   console.log('Shop entry guide PASS (6 seconds, pause, reentry, RU/EN, F4)',JSON.stringify(guide));
    const viewport=page.viewportSize();
    for(const size of [viewport,{width:1280,height:720},{width:960,height:540}]){
      await page.setViewportSize(size);await qa('shopGuideView');
-     const bounds=()=>page.evaluate(()=>{const g=document.getElementById('shop-guide'),i=document.getElementById('shop-interact'),r=g.getBoundingClientRect(),q=i.getBoundingClientRect();return {hidden:g.hidden,top:r.top,bottom:r.bottom,center:(r.top+r.bottom)/2,x:(r.left+r.right)/2,guideHeight:r.height,lineCounts:[g.children[1],g.children[2]].map(e=>{const range=document.createRange();range.selectNodeContents(e);return range.getClientRects().length;}),overflow:g.scrollWidth>g.clientWidth,interactionHidden:i.hidden,interactionTop:q.top,interactionBottom:q.bottom,h:innerHeight,w:innerWidth};});
+     const bounds=()=>page.evaluate(()=>{const g=document.getElementById('shop-guide'),i=document.getElementById('shop-interact'),r=g.getBoundingClientRect(),q=i.getBoundingClientRect();return {hidden:g.hidden,top:r.top,bottom:r.bottom,center:(r.top+r.bottom)/2,x:(r.left+r.right)/2,guideHeight:r.height,lineCounts:[...g.children].map(e=>{const range=document.createRange();range.selectNodeContents(e);return range.getClientRects().length;}),overflow:g.scrollWidth>g.clientWidth,interactionHidden:i.hidden,interactionTop:q.top,interactionBottom:q.bottom,h:innerHeight,w:innerWidth};});
      const entry=await bounds();assert.ok(!entry.hidden&&entry.top>=entry.h*.49&&entry.center>=entry.h*.53&&entry.center<=entry.h*.62&&Math.abs(entry.x-entry.w/2)<1&&entry.lineCounts.every(n=>n===1)&&!entry.overflow,JSON.stringify(entry));
      if(size===viewport&&!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'shop-guide-entry.png'),timeout:60000});
      assert.ok(await qa('aimProduct',1,'weapon:mine'));

@@ -76,6 +76,17 @@
         }
       }
     }
+    // The blue channel drives both soil and plant rejection. Stamp it once.
+    function trample(x,z,radius,amount){
+      const u=(x+half)*scale-.5,v=(z+half)*scale-.5,r=radius*scale;
+      for(let j=Math.max(0,Math.floor(v-r));j<=Math.min(n-1,v+r);j++)
+        for(let i=Math.max(0,Math.floor(u-r));i<=Math.min(n-1,u+r);i++){
+          const a=smooth(1,.52,Math.hypot(u-i,v-j)/r+.11*(hash(i,j,15)-.5));
+          const k=4*(i+n*j)+2;
+          rgba[k]=Math.max(rgba[k],Math.round(255*amount*a));
+        }
+      stamp(x,z,radius,.49*amount);
+    }
     function scorch(x,z,radius){
       const u=(x+half)*scale-.5,v=(z+half)*scale-.5,r=radius*scale;
       const bound=r*1.14,right=Math.min(n-1,Math.floor(u+bound)),last=Math.min(n-1,Math.floor(v+bound));
@@ -94,7 +105,7 @@
     const texture=new T.DataTexture(rgba,n,n,T.RGBAFormat);
     texture.magFilter=T.LinearFilter;texture.minFilter=T.LinearMipmapLinearFilter;
     texture.generateMipmaps=true;texture.needsUpdate=true;
-    return {texture,stamp,scorch,at,center,porchZ:site.z+5.55};
+    return {texture,stamp,trample,scorch,at,center,porchZ:site.z+5.55};
   }
 
   // The four albedos have different physical repeat distances. Each detail map
@@ -309,8 +320,13 @@
     m.color.setRGB(1,1,1);m.vertexColors=true;
     m.onBeforeCompile=shader=>{
       // The unlit side of a thin blade transmits light. Avoid dark X-shaped planes.
-      shader.vertexShader='varying float eyeRange;\n'+shader.vertexShader
-        .replace('#include <project_vertex>','#include <project_vertex>\n eyeRange=length(mvPosition.xyz);')
+      shader.vertexShader='varying float eyeRange, grassFilter;\n'+shader.vertexShader
+        .replace('#include <project_vertex>',`
+          #include <project_vertex>
+          eyeRange=length(mvPosition.xyz);
+          // Reference FOV 75 degrees. Magnified grass retains individual stems.
+          grassFilter=smoothstep(5.,28.,eyeRange*1.303/projectionMatrix[1][1]);
+        `)
         .replace('#include <uv_vertex>',`
         #include <uv_vertex>
         #ifdef USE_INSTANCING
@@ -323,12 +339,15 @@
           }
         #endif
       `);
-      shader.fragmentShader='varying float eyeRange;\n'+shader.fragmentShader
+      shader.fragmentShader='varying float eyeRange, grassFilter;\n'+shader.fragmentShader
         .replace('#include <map_fragment>',`
-          vec4 blade=texture2D(map,vUv);
-          float coverage=smoothstep(.061,.48,blade.a)*(1.-smoothstep(48.,85.,eyeRange));
+          // Prefilter subpixel stems before alpha-to-coverage. Recover pigment
+          // from the premultiplied mip without black fringes or bright specks.
+          vec4 blade=texture2D(map,vUv,1.18*grassFilter);
+          float coverage=smoothstep(.061,.48+.08*grassFilter,blade.a)*(1.-smoothstep(48.,85.,eyeRange));
           if(coverage<.035) discard;
-          vec3 pigment=blade.rgb/max(blade.a,.25);
+          vec3 pigment=blade.rgb/max(blade.a,.25-.14*grassFilter);
+          pigment=mix(pigment,vec3(.46,.51,.24),.32*grassFilter);
           diffuseColor.rgb*=min(pigment*pigment,vec3(1.))*vec3(.72,.69,.79);
           diffuseColor.a=coverage;
         `)
@@ -336,7 +355,7 @@
         .replace('( gl_FrontFacing ) ? vIndirectFront : vIndirectBack','vIndirectFront')
         .replace('( gl_FrontFacing ) ? vLightFront : vLightBack','vLightFront');
     };
-    m.customProgramCacheKey=()=> 'meadow-stems-v1';
+    m.customProgramCacheKey=()=> 'meadow-stems-v2';
   }
   ns.woodland={habitat,soil,clump,dressGrass,specimen,hash,noise,smooth};
 })();

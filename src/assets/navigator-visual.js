@@ -49,11 +49,15 @@
     const handSource=weapon?.getObjectByName('hand-left'),armSource=weapon?.getObjectByName('sleeve-left');
     if(handSource&&armSource){
       const hand=handSource.clone(true),arm=armSource.clone(true);
+      // The pistol hides its support hand between reloads. The GPS has its own pose.
+      hand.visible=arm.visible=true;
       hand.position.set(-.087,-.085,.009);hand.rotation.set(-.2,.12,-.40);
       root.add(hand,arm);
       const wrist=new T.Vector3(0,-.058,.019).applyQuaternion(hand.quaternion).add(hand.position);
       const direction=new T.Vector3(-.14,-.38,.29).sub(wrist);
-      arm.position.copy(wrist);arm.scale.set(1,1,direction.length()/Math.hypot(.065,.32));arm.quaternion.setFromUnitVectors(axis,direction.normalize());
+      arm.position.copy(wrist);
+      arm.getObjectByName('sleeve-cloth').scale.z=direction.length()/Math.hypot(.065,.32);
+      arm.quaternion.setFromUnitVectors(axis,direction.normalize());
     }
     let previous='';root.userData.screenRevision=0;
     function draw(data,low){

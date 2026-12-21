@@ -4,12 +4,33 @@ const ui=globalThis.ForestHunter.ui;
 const {readJson,writeJson}=globalThis.ForestHunter.core;
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n||0).toLocaleString(prefs.language==='en'?'en-US':'ru-RU');
-const defaults={fps:false,reduced:false,uiSound:true,effects:true,invulnerable:false,unlimitedArsenal:false,sobolAutoReload:true,stopBoars:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
+const climateOptions={
+  weatherSeason:['Время года',{spring:'Весна',summer:'Лето',autumn:'Осень',winter:'Зима',random:'Случайный сезон'}],
+  weatherType:['Погода',{auto:'Динамическая',clear:'Ясно',cloudy:'Переменная облачность',overcast:'Пасмурно',drizzle:'Морось',
+    rain:'Дождь',storm:'Гроза',fog:'Туман',snow:'Снегопад',blizzard:'Метель'}],
+  weatherTime:['Время суток',{auto:'Смена дня и ночи',dawn:'Рассвет',morning:'Утро',day:'День',evening:'Вечер',sunset:'Закат',dusk:'Сумерки',night:'Ночь'}],
+  weatherPace:['Смена погоды',{slow:'Медленная',normal:'Обычная',fast:'Быстрая'}],
+  weatherQuality:['Детализация погоды',{auto:'Как в графике',low:'Низкое',medium:'Среднее',high:'Высокое',ultra:'ULTRA'}]
+};
+const defaults={weatherSeason:'random',weatherType:'auto',weatherTime:'auto',weatherPace:'normal',weatherQuality:'auto',
+  weatherReflections:true,weatherLightning:true,natureVolume:55,fps:false,reduced:false,uiSound:true,effects:true,invulnerable:false,unlimitedArsenal:false,sobolAutoReload:true,stopBoars:false,language:'ru',effectVolume:100,interfaceVolume:55,musicVolume:0,keys:{up:'KeyW',down:'KeyS',left:'KeyA',right:'KeyD',run:'ShiftLeft',jump:'Space',reload:'KeyR'}};
 const raw=readJson('forestHunterUi2',{})||{};
 const prefs={...defaults,keys:{...defaults.keys}};
 const validKey=code=>typeof code==='string'&&/^(Key[A-Z]|ShiftLeft|ShiftRight|Space|ControlLeft|ControlRight|AltLeft|AltRight)$/.test(code);
-for(const k of ['fps','reduced','uiSound','effects','invulnerable','unlimitedArsenal','sobolAutoReload','stopBoars'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
-for(const k of ['effectVolume','interfaceVolume','musicVolume'])if(Number.isFinite(raw[k]))prefs[k]=Math.max(0,Math.min(100,raw[k]));
+for(const k of ['weatherReflections','weatherLightning','fps','reduced','uiSound','effects','invulnerable','unlimitedArsenal','sobolAutoReload','stopBoars'])if(typeof raw[k]==='boolean')prefs[k]=raw[k];
+for(const k of ['natureVolume','effectVolume','interfaceVolume','musicVolume'])if(Number.isFinite(raw[k]))prefs[k]=Math.max(0,Math.min(100,raw[k]));
+for(const [key,[,list]] of Object.entries(climateOptions)){
+  if(typeof raw[key]==='string'&&Object.hasOwn(list,raw[key]))prefs[key]=raw[key];
+}
+function alignWeather(changed){
+  const frozen=['snow','blizzard'].includes(prefs.weatherType);
+  const wet=['drizzle','rain','storm'].includes(prefs.weatherType);
+  if(changed==='weatherSeason'){
+    if((frozen&&prefs.weatherSeason!=='winter')||(wet&&['winter','random'].includes(prefs.weatherSeason)))prefs.weatherType='auto';
+  }else if(frozen)prefs.weatherSeason='winter';
+  else if(wet&&['winter','random'].includes(prefs.weatherSeason))prefs.weatherSeason='summer';
+}
+alignWeather();
 if(raw.language==='en')prefs.language='en';
 const assigned=new Set();
 for(const k of Object.keys(defaults.keys)){
@@ -63,6 +84,11 @@ if(a==='reset-keys'){prefs.keys={...defaults.keys};savePrefs();renderControls();
 if(a.startsWith('bind:')){captureKey=a.slice(5);text('capture-status','Нажмите новую клавишу; Esc — отмена');target.focus();return;}
 if(['hunt','settings','controls','records','about','contacts','restart','home'].includes(a)){open(a,target);}});
 document.addEventListener('change',e=>{
+if(e.target.matches('[data-climate]')){
+  const key=e.target.dataset.climate;
+  if(!Object.hasOwn(climateOptions,key)||!Object.hasOwn(climateOptions[key][1],e.target.value))return;
+  prefs[key]=e.target.value;alignWeather(key);syncWeather();savePrefs();
+}
 if(e.target.matches('[data-pref]')){prefs[e.target.dataset.pref]=e.target.checked;savePrefs();}
 if(e.target.matches('[data-language]'))chooseLanguage(e.target.value);
 if(e.target.matches('[name="hunt-difficulty"]')){const select=$('start-settings').querySelector('.difficulty-select');select.value=e.target.value;select.dispatchEvent(new Event('change',{bubbles:true}));}
@@ -110,6 +136,22 @@ function updateRangeFill(input){
   const min=Number(input.min),max=Number(input.max);
   input.style.setProperty('--range-fill',(input.valueAsNumber-min)*100/(max-min)+'%');
 }
+function syncWeather(){
+  for(const select of body.querySelectorAll('[data-climate]')){
+    const name=select.dataset.climate;
+    select.value=prefs[name];
+    select.disabled=name==='weatherPace'&&prefs.weatherType!=='auto';
+  }
+}
+function weatherSettings(){
+  const fields=Object.entries(climateOptions).map(([name,[label,items]])=>
+    '<label class="setting">'+label+'<select data-climate="'+name+'">'+
+    Object.entries(items).map(([value,text])=>'<option value="'+value+'">'+text+'</option>').join('')+'</select></label>');
+  fields.push('<label class="setting"><span>Звуки природы <output class="setting-value">'+prefs.natureVolume+
+    '%</output></span><input type="range" min="0" max="100" step="5" value="'+prefs.natureVolume+'" data-volume="natureVolume"></label>',
+    checkbox('weatherReflections','Отражения в лужах',true),checkbox('weatherLightning','Вспышки молний',true));
+  return '<fieldset class="weather-settings"><legend>Погода и окружение</legend><div>'+fields.join('')+'</div></fieldset>';
+}
 function renderSettings(){
 if(settings.parentElement===body)$('settings-storage').append(settings);
 body.innerHTML='<p>Изменения применяются сразу и сохраняются в браузере.</p>';
@@ -119,6 +161,8 @@ body.insertAdjacentHTML('beforeend','<fieldset class="hunt-assistance"><legend>�
  checkbox('unlimitedArsenal','Всё оружие с бесконечными патронами')+
  checkbox('sobolAutoReload','Автоперезарядка пистолета при ∞',true)+'</fieldset>');
 body.append(settings);
+body.insertAdjacentHTML('beforeend',weatherSettings());
+syncWeather();
 body.insertAdjacentHTML('beforeend','<label class="setting">Язык игры<select data-language><option value="ru" '+(prefs.language==='ru'?'selected':'')+'>Русский</option><option value="en" '+(prefs.language==='en'?'selected':'')+'>English</option></select></label>'+Object.entries({effectVolume:'Громкость эффектов',interfaceVolume:'Громкость интерфейса',musicVolume:'Фоновая музыка'}).map(([k,label])=>'<label class="setting">'+label+' <output class="setting-value">'+prefs[k]+'%</output><input type="range" min="0" max="100" step="5" value="'+prefs[k]+'" data-volume="'+k+'"></label>').join(''));
 body.querySelectorAll('.setting input[type=range]').forEach(updateRangeFill);
 settings.querySelector('.difficulty-select').disabled=api.isStarted();

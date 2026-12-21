@@ -206,12 +206,23 @@
     };
   }
   function rangerPalette(T){
+    if(hands.has('field'))return hands.get('field');
     const p=palette(T);
-    p.glove.color.setHex(0x0e100b);p.pad.color.setHex(0x202315);
-    p.cloth.color.setHex(0x1b200e);p.seam.color.setHex(0x191b11);
+    // One outfit for every grip, including the moving thumbs and trigger fingers.
+    p.cloth.color.setHex(0x1b200e);
+    p.glove.color.setHex(0x111210);p.glove.roughness=.76;
+    p.pad.color.setHex(0x2d301c);p.seam.color.setHex(0x090a07);
+    p.glove.map=p.seam.map=taigaMap(T,'hide');
+    p.pad.map=taigaMap(T,'nubuck');
+    p.stitch=new T.MeshStandardMaterial({color:0x775e36,roughness:.88});
+    for(const key of ['cloth','glove','pad','seam','stitch']){
+      p[key].name='ranger-'+key;
+      if(key!=='cloth')p[key].userData.ownFinish=true;
+    }
+    // The Blender exports use different names for the same materials.
     p.olive=p.cloth;p.leather=p.seam;
-    p.seam.color.setHex(0x0b0c08);
-    p.stitch=new T.MeshStandardMaterial({color:0x9b7846,roughness:.88});
+    p.suede=p.pad;p.welt=p.seam;p.tack=p.stitch;
+    hands.set('field',p);
     return p;
   }
   // Three small, cached colour maps. Keep the fine variation stable during camera motion.
@@ -233,27 +244,11 @@
     const tex=new T.CanvasTexture(canvas);tex.encoding=T.sRGBEncoding;tex.anisotropy=4;
     tex.forestSharedSurface=true;textures.set(key,tex);return tex;
   }
-  function taigaGloves(T,field,lip,key='sniper',source=ns.taiga){
-    const panels={lip,glove:field.glove.clone(),suede:field.seam.clone(),welt:field.pad.clone(),tack:field.stitch.clone()};
-    panels.glove.color.setHex(0x101209);
-    panels.suede.color.setHex(0x0b0b0a);
-    panels.suede.roughness=.72;
-    for(const panel of [panels.suede,panels.glove]){
-      panel.map=taigaMap(T,'hide');panel.userData.ownFinish=true;
-    }
-    field.cloth.color.setHex(0x121608);
-    field.stitch.color.setHex(0x302713);
-    field.pad.color.setHex(0x16190d);
-    if(key==='smg'){
-      panels.glove.color.setHex(0x222011);panels.suede.color.setHex(0x141410);
-      field.cloth.color.setHex(0x181a09);
-    }
-    hands.set(key+'-sleeve',sleeve(T,field,true));
-    panels.welt.color.setHex(0x060704);
-    panels.tack.color.setHex(0x392d1d);
+  function taigaGloves(T,lip,key='sniper',source=ns.taiga){
+    const panels={...rangerPalette(T),lip};
     const make=piece=>batch(T,rangerArt(T,piece,panels,source));
     const palm=make('Left'),thumb=make('Thumb');
-    thumb.name='egerThumb';palm.add(thumb);
+    thumb.name=key==='grom'?'gromThumb':'egerThumb';palm.add(thumb);
     hands.set(key+'-left',palm);hands.set(key+'-right',make('Right'));
     return rangerArt(T,'Press',panels,source);
   }
@@ -405,7 +400,7 @@
       }
     };
   }
-  function sleeve(T,p,tailored=false){
+  function sleeve(T,p){
     const g=new T.Group();
     // Original Blender-baked continuous cloth envelope with UVs and smooth folds.
     // Preserve the wrist origin and arm end so existing cosmetic poses still fit.
@@ -421,11 +416,11 @@
         const z=pos.getZ(i),x=pos.getX(i),center=-.065*z/.32,y=pos.getY(i)-center;
         const t=z/.32,angle=Math.atan2(y,x);
         const fold=Math.sin(38*t+1.5*Math.sin(2*angle+12*t));
-        const rumple=tailored?.036*Math.sin(t*56+1.7*Math.cos(3*angle-7*t))-.01:0;
-        const shape=.82+.17*t+((tailored?.11:.055)*fold+.05*fold*fold+rumple)*T.MathUtils.smoothstep(t,.25,.5);
+        const rumple=.036*Math.sin(t*56+1.7*Math.cos(3*angle-7*t))-.01;
+        const shape=.82+.17*t+(.11*fold+.05*fold*fold+rumple)*T.MathUtils.smoothstep(t,.25,.5);
         pos.setXYZ(i,x*shape,center+y*shape,z);
         const n=geo.attributes.normal;
-        if(Math.abs(n.getZ(i))<.8)n.setZ(i,n.getZ(i)-(tailored?.36:.23)*Math.cos(38*t+1.5*Math.sin(2*angle+12*t)));
+        if(Math.abs(n.getZ(i))<.8)n.setZ(i,n.getZ(i)-.36*Math.cos(38*t+1.5*Math.sin(2*angle+12*t)));
       }
       geo.normalizeNormals();
       g.add(mesh(T,geo,p.cloth,[0,0,0]));
@@ -433,10 +428,16 @@
       g.add(bar(T,p.cloth,[0,0,0],[0,-.021,.105],.048,.063),
         bar(T,p.cloth,[0,-.021,.105],[0,-.065,.32],.063,.084));
     }
-    const cuff=rangerArt(T,'Cuff',p);
-    cuff.rotation.x=Math.atan2(.065,.32);
-    g.add(cuff);
-    return batch(T,g);
+    // Align the baked cloth with local +Z before stretching it. The leather
+    // cuff and its stitching stay the same size even at full extension.
+    const arm=new T.Group(),cloth=new T.Group(),fabric=batch(T,g);
+    fabric.rotation.x=-Math.atan2(.065,.32);
+    cloth.name='sleeve-cloth';cloth.add(fabric);
+    const cuff=batch(T,rangerArt(T,'Cuff',p)),fit=.92;
+    cuff.scale.z=fit;
+    arm.scale.set(fit,fit,1);
+    arm.add(cloth,cuff);
+    return arm;
   }
   function addIronSights(T,p,art,type){
     const {height,front,rear,frontBase,rearBase,gap}=ironSights[type];
@@ -535,20 +536,6 @@
     }
     return p;
   }
-  function gromGloves(T){
-    const field=rangerPalette(T);
-    field.cloth.color.setHex(0x191907);field.pad.color.setHex(0x0d0e08);field.stitch.color.setHex(0x39301e);
-    hands.set('grom-sleeve',sleeve(T,field,true));
-    const p={glove:field.glove,suede:field.pad,welt:field.seam,tack:field.stitch,lip:field.stitch};
-    for(const [k,v] of Object.entries({glove:0x0b0b07,suede:0x212013,welt:0x050504})){
-      p[k].color.setHex(v);p[k].map=taigaMap(T,'hide');p[k].userData.ownFinish=true;
-    }
-    const glove=key=>batch(T,rangerArt(T,key,p,ns.grom));
-    const palm=glove('Left'),thumb=glove('Thumb');
-    thumb.name='gromThumb';palm.add(thumb);
-    hands.set('grom-left',palm);hands.set('grom-right',glove('Right'));
-    return rangerArt(T,'Press',p,ns.grom);
-  }
   ns.createGromFlight=T=>batch(T,rangerArt(T,'Flight',gromMaterials(T),ns.grom));
   // UVs on the wide facets come from Blender. Reserve the top row for the bevels.
   function sobolFinish(T,beads){
@@ -594,8 +581,7 @@
     for(const m of [p.steel,p.edge,olive]){
       m.map=taigaMap(T,'graphite');m.userData.ownFinish=true;
     }
-    const finish={iron:p.steel,satin:p.edge,black:p.black,lip:p.trim,olive,amber,glove:p.glove};
-    p.glove.color.setHex(0x0b0b09);
+    const finish={iron:p.steel,satin:p.edge,black:p.black,lip:p.trim,olive,amber};
     frame.add(rangerArt(T,firstPerson?'Body':'World',finish,ns.sobol));
     if(firstPerson){
       const finishSteel=p.steel.clone();
@@ -619,7 +605,7 @@
     art.add(rangerArt(T,firstPerson?'Body':'World',paint,ns.bizon));
     if(!firstPerson)return;
     magazine.add(rangerArt(T,'Roll',paint,ns.bizon));
-    const press=taigaGloves(T,rangerPalette(T),p.trim,'smg',ns.bizon);
+    const press=taigaGloves(T,p.trim,'smg',ns.bizon);
     kick.add(press);
   }
   // Raven X1. Only the visible shell is modelled. Moving artwork is batched separately.
@@ -1118,10 +1104,10 @@
       detailGroup.add(rangerArt(T,firstPerson?'Body':'World',p,artwork));
       if(firstPerson){
         reloadGroup.add(rangerArt(T,'Curve',p,artwork));
-        const field=rangerPalette(T);
         if(taiga){
-          kickGroup.add(taigaGloves(T,field,p.lip));
+          kickGroup.add(taigaGloves(T,p.lip));
         }else{
+          const field=rangerPalette(T);
           detailGroup.add(rangerArt(T,'Wrap',field,ns.akm));
           const press=rangerArt(T,'Press',{...field,gold:p.iron});
           press.position.y=-.018;kickGroup.add(press);
@@ -1134,7 +1120,8 @@
       if(firstPerson){
         round=rangerArt(T,'Round',paint,ns.grom);
         reloadGroup.add(rangerArt(T,'Panel',paint,ns.grom));
-        kickGroup.add(gromGloves(T));
+        const lip=new T.MeshStandardMaterial({color:0x39301e,roughness:.88});
+        kickGroup.add(taigaGloves(T,lip,'grom',ns.grom));
       }
     }
     if(fieldView)sobolArt(T,p,detailGroup,kickGroup,reloadGroup,firstPerson);
@@ -1216,25 +1203,14 @@
     }
     if(firstPerson){
       const raven=type==='crossbow',eger=type==='shotgun',taiga=type==='sniper',rifle=type==='rifle'||taiga;
-      if(!hands.has('right')){
-        const field=rangerPalette(T);
-        hands.set('field',field);hands.set('sleeve',sleeve(T,field));
+      const field=rangerPalette(T);
+      if(!hands.has('sleeve')){
+        hands.set('sleeve',sleeve(T,field));
         hands.set('right',glove(T,1,field,{field:true}));
         hands.set('left',glove(T,-1,field,{field:true}));
-        const hide=rangerPalette(T);
-        hide.glove.color.setHex(0x181411);hide.pad.color.setHex(0x503b20);
-        hide.glove.map=taigaMap(T,'hide');hide.glove.roughness=.62;
-        hide.glove.bumpMap=hide.glove.map;hide.glove.bumpScale=.00045;
-        hide.pad.map=taigaMap(T,'nubuck');hide.stitch.color.setHex(0x96602a);
-        hide.cloth.color.setHex(0x232812);
-        hide.glove.userData.ownFinish=hide.pad.userData.ownFinish=hide.stitch.userData.ownFinish=true;
-        hands.set('sobol-hide',hide);
-        hands.set('pistol-cuff',batch(T,rangerArt(T,'Cuff',hide,ns.sobol)));
-        hands.set('pistol-sleeve',batch(T,rangerArt(T,'Sleeve',hide,ns.sobol)));
-        hands.set('pistol-right',batch(T,rangerArt(T,'Right',hide,ns.sobol)));
-        hands.set('pistol-left',batch(T,rangerArt(T,'Left',hide,ns.sobol)));
+        hands.set('pistol-right',batch(T,rangerArt(T,'Right',field,ns.sobol)));
+        hands.set('pistol-left',batch(T,rangerArt(T,'Left',field,ns.sobol)));
       }
-      const field=hands.get('field');
       if(raven&&!hands.has('crossbow-left')){
         hands.set('crossbow-left',ravenGlove(T,field));
         hands.set('crossbow-right',ravenGripGlove(T,field));
@@ -1256,49 +1232,31 @@
       const chargeHandOffset=launcher?new T.Vector3(-.092,-.069,-.026):null;
       let launcherFrame,launchBlend=0;
       const sled=type==='trap',mine=type==='mine';
-      if(mine&&!hands.has('krot-right')){
-        const source=hands.get('sobol-hide'),hide={...source,glove:source.glove.clone(),pad:source.pad.clone()};
-        hide.glove.color.setHex(0x291e16);hide.pad.color.setHex(0x4b3b20);
-        for(const [key,side] of [['left',-1],['right',1]])hands.set('krot-'+key,sledGlove(T,side,hide,true));
-        hands.set('krot-sleeve',sleeve(T,hands.get('field'),true));
+      const deployable=sled||mine;
+      if(deployable&&!hands.has(type+'-right')){
+        hands.set(type+'-right',sledGlove(T,1,field,mine));
+        hands.set(type+'-left',sledGlove(T,-1,field,mine));
       }
-      if(sled&&!hands.has('sled-right')){
-        const source=hands.get('sobol-hide'),hide={...source,pad:source.pad.clone(),glove:source.glove.clone()};
-        hide.pad.color.setHex(0x201c0f);hide.glove.color.setHex(0x100e09);
-        hands.set('sled-right',sledGlove(T,1,hide));
-        hands.set('sled-left',sledGlove(T,-1,hide));
-        hands.set('sled-sleeve',sleeve(T,hands.get('field'),true));
-      }
-      const deployable=type==='trap'||type==='mine';
       const optic=taiga?ns.taigaOptic(T,root,rig):null;
       const [readyX,readyY,depth,yaw]=framing[type];
       const wrist=new T.Vector3(),dir=new T.Vector3(),shoulder=new T.Vector3();
       const armSpace=new T.Matrix4(),axis=new T.Vector3(0,0,1);
-      const sleeveEnd=new T.Vector3(0,-.065,.32),sleeveLength=sleeveEnd.length();
-      const sleeveToAxis=new T.Quaternion().setFromUnitVectors(sleeveEnd.normalize(),axis);
+      const sleeveLength=Math.hypot(.065,.32);
       const attach=(side,index)=>{
-        const support=launcher&&side==='left';
-        const handKey=mine?'krot-'+side:sled?'sled-'+side:launcher?'grom-'+side:taiga?'sniper-'+side:rifle?'shotgun-'+side:pistol||bizon||eger||raven?type+'-'+side:side;
-        const pivot=new T.Group(),hand=hands.get(handKey).clone(true),arm=new T.Group();
+        const handKey=launcher?'grom-'+side:type==='rifle'?'shotgun-'+side:type+'-'+side;
+        const pivot=new T.Group(),hand=(hands.get(handKey)||hands.get(side)).clone(true);
+        const arm=hands.get('sleeve').clone(true),cloth=arm.getObjectByName('sleeve-cloth');
         if(type==='rifle'&&side==='left')hand.scale.set(1.19,1.235,1.15);
-        const sleeveMesh=hands.get(mine?'krot-sleeve':sled?'sled-sleeve':launcher?'grom-sleeve':taiga||bizon||pistol?type+'-sleeve':'sleeve').clone(true);
-        if(!pistol)sleeveMesh.quaternion.copy(sleeveToAxis);
-        if(eger||rifle||support)sleeveMesh.scale.set(.91,.91,1);
-        const strap=pistol?hands.get('pistol-cuff').clone(true):null;
-        if(strap)arm.add(strap);
-        if(raven)sleeveMesh.scale.set(.84,.84,1);
-        if(bizon)sleeveMesh.scale.set(.87,.87,1);
-        arm.add(sleeveMesh);
         const [x,y,z,pitch]=grips[type][index];
         pivot.position.set(x,y,z);
         pivot.rotation.set(pitch,0,deployable||pistol||bizon||raven||eger||rifle||launcher?0:side==='left'?.16:-.16);
         pivot.name='hand-'+side;arm.name='sleeve-'+side;pivot.add(hand);rig.add(pivot,arm);
-        return {pivot,arm,strap,sleeveMesh,base:pivot.position.clone(),rotation:pivot.rotation.clone()};
+        return {pivot,arm,cloth,base:pivot.position.clone(),rotation:pivot.rotation.clone()};
       };
       const right=attach('right',0),left=attach('left',1);
       const poseRaven=raven?ravenPose(T,body,left):null;
       let breath=0,pressTime=0;
-      const press=pistol?pistolPress(T,rig,hands.get('sobol-hide')):null;
+      const press=pistol?pistolPress(T,rig,field):null;
       const irons=ironSights[type];
       const sight=deployable?null:{
         axisY:muzzle[type][1],
@@ -1313,7 +1271,7 @@
         else wrist.set(0,-.058,.019);
         wrist.applyQuaternion(hand.pivot.quaternion).add(hand.pivot.position);
         // Extend the continuous sleeve past the bottom edge at every zoom.
-        const margin=taiga&&hand===left?1.76:1.48;
+        const margin=1.76;
         shoulder.set(screenX*endDepth*frustum*aspect,-margin*endDepth*frustum,-endDepth).applyMatrix4(armSpace);
         // The screen-space elbow can cross the centre of the model on wide screens.
         // Keep this sleeve on the outside as the camera moves between poses.
@@ -1340,17 +1298,7 @@
         }
         dir.subVectors(shoulder,wrist);
         hand.arm.position.copy(wrist);
-        hand.arm.scale.z=dir.length()/sleeveLength;
-        if(hand.strap){
-          const inverseLength=1/Math.max(.01,hand.arm.scale.z);
-          const main=hand===right;
-          hand.strap.scale.set(1.12,1.12,(main?.84:1)*inverseLength);
-          hand.strap.position.z=(main?.009:.026)*inverseLength;
-          // The support sleeve shortens as the hand descends. Keep the gathers behind the cuff.
-          const inset=main?0:Math.min(.26,.036*inverseLength/sleeveLength);
-          hand.sleeveMesh.position.z=inset*sleeveLength;
-          hand.sleeveMesh.scale.z=1-inset;
-        }
+        hand.cloth.scale.z=dir.length()/sleeveLength;
         hand.arm.quaternion.setFromUnitVectors(axis,dir.normalize());
       };
       const reloadPart=body.getObjectByName('reloadArt'),kickPart=body.getObjectByName('kickArt');

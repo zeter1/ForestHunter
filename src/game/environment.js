@@ -10,7 +10,7 @@
   function createEnvironmentSystem({
     THREE,scene,CFG,VISUAL_MAX,structureBoxes,
     registerTree,registerPropMesh,registerShootableProp,prepareShops=()=>{},shopFootprint=()=>false,
-    getPlayer,getSunLight,getBoars,contactHeight,getReducedMotion=()=>false,weatherLights,renderer
+    getPlayer,getSunLight,getBoars,contactHeight,getReducedMotion=()=>false,weatherLights,renderer,getShop=()=>null
   }){
     // Reserve the fixed start shop, its porch and clear approach before
     // registering vegetation, so visual and collision placement agree.
@@ -33,6 +33,8 @@
     const shadowUp=new THREE.Vector3().crossVectors(sunDirection,shadowRight).normalize();
     const shadowCenter=new THREE.Vector3();
     const campfires=[];
+    const fieldReserved=globalThis.ForestHunter.game.fieldReserved;
+    let field;
     const viewSize=new THREE.Vector2();
     // Separate visual randomness keeps gameplay world generation unchanged.
     let visualSeed=0x5f3759df;
@@ -66,23 +68,31 @@
       }
       return interpolate(groundHeights[k],groundHeights[k+29],groundHeights[k+30],groundHeights[k+1],fx,fz);
     }
+    function projectGroundAttribute(tile,key,name){
+      const k=Math.floor(key/28)*29+key%28;
+      const a=groundMesh.geometry.attributes[name],b=tile.attributes[name],s=a.itemSize;
+      for(let row=0,p=0;row<=segments;row++)for(let col=0;col<=segments;col++,p++){
+        const u=col/segments,v=row/segments;
+        for(let q=0;q<s;q++){
+          const g=a.array,m=k*s+q;
+          b.array[p*s+q]=interpolate(g[m],g[m+s*29],g[m+s*30],g[m+s],u,v);
+        }
+      }
+      b.needsUpdate=true;
+    }
+    function syncGroundTint(){
+      // Wells can cut the ground before the first visual budget installs the
+      // woodland tint. Keep every cut on the same palette as its neighbours.
+      for(const [key,tile] of cuts)projectGroundAttribute(tile,key,'color');
+    }
     function subdivideGround(i,j){
       const key=j*28+i;
       if(cuts.has(key))return cuts.get(key);
-      const source=groundMesh.geometry,k=j*29+i,step=CFG.worldSize/28;
+      const source=groundMesh.geometry,step=CFG.worldSize/28;
       const tile=new THREE.PlaneGeometry(step,step,segments,segments);
       const tint=new THREE.BufferAttribute(new Float32Array(tile.attributes.position.count*3),3);
       tile.setAttribute('color',tint);
-      for(let row=0,p=0;row<=segments;row++)for(let col=0;col<=segments;col++,p++){
-        const u=col/segments,v=row/segments;
-        for(const name of ['position','normal','color','uv']){
-          const a=source.attributes[name],b=tile.attributes[name],s=a.itemSize;
-          for(let q=0;q<s;q++){
-            const g=a.array,m=k*s+q;
-            b.array[p*s+q]=interpolate(g[m],g[m+s*29],g[m+s*30],g[m+s],u,v);
-          }
-        }
-      }
+      for(const name of ['position','normal','color','uv'])projectGroundAttribute(tile,key,name);
       const mesh=new THREE.Mesh(tile,groundMesh.material);
       mesh.name='forest-ground-cut';mesh.receiveShadow=groundMesh.receiveShadow;
       groundMesh.add(mesh);mesh.updateWorldMatrix(true,false);
@@ -92,6 +102,29 @@
       source.index.needsUpdate=true;
       cuts.set(key,tile);
       return tile;
+    }
+    // Only the triangles inside the masonry are removed. A destroyed well
+    // restores its indices, preserving terrain deformation around the rim.
+    function openShaft(x,z){
+      const step=CFG.worldSize/28,half=CFG.worldSize*.5;
+      const cell=v=>Math.floor((v+half)/step),patches=[];
+      for(let j=cell(z-.96);j<=cell(z+.96);j++)for(let i=cell(x-.96);i<=cell(x+.96);i++){
+        const tile=subdivideGround(i,j),pos=tile.attributes.position;
+        const index=tile.index,a=index.array,patch=[];
+        for(let k=0;k<a.length;k+=3){
+          const dx=(pos.getX(a[k])+pos.getX(a[k+1])+pos.getX(a[k+2]))/3-x;
+          const dz=-(pos.getY(a[k])+pos.getY(a[k+1])+pos.getY(a[k+2]))/3-z;
+          if(dx*dx+dz*dz>.783**2)continue;
+          patch.push(k,a[k],a[k+1],a[k+2]);a.fill(0,k,k+3);
+        }
+        index.needsUpdate=true;patches.push({index,patch});
+      }
+      return ()=>{
+        for(const {index,patch} of patches){
+          for(let k=0;k<patch.length;k+=4)index.array.set(patch.slice(k+1,k+4),patch[k]);
+          index.needsUpdate=true;
+        }
+      };
     }
     function crater(x,z,spread){
       const step=CFG.worldSize/28,half=CFG.worldSize*.5,r=2.28*spread;
@@ -619,6 +652,7 @@
       if(!force&&(x-lastSceneryX)**2+(z-lastSceneryZ)**2<.25**2)return;
       lastSceneryX=x;lastSceneryZ=z;
       updateForestLOD(x,z,force);
+      field?.detail(x,z,forestQuality,forestLevel);
       if(force&&grassFar)applyGroundCoverQuality();
     }
     function texture(size,kind){
@@ -1025,6 +1059,7 @@
         const r=name==='cones'?.22:name==='snag'?.95:.73;
         habitat.stamp(x,z,r*s,.58,name==='cones'?0:.64);
       }
+      field.dress(habitat,plant);
       // The starting clearing stays traversable. Its low side groups are placed
       // by the same method as the plant communities along the woodland edge.
       for(const [x,z,k] of [[-2.15,-6.47,1],[9.12,-3.01,-1],[-7.55,-13.7,1],[8.95,-18.95,-1]]){
@@ -1156,6 +1191,15 @@
         if(image.complete&&image.naturalWidth)shootMap.needsUpdate=true;
         else image.addEventListener('load',()=>{shootMap.needsUpdate=true;},{once:true});
         const sprayMaterial=new THREE.MeshLambertMaterial({vertexColors:true,map:shootMap,alphaTest:.21,side:THREE.DoubleSide});
+        // Thin needles share pixel samples with the sky. Retain the cutout
+        // for single-sample targets, soften its edge on MSAA targets.
+        sprayMaterial.alphaToCoverage=true;
+        sprayMaterial.onBeforeCompile=shader=>{
+          shader.fragmentShader=shader.fragmentShader.replace('#include <alphatest_fragment>',`
+            diffuseColor.a=smoothstep(.055,.48,diffuseColor.a);
+            #include <alphatest_fragment>
+          `);
+        };
         globalThis.ForestHunter.assets.bindWetSurface(sprayMaterial,.55);
         for(const [i,b] of forestBatches.entries()){
           const par=b.trunks.geometry.parameters;
@@ -1228,7 +1272,7 @@
             m.getMatrixAt(j,forestDummy.matrix);
             const e=forestDummy.matrix.elements;e[13]=groundHeight(e[12],e[14])-.015;
             habitat.stamp(e[12],e[14],.82,.52,.7);
-            if(shopFootprint(e[12],e[14])){forestDummy.matrix.scale(new THREE.Vector3(0,0,0));}
+            if(shopFootprint(e[12],e[14])||habitat.at(e[12],e[14],2)>.4){forestDummy.matrix.scale(new THREE.Vector3(0,0,0));}
             m.setMatrixAt(j,forestDummy.matrix);
             b.records.push(forestDummy.matrix.clone());
           }
@@ -1268,23 +1312,6 @@
           mesh.geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         }
         mesh.material.color.setRGB(1.02,1.07,1.02);bind(mesh.material,'stone',{normalScale:.53,wet:1});
-      }
-      // Lambert for numerous static props; shared albedo tiles, no new lights/passes.
-      const shared=new Map();
-      for(const group of scene.children.filter(o=>o.name.startsWith('forest-prop-'))){
-        const type=group.name.slice(12);
-        group.traverse(o=>{
-          if(!o.isMesh||!o.material.isMeshLambertMaterial||!o.geometry.attributes.uv)return;
-          const m=o.material,col=m.color.getHex();
-          const kind=type==='tent'?(col===0x8b7355||col===0x2a1f0e?'fabric':col===0x444444?'metal':'wood'):
-            type==='barrel'?(col===0x555555?'metal':'rust'):
-            type==='campfire'?(col===0x666666?'stone':'bark'):type==='crate'&&col===0x8a8a8a?'metal':'wood';
-          // Damage flash / disposal of explosive props must remain per-prop.
-          const key=kind+'/'+col+'/'+m.side;
-          if(!o.userData.prop&&shared.has(key)){o.material=shared.get(key);return;}
-          if(!m.userData.forestSurface)bind(m,kind,{detail:false,wet:.65});
-          if(!o.userData.prop)shared.set(key,m);
-        });
       }
       for(const m of new Set([grassMesh.material,fernMesh.material,...bushes.map(b=>b.im.material),...windLeaves])){
         m.emissive.setHex(0x24301a);m.emissiveIntensity=.016;assets.bindWetSurface(m,.45);
@@ -1441,7 +1468,8 @@
       groundMaterial=groundMat;
       const ground=new THREE.Mesh(geo,groundMat);
       ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;ground.name="forest-ground";scene.add(ground);groundMesh=ground;
-      terrainDetail=globalThis.ForestHunter?.assets?.createTerrainDetail?.(THREE,scene,CFG.worldSize,groundHeight,ground,shopFootprint)||null;
+      terrainDetail=globalThis.ForestHunter?.assets?.createTerrainDetail?.(THREE,scene,CFG.worldSize,groundHeight,ground,
+        (x,z)=>shopFootprint(x,z)||field?.atWell(x,z),syncGroundTint)||null;
     
       // Retain original world RNG sequence; the continuous ground texture replaces flat dirt overlays.
       const dirtMats=[0x635540,0x76634b,0x4c4334].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:1,transparent:true,opacity:.54,depthWrite:false}));
@@ -1459,7 +1487,9 @@
       createGrassInstanced();
       createForestFloor();
       createDistantHills();
-      createDecorations();
+      field=globalThis.ForestHunter.assets.withVisualRandom(()=>globalThis.ForestHunter.game.createFieldSites({
+        T:THREE,scene,groundHeight,openShaft,structureBoxes,registerShootableProp,registerPropMesh,campfires,reserved
+      }));
       createExtraWoodland();
       createMossyBoulders();
       prepareShops();
@@ -1483,31 +1513,10 @@
       const geo=new THREE.SphereGeometry(430,28,16);
       const mat=new THREE.ShaderMaterial({
         side:THREE.BackSide,depthWrite:false,fog:false,
-        uniforms:{top:{value:new THREE.Color(0x668da9)},horizon:{value:scene.fog.color},bottom:{value:scene.fog.color},sunDir:{value:sunDirection},cloudCover:{value:0},cloudDetail:{value:0},cloudDrift:{value:0}},
+        uniforms:{top:{value:new THREE.Color(0x668da9)},horizon:{value:scene.fog.color},bottom:{value:scene.fog.color},sunDir:{value:sunDirection},cloudCover:{value:0},cloudDetail:{value:0},cloudDrift:{value:0},
+          breeze:{value:new THREE.Vector2(1,.38)},night:{value:0},twilight:{value:0},flash:{value:0},boltAngle:{value:0},rainbow:{value:0}},
         vertexShader:'varying vec3 vPos; void main(){vPos=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);gl_Position.z=gl_Position.w;}',
-        fragmentShader:`uniform vec3 top;uniform vec3 horizon;uniform vec3 bottom;uniform vec3 sunDir;uniform float cloudCover,cloudDetail,cloudDrift;varying vec3 vPos;
-        float cloudHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-        float cloudNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(cloudHash(i),cloudHash(i+vec2(1,0)),f.x),mix(cloudHash(i+vec2(0,1)),cloudHash(i+vec2(1,1)),f.x),f.y); }
-        void main(){
-          vec3 n=normalize(vPos);vec3 col=mix(bottom,horizon,smoothstep(-.25,0.0,n.y));
-          col=mix(col,top,smoothstep(.015,.85,n.y));
-          float d=max(dot(n,sunDir),0.0);
-          float disc=smoothstep(.99965,.99988,d);
-          float halo=pow(d,28.0)*.20+pow(d,180.0)*.23;
-          float veil=0.0;
-          if(cloudCover>.001&&n.y>0.0){
-            vec2 p=n.xz/(max(.0,n.y)+.38)*3.1+vec2(.012,.004)*cloudDrift;
-            float noise=cloudNoise(p)*.67+cloudNoise(p*2.15+8.7)*.33;
-            if(cloudDetail>.5)noise=noise*.84+cloudNoise(p*4.4-2.1)*.16;
-            veil=smoothstep(.82-cloudCover*.76,1.01-cloudCover*.72,noise)*smoothstep(.0,.16,n.y);
-            vec3 cloudColor=mix(vec3(.94,.96,.98),vec3(.27,.31,.36),smoothstep(.48,1.0,cloudCover));
-            col=mix(col,cloudColor*(.76+.24*noise),veil);
-          }
-          col+=vec3(1.0,.62,.27)*(halo+disc*3.0)*smoothstep(.0,.13,n.y)*(1.0-veil)*(1.0-cloudCover*.86);
-          gl_FragColor=vec4(col,1.0);
-          #include <tonemapping_fragment>
-          #include <encodings_fragment>
-        }`
+        fragmentShader:globalThis.ForestHunter.game.weatherSky
       });
       // Draw the far-plane sky after depth-writing opaque/alpha-tested geometry,
       // but before transparent weather and FX; occluded sky fragments can be rejected.
@@ -1591,7 +1600,7 @@
       new THREE.Points(geo,new THREE.PointsMaterial({color:0xffe9bd,size:.07,transparent:true,opacity:.36,depthWrite:false,blending:THREE.AdditiveBlending}));
     }
     function initWeather(){
-      weather=globalThis.ForestHunter.game.createWeatherSystem({THREE,scene,sky:skyDome,sun:getSunLight(),...weatherLights});
+      weather=globalThis.ForestHunter.game.createWeatherSystem({THREE,scene,sky:skyDome,sun:getSunLight(),groundHeight,shop:getShop,...weatherLights});
       for(const m of new Set(forestBatches.flatMap(b=>[b.crowns.material,b.sprayMaterial])))weather.windMaterial(m,true);
       weather.setGround(groundMaterial);
       weather.windMaterial(grassMesh.material,false,true);
@@ -1603,7 +1612,11 @@
       const player=getPlayer();
       const light=getSunLight();
       if(!player)return;
-      weather?.update(dt,player.position,getReducedMotion());
+      weather?.update(dt,player.position,getReducedMotion(),getBoars?.(),player.rotation.y);
+      field.wind(dt,getReducedMotion()?0:weather?.windSpeed()||0);
+      sunOffset.copy(sunDirection).multiplyScalar(123);
+      shadowRight.set(sunDirection.z,0,-sunDirection.x).normalize();
+      shadowUp.crossVectors(sunDirection,shadowRight).normalize();
       weather?.bendGrass(player.position,getBoars?.(),getReducedMotion());
       globalThis.ForestHunter.assets.surfaceWetness(weather?.wetnessAmount()||0);
       updateScenery();
@@ -1641,7 +1654,7 @@
       // Both tree populations respect the same clearance around the shop.
       for(let att=0;att<count*6&&(ni<normCount||pi<pineCount);att++){
         const x=(Math.random()-.5)*CFG.worldSize*.92,z=(Math.random()-.5)*CFG.worldSize*.92;
-        if(reserved(x,z,3)||(Math.abs(x)<14&&Math.abs(z)<14))continue;
+        if(reserved(x,z,3)||fieldReserved(x,z,1.4)||(Math.abs(x)<14&&Math.abs(z)<14))continue;
         const scale=.82+Math.random()*.55,ry=Math.random()*Math.PI*2;
         const normal=ni<normCount&&(pi>=pineCount||Math.random()<.75);
         if(normal){set(trunkA,ni,x,3.9*scale,z,scale,ry);set(crownA,ni,x,5.8*scale,z,scale,ry);registerTree(x,z,trunkA,ni);ni++;}
@@ -1661,7 +1674,7 @@
         // Trees cluster around the playable middle with a clear starting area.
         const theta=vr()*Math.PI*2,r=23+Math.sqrt(vr())*135;
         const x=Math.cos(theta)*r,z=Math.sin(theta)*r;
-        if(reserved(x,z,3)||(isBlocked(new THREE.Vector3(x,0,z),1.2)))continue;
+        if(reserved(x,z,3)||fieldReserved(x,z,1.4)||(isBlocked(new THREE.Vector3(x,0,z),1.2)))continue;
         const scale=.68+vr()*.68,ry=vr()*Math.PI*2;
         d.rotation.set(0,ry,0);d.scale.setScalar(scale);
         d.position.set(x,4.15*scale,z);d.updateMatrix();trunks.setMatrixAt(placed,d.matrix);
@@ -1681,7 +1694,7 @@
       const d=new THREE.Object3D();let n=0;
       for(let a=0;a<350&&n<35;a++){
         const angle=vr()*Math.PI*2,r=14+vr()*112,x=Math.cos(angle)*r,z=Math.sin(angle)*r,scale=.65+vr()*1.35;
-        if(reserved(x,z,scale)||(isBlocked(new THREE.Vector3(x,0,z),scale+.7)))continue;
+        if(reserved(x,z,scale)||fieldReserved(x,z,scale)||(isBlocked(new THREE.Vector3(x,0,z),scale+.7)))continue;
         d.position.set(x,groundHeight(x,z)+scale*.30,z);d.scale.setScalar(scale);d.rotation.set(0,vr()*Math.PI*2,0);d.updateMatrix();mesh.setMatrixAt(n++,d.matrix);
         // Only large rocks become real movement/raycast obstacles.
         if(scale>1.1)structureBoxes.push({x,z,r:scale*.82,h:scale*1.1,impact:{mesh,index:n-1,transform:d.matrix.clone(),kind:'stone'}});
@@ -1732,7 +1745,7 @@
       for(let att=0;att<count*5&&placed<count;att++){
         const x=(Math.random()-.5)*CFG.worldSize*0.9, z=(Math.random()-.5)*CFG.worldSize*0.9;
         const s=0.3+Math.random()*0.8;
-        if(reserved(x,z))continue;
+        if(reserved(x,z)||fieldReserved(x,z))continue;
         dummy.position.set(x,s*0.35,z);
         dummy.scale.set(s,s*0.7,s);
         dummy.rotation.set(Math.random()*2,Math.random()*2,Math.random()*2);
@@ -1741,132 +1754,7 @@
       im.count=placed;im.name="forest-rocks";im.instanceMatrix.needsUpdate=true; im.castShadow=false; scene.add(im);
     }
     
-    function createDecorations(){
-      // Tents
-      [[45,30],[-38,55],[72,-42],[-62,-28],[22,-72],[80,18],[-80,60],[58,-82]].forEach(([x,z])=>mkTent(x,z));
-      // Gazebos
-      [[-52,42],[63,32],[-32,-62],[72,-72]].forEach(([x,z])=>mkGazebo(x,z));
-      // Campfires — only 4 (each has a PointLight, expensive)
-      [[44,28],[-36,52],[70,-44],[-64,-32]].forEach(([x,z])=>mkCampfire(x,z));
-      // Barrels
-      for(let i=0;i<28;i++){
-        const x=(Math.random()-.5)*280, z=(Math.random()-.5)*280;
-        if(reserved(x,z,1)||(Math.abs(x)<12&&Math.abs(z)<12))continue;
-        mkBarrel(x,z);
-      }
-      // Benches
-      for(let i=0;i<10;i++){
-        const x=(Math.random()-.5)*250,z=(Math.random()-.5)*250;
-        if(reserved(x,z,1)||(Math.abs(x)<12&&Math.abs(z)<12))continue;
-        mkBench(x,z,Math.random()*Math.PI*2);
-      }
-      // Crates
-      for(let i=0;i<22;i++){
-        const x=(Math.random()-.5)*280,z=(Math.random()-.5)*280;
-        if(reserved(x,z,1)||(Math.abs(x)<12&&Math.abs(z)<12))continue;
-        mkCrate(x,z);
-      }
-    }
-    
-    function mkTent(x,z){
-      const g=new THREE.Group();g.name="forest-prop-tent";
-      const fabric=new THREE.MeshLambertMaterial({color:0x8B7355,side:THREE.DoubleSide});
-      const dark=new THREE.MeshLambertMaterial({color:0x2a1f0e,side:THREE.DoubleSide});
-      const pole=new THREE.MeshLambertMaterial({color:0x5c3a1e});
-      const body=new THREE.Mesh(new THREE.ConeGeometry(2.6,2.4,4),fabric); body.position.y=1.2; body.rotation.y=Math.PI/4; g.add(body);
-      const door=new THREE.Mesh(new THREE.PlaneGeometry(1.1,1.35),dark); door.position.set(0,0.67,1.84); door.rotation.y=0; g.add(door);
-      const cp=new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,2.6),new THREE.MeshLambertMaterial({color:0x5c3a1e})); cp.position.y=1.3; g.add(cp);
-      for(let i=0;i<4;i++){const a=(i/4)*Math.PI*2+Math.PI/4;const pg=new THREE.Mesh(new THREE.CylinderGeometry(0.018,0.01,0.28),new THREE.MeshLambertMaterial({color:0x444444}));pg.position.set(Math.cos(a)*2.4,0.14,Math.sin(a)*2.4);pg.rotation.z=0.25;g.add(pg);}
-      g.position.set(x,0,z); g.rotation.y=Math.random()*Math.PI*2; scene.add(g);
-      structureBoxes.push({x,z,r:3,h:4.2,impact:{group:g,slack:3.2}});
-    }
-    
-    function mkGazebo(x,z){
-      const g=new THREE.Group();g.name="forest-prop-gazebo";
-      const wood=new THREE.MeshLambertMaterial({color:0x6B4423});
-      const roof=new THREE.MeshLambertMaterial({color:0x3d2010,side:THREE.DoubleSide});
-      for(let i=0;i<6;i++){const a=(i/6)*Math.PI*2;const p=new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.12,3.2),wood);p.position.set(Math.cos(a)*2.3,1.6,Math.sin(a)*2.3);g.add(p);}
-      const rc=new THREE.Mesh(new THREE.ConeGeometry(2.9,1.6,6),roof); rc.position.y=4; g.add(rc);
-      const rim=new THREE.Mesh(new THREE.TorusGeometry(2.5,0.07,4,6),wood); rim.position.y=3.2; rim.rotation.x=Math.PI/2; g.add(rim);
-      const fl=new THREE.Mesh(new THREE.CylinderGeometry(2.45,2.45,0.1,6),wood); fl.position.y=0.05; g.add(fl);
-      // Benches inside
-      for(let i=0;i<4;i++){
-        const a=(i/4)*Math.PI*2+Math.PI/4;
-        const b=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.08,0.34),wood); b.position.set(Math.cos(a)*1.55,0.44,Math.sin(a)*1.55); b.rotation.y=a; g.add(b);
-      }
-      g.position.set(x,0,z); g.rotation.y=Math.random()*Math.PI/3; scene.add(g);
-      structureBoxes.push({x,z,r:3.2,h:4.8,impact:{group:g,kind:'wood',slack:3.2}});
-    }
-    
-    function mkCampfire(x,z){
-      const g=new THREE.Group();g.name="forest-prop-campfire";
-      const stone=new THREE.MeshLambertMaterial({color:0x666666});
-      const logM=new THREE.MeshLambertMaterial({color:0x4a3728});
-      for(let i=0;i<8;i++){const a=(i/8)*Math.PI*2;const s=new THREE.Mesh(new THREE.DodecahedronGeometry(0.18+Math.random()*0.08),stone);s.position.set(Math.cos(a)*0.46,0.1,Math.sin(a)*0.46);s.rotation.set(Math.random(),Math.random(),Math.random());g.add(s);}
-      for(let i=0;i<4;i++){const a=(i/4)*Math.PI*2;const l=new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.075,0.82),logM);l.rotation.z=Math.PI/2;l.position.set(Math.cos(a)*0.14,0.075,Math.sin(a)*0.14);l.rotation.y=a;g.add(l);}
-      const f1=new THREE.Mesh(new THREE.ConeGeometry(0.16,0.52,6),new THREE.MeshBasicMaterial({color:0xff6600,transparent:true,opacity:0.85})); f1.position.y=0.36; g.add(f1);
-      const f2=new THREE.Mesh(new THREE.ConeGeometry(0.1,0.36,5),new THREE.MeshBasicMaterial({color:0xffaa00,transparent:true,opacity:0.75})); f2.position.y=0.46; g.add(f2);
-      const fl=new THREE.PointLight(0xff7700,2.0,10); fl.position.y=0.55; g.add(fl);
-      g.userData={fireLight:fl,flame:f1,flame2:f2};
-      g.position.set(x,0,z); scene.add(g); campfires.push(g);
-    }
-    
-    function mkBarrel(x,z){
-      const g=new THREE.Group();g.name="forest-prop-barrel";
-      const isRed=Math.random()<0.28;
-      const bm=new THREE.MeshLambertMaterial({color:isRed?0xaa3333:0x7a5020});
-      const mm=new THREE.MeshLambertMaterial({color:0x555555});
-      const body=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.3,0.76,12),bm); body.position.y=0.38; g.add(body);
-      [0.19,0.56].forEach(y=>{const b=new THREE.Mesh(new THREE.TorusGeometry(0.33,0.025,4,12),mm);b.rotation.x=Math.PI/2;b.position.y=y;g.add(b);});
-      const lid=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.32,0.05,12),mm); lid.position.y=0.78; g.add(lid);
-      if(Math.random()<0.28){g.rotation.z=Math.PI/2;g.position.y=0.32;}
-      g.position.set(x,0,z); g.rotation.y=Math.random()*Math.PI*2; scene.add(g);
-      if(isRed){
-        const prop={mesh:g,hp:95,maxHp:95,exploded:false,position:new THREE.Vector3(x,0.45,z)};
-        g.traverse(o=>{if(o.isMesh){o.userData.prop=prop;registerPropMesh(o);}});
-        registerShootableProp(prop);
-      }
-    }
-    
-    function mkBench(x,z,ang){
-      const g=new THREE.Group();g.name="forest-prop-bench";
-      const wm=new THREE.MeshLambertMaterial({color:0x9B6B14});
-      const lm=new THREE.MeshLambertMaterial({color:0x6a4500});
-      const seat=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.09,0.46),wm); seat.position.y=0.48; g.add(seat);
-      const back=new THREE.Mesh(new THREE.BoxGeometry(2.1,0.52,0.07),wm); back.position.set(0,0.77,-0.2); g.add(back);
-      [-0.85,0.85].forEach(px=>{
-        const lg=new THREE.Group(); lg.position.x=px;
-        [-0.17,0.17].forEach(pz=>{const l=new THREE.Mesh(new THREE.BoxGeometry(0.07,0.5,0.07),lm);l.position.set(0,0.25,pz);lg.add(l);});
-        g.add(lg);
-      });
-      g.position.set(x,0,z); g.rotation.y=ang; scene.add(g);
-    }
-    
-    function mkCrate(x,z){
-      const g=new THREE.Group();g.name="forest-prop-crate";
-      const wm=new THREE.MeshLambertMaterial({color:0x9B7B3E});
-      const mm=new THREE.MeshLambertMaterial({color:0x8a8a8a});
-      const sz=0.5+Math.random()*0.35;
-      const c=new THREE.Mesh(new THREE.BoxGeometry(sz,sz,sz),wm); c.position.y=sz/2; g.add(c);
-      // Metal edges
-      ['x','z'].forEach(axis=>{
-        for(let side of[-0.5,0.5]){
-          const e=new THREE.Mesh(new THREE.BoxGeometry(axis==='x'?0.02:sz+0.02,sz*0.1,axis==='z'?0.02:sz+0.02),mm);
-          e.position.set(axis==='x'?side*(sz/2+0.01):0,sz/2,axis==='z'?side*(sz/2+0.01):0);
-          g.add(e);
-        }
-      });
-      g.position.set(x,0,z); g.rotation.y=Math.random()*Math.PI/2; scene.add(g);
-    }
-    
-    
-
-    function updateCampfires(t){
-      campfires.forEach(cf=>{
-        if(cf.userData.fireLight)cf.userData.fireLight.intensity=1.8+Math.sin(t*8)*0.6+Math.sin(t*13.3)*0.3;
-        if(cf.userData.flame){cf.userData.flame.scale.y=1+Math.sin(t*10)*0.18;cf.userData.flame.rotation.y+=0.12;}
-      });
-    }
+    function updateCampfires(t){field.fire(t);}
 
     function applyVisualBudget({renderer,quality,adaptiveLevel,devicePixelRatio,width,height,sunLight}){
       const level=Math.max(0,Math.min(2,adaptiveLevel||0));
@@ -1902,7 +1790,10 @@
       const depth=direct?Math.max(0,terrainHeight(x,z,true)-groundHeight(x,z)):0;
       const spread=1+Math.min(.5,.31*depth);
       const radius=Math.sqrt(r2)*spread,limit=radius*1.15+.3;
-      if(direct)globalThis.ForestHunter.assets.withVisualRandom(()=>crater(x,z,spread));
+      if(direct){
+        globalThis.ForestHunter.assets.withVisualRandom(()=>crater(x,z,spread));
+        field.settle(x,z,limit+1);
+      }
       habitat.scorch(x,z,radius);
       const player=getPlayer();
       if(player)terrainDetail.update(player.position.x,player.position.z,true);
@@ -1951,7 +1842,7 @@
       };
     }
 
-    return {pressGrass,scorchGround,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
+    return {field:()=>field,pressGrass,scorchGround,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
   }
 
   return {createEnvironmentSystem};

@@ -51,6 +51,31 @@ window.__vegQA={
   initProbe:globalThis.__vegInitProbe,renderCount,budget:environment.vegetationSnapshot?.(),memory:{...renderer.info.memory},stats:environment.volumetric().snapshot(),weather:environment.weather().snapshot()}),
  randomCheck:()=>{let calls=0;const old=Math.random;Math.random=()=>{calls++;return old();};try{playerObj.position.x+=4;environment.updateEnvironmentVisuals(0);}finally{Math.random=old;}return calls;},
  reduced:(v)=>{menu.prefs.reduced=v;environment.updateEnvironmentVisuals(0);},
+ // Optional GPU readback, restricted to QA. Compare the same seed, device,
+ // viewport and route between revisions. This metric also includes parallax.
+ grassMotion:(moving)=>{
+  environment.weather().configure({weatherSeason:'summer',weatherTime:'day',weatherType:'clear'},true);
+  const gl=renderer.getContext(),width=gl.drawingBufferWidth,height=gl.drawingBufferHeight;
+  const w=Math.floor(.8*width),x=Math.floor((width-w)/2),bottom=Math.floor(height*.038);
+  const y=height-Math.floor(height/2)-bottom,h=bottom-Math.floor(height*.022);
+  const pixels=new Uint8Array(4*w*h),frames=80;
+  const history=Array.from({length:3},()=>new Uint8Array(w*h));
+  let sum=0,spikes=0;
+  for(let i=0;i<frames;i++){
+   window.__vegQA.at(0,moving ? .085*i : 0,Math.PI,0);
+   gl.readPixels(x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+   const a=history[i%3],b=history[(i+2)%3],c=history[(i+1)%3];
+   for(let j=0;j<a.length;j++){
+    a[j]=(54*pixels[j*4]+183*pixels[j*4+1]+19*pixels[j*4+2]+128)>>8;
+    if(i<2)continue;
+    const delta=Math.abs(b[j]-(a[j]+c[j])*.5);
+    sum+=delta;
+    if(delta>12)spikes++;
+   }
+  }
+  const n=(frames-2)*w*h;
+  return {frames,width,height,mean:sum/n,spikePercent:100*spikes/n,glError:gl.getError()};
+ },
  grassCheck:()=>{
   const tiles=scene.children.filter(m=>/^(forest-grass-tile-|forest-ferns-tile-|forest-shrubs-|forest-roots$|forest-trunks-|forest-crown-near-)/.test(m.name));
   const matrix=new THREE.Matrix4();
@@ -225,6 +250,15 @@ window.__vegQA={
   }
   await call('quality','medium',0);
   console.log('Grass persistence PASS',JSON.stringify(report.grassChecks));
+  if(process.env.FOREST_GRASS_MOTION==='1'){
+   const still=await call('grassMotion',false),walk=await call('grassMotion',true);
+   assert.equal(still.glError,0);assert.equal(walk.glError,0);
+   assert.equal(still.spikePercent,0,'Unexpected changes with fixed clock and camera');
+   assert.ok(walk.mean>still.mean&&walk.mean<255,'Missing or invalid motion signal');
+   report.grassMotion={still,walk};
+   writeFileSync(join(out,'grass-motion.json'),JSON.stringify(report.grassMotion,null,2));
+   console.log('Grass motion',JSON.stringify(report.grassMotion));
+  }
  }
  if(process.env.FOREST_GRASS_QUICK==='1'){
   await call('at',0,-51,0,-.12);await page.screenshot({path:join(out,'cover-start.png')});

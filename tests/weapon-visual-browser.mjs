@@ -21,6 +21,34 @@ const liveMotion=updateViewMotion;
 const counts=o=>{let meshes=0,triangles=0;o.traverse(c=>{if(c.isMesh){meshes++;triangles+=(c.geometry.index?.count||c.geometry.attributes.position.count)/3;}});return {meshes,triangles};};
 window.__viewQA={
  atlasReady:()=>FX.surfaceImpact.ready(),
+ outfit:()=>{
+  // Contact shading and finger morphs use material clones. Compare their actual
+  // finishes, and require the very same sleeve and cuff buffers on both sides.
+  const finishes=new Map(),sleeves=new Set();
+  for(const {type,model} of [...P.weapons,{type:'gps',model:gpsVisual}]){
+   const check=m=>{
+    const key=m.name,finish=[m.color.getHex(),m.map?.uuid,m.bumpMap?.uuid,m.roughness,m.metalness].join('/');
+    if(!key.startsWith('ranger-')||finishes.has(key)&&finishes.get(key)!==finish)throw Error(type+' outfit mismatch: '+key);
+    finishes.set(key,finish);
+   };
+   for(const side of type==='gps'?['left']:['left','right']){
+    const hand=model.getObjectByName('hand-'+side),arm=model.getObjectByName('sleeve-'+side);
+    if(type==='gps'&&(!hand.visible||!arm.visible))throw Error('Hidden GPS grip');
+    const parts=new Set(),buffers=[];
+    hand.traverse(o=>{if(o.isMesh){check(o.material);parts.add(o.material.name);}});
+    if(!parts.has('ranger-glove')||!parts.has('ranger-pad'))throw Error(type+' incomplete '+side+' glove');
+    arm.traverse(o=>{if(o.isMesh){check(o.material);buffers.push(o.geometry.uuid);}});
+    sleeves.add(buffers.join('/'));
+   }
+   // The moving index finger is batched with the trigger, outside the palm.
+   if(['pistol','smg','shotgun','rifle','sniper','bazooka'].includes(type)){
+    const press=model.getObjectByName(type==='pistol'?'pistol-index-outer':'kickArt');
+    if(!press.children.some(o=>o.material?.name==='ranger-glove'))throw Error(type+' missing gloved index finger');
+   }
+   model.traverse(o=>{if(o.isMesh&&o.material.name.startsWith('ranger-'))check(o.material);});
+  }
+  return {sleeves:sleeves.size,finishes:[...finishes.keys()].sort()};
+ },
  setup:()=>{
   for(const b of boars){b.removed=true;scene.remove(b.mesh);disposeObject3D(b.mesh,true);}
   boars=[];_boarMeshes=[];spawnTimer=-1e9;contract=null;P.damageGrace=1e6;
@@ -121,19 +149,24 @@ window.__viewQA={
  },
  sleeveInspection:()=>{
   const model=P.weapons[P.curWeapon].model,rig=model.children[0],finger=rig.getObjectByName('kickArt');
-  const end=new THREE.Vector3(),rim=[];
+  const end=new THREE.Vector3(),rim=[],cuffs=[];
   for(const name of ['sleeve-left','sleeve-right']){
    rig.getObjectByName(name).traverse(mesh=>{
     if(!mesh.isMesh)return;
+    if(mesh.material.name==='ranger-stitch')cuffs.push(mesh);
     const pos=mesh.geometry.attributes.position;
     for(let i=0;i<pos.count;i++)if(pos.getZ(i)>.3199)rim.push({mesh,pos,i});
    });
   }
   const step=()=>model.updateViewVisual({dt:1/60,reloading:false,progress:0,aiming:false,reduced:false,zoom:75});
   model.inspectView();
-  let clear=rim.length>0,turned=false;
+  let clear=rim.length>0&&cuffs.length===2,turned=false;
   for(let n=0;n<135;n++){
    step();camera.updateWorldMatrix(true,true);
+   for(const cuff of cuffs){
+    const scale=cuff.getWorldScale(end);
+    if(Math.abs(scale.z-scale.x)>1e-6)clear=false;
+   }
    turned ||= Math.abs(rig.rotation.y)>.68;
    for(const {mesh,pos,i} of rim){
     end.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
@@ -474,6 +507,9 @@ window.__viewQA={
  await page.locator('#hunt-btn').click();await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
  await reportCombatRenderer(page,browser);
  await page.evaluate(()=>{window.__viewQA.setup();window.__viewQA.freeze();});
+ assert.deepEqual(await page.evaluate(()=>__viewQA.outfit()),{
+  sleeves:1,finishes:['ranger-cloth','ranger-glove','ranger-pad','ranger-seam','ranger-stitch']
+ });
  const results=[];
  for(const type of ['pistol','smg','shotgun','rifle','sniper','crossbow','bazooka','trap','mine']){
   const r=await page.evaluate(type=>window.__viewQA.select(type),type);
@@ -491,7 +527,7 @@ window.__viewQA={
   }
   assert.ok(r.visual.triangles<30000);
   if(type==='shotgun')assert.ok(await page.evaluate(()=>window.__viewQA.egerSleeve()));
-  if(type==='sniper'||type==='smg')assert.ok(await page.evaluate(()=>window.__viewQA.sleeveInspection()));
+  if(type==='sniper'||type==='smg'||type==='rifle')assert.ok(await page.evaluate(()=>window.__viewQA.sleeveInspection()));
   await page.waitForTimeout(300);
   await page.evaluate(()=>window.__viewQA.toggle(true));await page.screenshot({path:join(out,type+'-before.png')});
   await page.evaluate(()=>window.__viewQA.toggle(false));await page.waitForTimeout(250);await page.screenshot({path:join(out,type+'-after.png')});

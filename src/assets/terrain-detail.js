@@ -271,7 +271,7 @@
     }
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));g.setIndex(idx);g.computeVertexNormals();return g;
   }
-  ns.createTerrainDetail=(T,scene,size,heightAt,ground,exclude=()=>false)=>{
+  ns.createTerrainDetail=(T,scene,size,heightAt,ground,exclude=()=>false,onTintChange)=>{
     const legacy={map:ground.material.map,vertexColors:ground.material.vertexColors};
     const repeat=size/2.5;
     // Skip the old CPU normal-map bake when the new textures decoded at boot.
@@ -313,7 +313,11 @@
     const dummy=new T.Object3D(),tint=new T.Color();
     let quality='medium',level=0,lastX=Infinity,lastZ=Infinity,enabled=true;
     function apply(){
-      ground.geometry.setAttribute('color',enabled?brighter:originalColors);
+      const tint=enabled?brighter:originalColors;
+      if(ground.geometry.attributes.color!==tint){
+        ground.geometry.setAttribute('color',tint);
+        onTintChange?.();
+      }
       mat.map=enabled?tex.map:legacy.map;
       mat.normalMap=enabled&&canUseNormals&&globalThis.ForestHunter.game.graphicsProfile(quality,level).rank>=2&&level===0?tex.relief:null;
       mat.normalScale.set(.78,.78);mat.needsUpdate=true;

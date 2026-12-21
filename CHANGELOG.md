@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-21T15:41:21+03:00 — 2026.12.21-improved / R112 (field sites and destruction)
+
+- Replaced scattered scenery with camps, logging sites, hides, cabins and climbable lookouts. Preserved the four GPS campfires and the forest shop. Added wall and ceiling checks, weather shelter and feeder visits.
+- Added six lined wells. Drinking restores up to 20 HP and starts a shared 180-second gameplay timer. Removed overlapping roof and rim faces and synchronized the soil tint across refined terrain cells.
+- Boars ram and shake occupied towers before collapse. Rockets now scatter textured sections of the actual objects. Settled pieces use one static mesh per wreck.
+- Passed structure, contracts, code map, woodland, weather and replay checks. Local Chromium tests covered 280 wall checks, four ladders, water, 5/4/3 tower hits, six rocket targets, 22 reduced-motion object types and restart. Local package `r112-24d31331ef2c`. No publication.
+
+## 2026-12-21T11:29:55+03:00 — 2026.12.21-improved / R111 (weather, seasons and distant grass)
+
+- Added seasonal weather transitions, daylight and night lighting, clouds, wind, ground fog, puddles, storms with delayed thunder, snow and temporary tracks. Small autumn leaves now travel close to the ground.
+- Enabled random season, dynamic weather and the day/night cycle by default. Added weather and nature sound controls to both menus. Existing manual choices are preserved.
+- Filtered distant grass according to camera magnification and softened conifer edges. On one 80-frame 1280 × 720 walk, the share of large brightness changes in the sampled grass strip fell from 13.1% to 5.5%. Some shimmer remains at the tree line.
+- Passed structure, simulation, menu, weather and woodland contracts. Verified lighting, vegetation, weather, local offline startup and simulated pointer lock in Chromium on a GTX 1660 SUPER. Local package `r111-b852a19de7b6`. No publication.
+
+## 2026-12-21T10:15:38+03:00 — 2026.12.21-improved / R110 (shared first-person outfit)
+
+- Unified olive sleeves, stitched cuffs and leather glove materials across all nine slots while preserving individual grips and finger movement. Only the cloth stretches to reach the edge of the view. Restored the hand holding the GPS.
+- Structure and gameplay contracts passed. Verified weapon and animation tests in Chromium with simulated pointer lock. Checked 12,852 poses at three viewport sizes and switched through all nine slots in the local build `r110-abc26c77e760`. No publication.
+
+## 2026-12-21T09:43:59+03:00 — 2026.12.21-improved / R109 (shop guide timing)
+
+- Reduced the shop-entry guide duration from 10 to 6 active gameplay seconds, preserving pause, reentry and localization behavior.
+- Updated timer contracts and browser regression expectations; gameplay contracts and focused Chromium DOM checks passed. Full in-game browser QA not run.
+
+## 2026-12-21T09:40:35+03:00 — 2026.12.21-improved / R108 (local shop entry guide)
+
+- Added the merchant-counter instruction to the existing 10-second purchase guide in Russian and English, using E/У or F4 according to the active controls. Kept the same panel and adjusted its vertical padding.
+- Focused Chromium DOM fixture: RED before the change, GREEN for 16 viewport/language/key combinations; gameplay contracts and JavaScript syntax checks passed. Full in-game browser QA and publication not performed.
+
 ## 2026-12-18T19:20:48+03:00 — 2026.12.18-improved / R107 (local Forest Arsenal counter)
 
 - Rebuilt the E / F4 vendor window with 18 illustrated products, a vertical scrollbar, a fixed search bar, price and name sorting, an affordability filter and a separate workshop for 12 upgrades.
@@ -27,11 +56,6 @@
 - Kept charred stumps and fallen timber for the hunt. Boughs bend against the terrain. Rockets can split downed trunks again and ignite the new cut faces.
 - Replaced coloured rocket particles with lit bark, irregular clods, short sparks and rising smoke. Ground impacts leave persistent rounded craters, ash and a cleared patch. Repeat hits deepen the depression and widen the rim.
 - Verified repeated impacts, terrain support, quality changes, combat and the local 36-file build. See [R104 checks](ЗАДАЧИ/Графика/R104%20-%20Ели%20и%20сосны.md) for GPU measurements and intermittent slowdowns. No deployment.
-
-## 2026-12-17T23:28:00+03:00 — Documentation / README redesign
-
-- Reworked Russian and English project landing pages, added an illustrated title banner and a gallery using existing screenshots; subsequently removed four outdated weapon screenshots from both README files at the owner's request.
-- Moved detailed QA guidance to docs/QA.md; updated source revision and clarified deployment, test and performance limitations. Documentation only; no gameplay or deployment changes.
 
 ## 2026-12-17T21:26:21+03:00 — 2026.12.17-improved / R103 (local forest and undergrowth)
 

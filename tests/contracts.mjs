@@ -419,8 +419,8 @@ assert.equal(hud.countAliveBoars([{dead:false,removed:false},{dead:true,removed:
 {
   const a={visiting:true},b={visiting:true},other={visiting:true};
   let oldSite=null,oldRemaining=0,oldReads=0,newReads=0;
-  const guide=hud.createShopGuideState(10);
-  const oldEnter=site=>{oldSite=site;oldRemaining=10;};
+  const guide=hud.createShopGuideState(6);
+  const oldEnter=site=>{oldSite=site;oldRemaining=6;};
   const oldAdvance=(site,elapsed)=>{if(oldSite===site)oldRemaining=Math.max(0,oldRemaining-elapsed);};
   function enter(site){oldEnter(site);guide.enter(site);}
   function advance(site,elapsed){oldAdvance(site,elapsed);guide.advance(site,elapsed);}
@@ -439,7 +439,7 @@ assert.equal(hud.countAliveBoars([{dead:false,removed:false},{dead:true,removed:
     check([a,b],started,paused,false,inside);
   }
   advance(other,1);check([a,b],true,false,false,a);
-  advance(a,9.99);check([a,b],true,false,false,a);
+  advance(a,5.99);check([a,b],true,false,false,a);
   check([a,b],true,true,false,a);
   check([a,b],true,false,false,a);
   advance(a,.01);check([a,b],true,false,false,a);
@@ -447,9 +447,9 @@ assert.equal(hud.countAliveBoars([{dead:false,removed:false},{dead:true,removed:
   enter(a);a.visiting=false;check([a,b],true,false,false,a);
   a.visiting=true;enter(a);check([b],true,false,false,a);
   enter(b);check([a,b],true,false,true,b);
-  enter(b);advance(b,10-5e-10);check([a,b],true,false,false,b);
+  enter(b);advance(b,6-5e-10);check([a,b],true,false,false,b);
   enter(a);enter(b);advance(a,3);check([a,b],true,false,false,b);
-  assert.equal(guide.remaining,10);
+  assert.equal(guide.remaining,6);
 }
 
 // RF03.c3: navigator model uses entrance offset, selected ID, first-wins ties and camp override.

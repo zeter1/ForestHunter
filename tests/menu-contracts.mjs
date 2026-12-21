@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const load=p=>readFileSync(p,'utf8');
-const storage=new Map([['forestHunterBest',{score:500,kills:5,level:2}],['forestHunterUi2',{effectVolume:200,language:'en',liveBackground:false,keys:{up:42,down:'Digit9'}}]]);
+const storage=new Map([['forestHunterBest',{score:500,kills:5,level:2}],['forestHunterUi2',{weatherTime:'invalid',weatherType:'blizzard',weatherSeason:'summer',natureVolume:-10,effectVolume:200,language:'en',liveBackground:false,keys:{up:42,down:'Digit9'}}]]);
 const context=vm.createContext({console,ForestHunter:{ui:{},core:{readJson:(k,f)=>storage.has(k)?structuredClone(storage.get(k)):f,writeJson:(k,v)=>(storage.set(k,structuredClone(v)),true)}}});
 for (const path of ['src/game/progression.js', 'src/game/mastery.js', 'src/ui/menu-icons.js', 'src/ui/mastery.js', 'src/ui/menu-locale.js', 'src/ui/menu-controller.js']) {
   const sourceUrl = new URL('../' + path, import.meta.url);
@@ -27,6 +27,20 @@ assert.equal(ui.locale.translate('Уровень 7 · выберите одно 
 assert.equal(ui.menu.prefs.effectVolume,100);assert.equal(ui.menu.keyAction('KeyW'),'up');assert.equal(ui.menu.keyAction('KeyS'),'down');
 assert.equal(ui.menu.prefs.language,'en');
 assert.equal(ui.menu.prefs.stopBoars,false);
+assert.equal(ui.menu.prefs.natureVolume,0);
+assert.equal(ui.menu.prefs.weatherTime,'auto');
+for(const legacy of [{},{fps:true,musicVolume:45,keys:{up:'KeyW'}}]){
+  const sandbox=vm.createContext({ForestHunter:{ui:{},core:{readJson:()=>legacy,writeJson:()=>true}}});
+  vm.runInContext(load(new URL('../src/ui/menu-controller.js',import.meta.url)),sandbox);
+  const p=sandbox.ForestHunter.ui.menu.prefs;
+  assert.deepEqual([p.weatherSeason,p.weatherType,p.weatherTime,p.weatherPace,p.weatherQuality,p.natureVolume,p.weatherReflections,p.weatherLightning],
+    ['random','auto','auto','normal','auto',55,true,true]);
+  assert.equal(p.fps,legacy.fps??false);
+}
+assert.equal(ui.menu.prefs.weatherSeason,'winter');
+assert.equal(ui.menu.prefs.weatherType,'blizzard');
+assert.equal(ui.menu.prefs.weatherLightning,true);
+assert.equal(ui.locale.translate('Погода и окружение'),'Weather and environment');
 assert.ok(!('liveBackground' in ui.menu.prefs),'obsolete background toggle ignored');
 assert.equal(ui.menu.prefs.sobolAutoReload,true);
 assert.equal(ui.locale.translate('Автоперезарядка пистолета при ∞'),'Auto-reload pistol with unlimited ammo');

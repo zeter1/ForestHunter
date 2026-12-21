@@ -59,6 +59,17 @@
 .hunt-assistance{min-inline-size:0;margin:0;padding:4px 12px 8px;border:1px solid var(--line);border-radius:8px}
 .hunt-assistance legend{padding-inline:6px;color:var(--text);font-size:14px;font-weight:600}
 .hunt-assistance .check{cursor:pointer}
+.weather-settings{min-inline-size:0;margin:0;padding:12px 14px;border:1px solid #536447;border-radius:10px;background:linear-gradient(135deg,#22372366,#16291b55)}
+.weather-settings legend{padding:0 6px;font-size:15px;font-weight:650;color:var(--gold)}
+.weather-settings>div{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px 15px}
+.weather-settings .setting{min-width:0;justify-content:space-between}
+.weather-settings .setting select{min-width:0;width:100%;text-overflow:ellipsis}
+.weather-settings .setting select:disabled{opacity:.55}
+.weather-settings .check{cursor:pointer;flex-direction:row-reverse;justify-content:space-between}
+.weather-settings input[role=switch]{flex:none}
+.weather-settings output{float:right}
+@media(max-width:600px){.weather-settings>div{grid-template-columns:minmax(0,1fr)}}
+@media(forced-colors:active){.weather-settings input[role=switch]:checked{outline:2px solid Highlight}}
 .hunt-assistance input[type=checkbox]{flex:none}
 .setting input[type=checkbox][role=switch]{appearance:none;box-sizing:border-box;width:32px;height:18px;border:1px solid #879083;border-radius:20px;background:#374439;cursor:pointer;display:grid;align-items:center;padding:2px}
 .setting input[role=switch]::before{content:"";width:12px;height:12px;background:#f6f7ee;border-radius:50%}

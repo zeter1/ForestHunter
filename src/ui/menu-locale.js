@@ -8,6 +8,15 @@ dictionary.set("Бессмертие","Invulnerability");
 dictionary.set("Остановить кабанов","Stop boars");
 dictionary.set("Всё оружие с бесконечными патронами","All weapons with unlimited ammo");
 dictionary.set("Автоперезарядка пистолета при ∞","Auto-reload pistol with unlimited ammo");
+for(const pair of [
+ ['Погода и окружение','Weather and environment'],['Время года','Season'],['Весна','Spring'],['Лето','Summer'],['Осень','Autumn'],
+ ['Зима','Winter'],['Случайный сезон','Random season'],['Погода','Weather'],['Динамическая','Dynamic'],['Ясно','Clear'],
+ ['Переменная облачность','Partly cloudy'],['Пасмурно','Overcast'],['Морось','Drizzle'],['Дождь','Rain'],['Гроза','Thunderstorm'],
+ ['Туман','Fog'],['Снегопад','Snowfall'],['Метель','Blizzard'],['Время суток','Time of day'],['Смена дня и ночи','Day and night cycle'],
+ ['Рассвет','Dawn'],['Утро','Morning'],['День','Day'],['Вечер','Evening'],['Закат','Sunset'],['Сумерки','Dusk'],['Ночь','Night'],
+ ['Смена погоды','Weather changes'],['Медленная','Slow'],['Обычная','Normal'],['Быстрая','Fast'],['Детализация погоды','Weather detail'],
+ ['Как в графике','Match graphics'],['Звуки природы','Nature sounds'],['Вспышки молний','Lightning flashes'],['Отражения в лужах','Puddle reflections']
+])dictionary.set(...pair);
 const original=new WeakMap(),attrs=new WeakMap();
 let language='ru',observer,roots=[];
 function translate(raw){

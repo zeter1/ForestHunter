@@ -242,6 +242,10 @@
           g.gain.setValueAtTime(0.15,t); g.gain.exponentialRampToValueAtTime(0.01,t+0.2);
           o.connect(g); o.start(); o.stop(t+0.2);
         } else if(type==='step'){
+          if(natureState&&!natureState.indoor){
+            if(natureState.snow>.3)playWeaponCue({length:.15,cutoff:5250,endCutoff:560,noise:.113,pitch:122,endPitch:48,body:.027,attack:.024},g,t);
+            else if(natureState.wet>.41)playWeaponCue({length:.16,cutoff:1840,endCutoff:235,noise:.095,pitch:97,endPitch:65,body:.026,attack:.019},g,t);
+          }
           const o=audioCtx.createOscillator();
           o.type='triangle'; o.frequency.setValueAtTime(55,t); o.frequency.exponentialRampToValueAtTime(22,t+0.08);
           g.gain.setValueAtTime(0.04,t); g.gain.exponentialRampToValueAtTime(0.01,t+0.08);
@@ -293,6 +297,84 @@
         }
       }catch(e){}
     }
+    // Nature has its own user-controlled bus. No wall-clock thunder timers:
+    // the simulation of weather emits a sequence number after the sound delay.
+    let nature=null,nextMix=0,lastThunder=0,natureState=null;
+    function createNature(){
+      const ctx=audioCtx,bus=ctx.createGain(),rate=ctx.sampleRate;
+      bus.gain.value=0;bus.connect(audioMaster);
+      const noise=ctx.createBuffer(1,Math.floor(rate*4.3),rate),data=noise.getChannelData(0);
+      let seed=0x791bbe3;
+      function rand(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
+      for(let i=0;i<data.length;i++)data[i]=rand()*2-1;
+      function layer(type,frequency,offset,q){
+        const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();
+        src.buffer=noise;src.loop=true;filter.type=type;filter.frequency.value=frequency;filter.Q.value=q;
+        gain.gain.value=0;src.connect(filter);filter.connect(gain);gain.connect(bus);src.start(0,offset);
+        return {filter,gain:gain.gain};
+      }
+      const gust=layer('lowpass',390,0,.62),rain=layer('bandpass',3180,.97,.56);
+      const shelter=layer('bandpass',675,1.77,1.4);
+      let callAt=ctx.currentTime+3,dropAt=0;
+      function thunder(t,inside){
+        for(let i=0;i<3;i++){
+          const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),g=ctx.createGain();
+          const start=t+i*.31+rand()*.07,end=start+1.6+i*.49;
+          src.buffer=noise;
+          filter.type='lowpass';filter.frequency.setValueAtTime(i===0?550:218,start);
+          filter.frequency.exponentialRampToValueAtTime(69,end);
+          g.gain.setValueAtTime(.0001,start);
+          g.gain.linearRampToValueAtTime((inside?.43:.73)/(i+1),start+.085+i*.14);
+          g.gain.exponentialRampToValueAtTime(.001,end);
+          src.connect(filter);filter.connect(g);g.connect(bus);src.start(start,rand()*.6);src.stop(end);
+        }
+      }
+      function birds(t,night){
+        const f=night?398:1700+rand()*1200;
+        for(let i=0;i<(night?2:3);i++){
+          const start=t+i*(night?.47:.19),end=start+(night?.31:.127);
+          const tone=ctx.createOscillator(),g=ctx.createGain();
+          tone.frequency.setValueAtTime(f*(1+i*.054),start);
+          tone.frequency.exponentialRampToValueAtTime(f*(night?1.06:1.39),start+.046);
+          tone.frequency.exponentialRampToValueAtTime(f*(night?.86:.97),end);
+          g.gain.setValueAtTime(.0001,start);g.gain.linearRampToValueAtTime(night?.017:.006,start+.03);
+          g.gain.exponentialRampToValueAtTime(.0001,end);
+          tone.connect(g);g.connect(bus);tone.start(start);tone.stop(end);
+        }
+      }
+      function mix(t,w,volume){
+        const inside=w.indoor;
+        bus.gain.setTargetAtTime(volume,t,.075);
+        gust.gain.setTargetAtTime((.029+.16*w.wind)*(inside?.14:1),t,.24);
+        gust.filter.frequency.setTargetAtTime(235+465*w.wind,t,.25);
+        rain.gain.setTargetAtTime(w.rain*(inside?.012:.059),t,.19);
+        shelter.gain.setTargetAtTime(inside?w.rain*.112:0,t,.17);
+        if(t>=dropAt&&w.rain>.04){
+          dropAt=t+.055+rand()*.22/(w.rain+.25);
+          playWeaponCue({length:.078,cutoff:inside?1640:4420,endCutoff:612,noise:.027*w.rain,
+            pitch:inside?635:1220,endPitch:240,body:inside?.015:.004,attack:.002},bus,t);
+        }
+        if(t>=callAt){
+          callAt=t+6+rand()*16;
+          if(!inside&&w.rain<.08&&w.wind<.6&&w.snow<.35)birds(t,w.night>.7);
+        }
+        if(w.thunder!==lastThunder){lastThunder=w.thunder;thunder(t,inside);}
+      }
+      return {bus,mix};
+    }
+    function updateNature(state,volume,active){
+      natureState=active?state:null;
+      if(!audioCtx||!audioMaster)return;
+      const t=audioCtx.currentTime;
+      if(!active||!volume||audioCtx.state!=='running'){
+        if(state)lastThunder=state.thunder;
+        if(nature&&nextMix!==0){nature.bus.gain.setTargetAtTime(0,t,.025);nextMix=0;}
+        return;
+      }
+      if(t<nextMix)return;
+      if(!nature)nature=createNature();
+      nature.mix(t,state,volume);nextMix=t+.09;
+    }
     function setVolume(value){if(audioMaster)audioMaster.gain.value=value;}
     let roomGain=null,indoors=false;
     function setIndoor(inside){
@@ -329,6 +411,6 @@
       }
       updateAmbient();return null;
     }
-    return {init:initAudio,play:snd,setIndoor,warnDoor,stopKeeper,setVolume,setChannelVolume,resume};
+    return {init:initAudio,play:snd,updateNature,setIndoor,warnDoor,stopKeeper,setVolume,setChannelVolume,resume};
   };
 })();

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.18-improved" data-revision="107">
+<meta name="game-version" content="2026.12.21-improved" data-revision="112">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{overflow:hidden;background:#000;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;user-select:none;}
@@ -396,7 +396,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
   <div id="sled-hint" hidden></div>
   <div id="msg"></div>
   <div id="pickup-hint"></div>
-<div id="shop-guide" hidden role="status" aria-live="polite"><strong></strong><div></div><b></b></div>
+<div id="shop-guide" hidden role="status" aria-live="polite"><strong></strong><div></div><b></b><div></div></div>
 <div id="shop-dot" hidden></div>
 <div id="shop-interact" hidden style="position:absolute;left:50%;top:63%;transform:translateX(-50%);padding:8px 14px;border:1px solid #aa9260;border-radius:4px;background:rgba(15,27,22,.86);color:#f5dc9e;font-size:15px;pointer-events:none;white-space:nowrap"></div>
   <div id="cinematic-vignette"></div>
@@ -490,7 +490,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 .nav-head{display:flex;justify-content:space-between;font-size:10px;letter-spacing:1.5px;color:#c0c8ab}.nav-dial{position:relative;width:106px;height:106px;margin:6px auto;border:1px solid #718268;border-radius:50%;background:repeating-conic-gradient(#93a18580 0deg 1deg,transparent 1deg 15deg),radial-gradient(circle,#22372b 0 60%,#15251c 61%);overflow:hidden}
 #nav-compass{position:absolute;inset:0;border-radius:50%;font-size:10px;font-weight:700;color:#e1e9d4}#nav-compass span{position:absolute;display:block}.nav-n{top:3px;left:46px;color:#f2ca75}.nav-s{bottom:3px;left:47px}.nav-e{right:5px;top:45px}.nav-w{left:4px;top:45px}
 #nav-arrow{position:absolute;inset:24px 31px;transform-origin:center;filter:drop-shadow(0 2px 3px #000)}#nav-arrow svg{width:100%;height:100%}#nav-target{display:block;color:#f2d89e;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#nav-distance{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0}#nav-status{color:#d9e7cd;font-size:11px}#nav-hint{margin-top:5px;color:#b5c3a9;font-size:10px}
-#shop-guide{position:absolute;z-index:19;top:65%;left:50%;transform:translate(-50%,-100%);width:min(760px,94vw);box-sizing:border-box;padding:14px 22px;border:1px solid #c49c59;border-left:3px solid #ffbd31;border-radius:6px;background:linear-gradient(115deg,#112a21f5,#0e1816f5);box-shadow:0 5px 25px #0e150960;color:#e9e5d3;text-align:center;pointer-events:none;font:500 clamp(14px,2vh,18px)/1.35 "Segoe UI",sans-serif}
+#shop-guide{position:absolute;z-index:19;top:65%;left:50%;transform:translate(-50%,-100%);width:min(760px,94vw);box-sizing:border-box;padding:10px 22px;border:1px solid #c49c59;border-left:3px solid #ffbd31;border-radius:6px;background:linear-gradient(115deg,#112a21f5,#0e1816f5);box-shadow:0 5px 25px #0e150960;color:#e9e5d3;text-align:center;pointer-events:none;font:500 clamp(14px,2vh,18px)/1.35 "Segoe UI",sans-serif}
 #shop-guide[hidden]{display:none}
 #shop-guide strong{display:block;color:#ffefc9;font-size:1.15em;margin-bottom:4px}
 #shop-guide b{display:block;color:#ffda8b;font-weight:700;margin-top:4px}
@@ -554,9 +554,13 @@ if(!window.THREE){
   <script src="src/assets/forest-soil.js"></script>
   <script src="src/assets/woodland.js"></script>
   <script src="src/assets/terrain-detail.js"></script>
+  <script src="src/game/weather-fx.js"></script>
   <script src="src/game/weather.js"></script>
   <script src="src/game/post-processing.js"></script>
   <script src="src/game/volumetric.js"></script>
+  <script src="src/assets/field-timber.js"></script>
+  <script src="src/assets/field-art.js"></script>
+  <script src="src/game/field-sites.js"></script>
   <script src="src/game/environment.js"></script>
 <script src="src/ai/config.js"></script>
 <script src="src/ai/boar-brain.js"></script>
