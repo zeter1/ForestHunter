@@ -57,6 +57,11 @@
 - Replaced coloured rocket particles with lit bark, irregular clods, short sparks and rising smoke. Ground impacts leave persistent rounded craters, ash and a cleared patch. Repeat hits deepen the depression and widen the rim.
 - Verified repeated impacts, terrain support, quality changes, combat and the local 36-file build. See [R104 checks](ЗАДАЧИ/Графика/R104%20-%20Ели%20и%20сосны.md) for GPU measurements and intermittent slowdowns. No deployment.
 
+## 2026-12-17T23:28:00+03:00 — Documentation / README redesign
+
+- Reworked Russian and English project landing pages, added an illustrated title banner and a gallery using existing screenshots; subsequently removed four outdated weapon screenshots from both README files at the owner's request.
+- Moved detailed QA guidance to docs/QA.md; updated source revision and clarified deployment, test and performance limitations. Documentation only; no gameplay or deployment changes.
+
 ## 2026-12-17T21:26:21+03:00 — 2026.12.17-improved / R103 (local forest and undergrowth)
 
 - Added a winding path to the Forest Arsenal and blended grass, moss, needles, leaf litter and gravel across the hunting area. A shared terrain map controls planting, contact shading and the transition between clearings and trees. Packed seven CC0 Poly Haven material sets locally.
