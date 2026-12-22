@@ -92,14 +92,32 @@
 ## Галерея
 
 <p align="center">
-  <a href="docs/screenshots/01-main-menu.jpg"><img src="docs/screenshots/01-main-menu.jpg" alt="Главное меню" width="100%"></a><br><b>Главное меню</b>
+  <a href="docs/screenshots/camp-bizon.jpg"><img src="docs/screenshots/camp-bizon.jpg" alt="Защита лагеря с ПП «Бизон»" width="100%"></a><br><b>Защита лагеря с ПП «Бизон»</b>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/06-alpha-boar.jpg"><img src="docs/screenshots/06-alpha-boar.jpg" alt="Альфа-вепрь" width="100%"></a><br><b>Альфа-вепрь</b>
+  <a href="docs/screenshots/coast-akm.jpg"><img src="docs/screenshots/coast-akm.jpg" alt="С АКМ на побережье на закате" width="100%"></a><br><b>С АКМ на побережье на закате</b>
 </p>
 
-*Реальные кадры из репозитория, снятые на более ранних сборках. Актуальный интерфейс и графику можно оценить в игре.*
+<p align="center">
+  <a href="docs/screenshots/lookout-crossbow.jpg"><img src="docs/screenshots/lookout-crossbow.jpg" alt="С арбалетом Raven X1 у охотничьей вышки" width="100%"></a><br><b>С арбалетом Raven X1 у охотничьей вышки</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/alpha-grom.jpg"><img src="docs/screenshots/alpha-grom.jpg" alt="«Гром-7» против Альфа-вепря" width="100%"></a><br><b>«Гром-7» против Альфа-вепря</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/forest-arsenal.jpg"><img src="docs/screenshots/forest-arsenal.jpg" alt="У входа в «Лесной арсенал»" width="100%"></a><br><b>У входа в «Лесной арсенал»</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/taiga-shop.jpg"><img src="docs/screenshots/taiga-shop.jpg" alt="Выбор СВД «Тайга» у продавца" width="100%"></a><br><b>Выбор СВД «Тайга» у продавца</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/menu-forest.jpg"><img src="docs/screenshots/menu-forest.jpg" alt="Главное меню" width="100%"></a><br><b>Главное меню</b>
+</p>
 
 ## Управление
 

@@ -26,5 +26,25 @@
     if(gameStarted&&!gameOver&&!gamePaused&&!readUpgradeOpen()&&!unlockedResume)return 'pause';
     return 'none';
   }
-  return {playerMoveSpeed,pointerLockChangeIntent};
+  const BREATH_SECONDS=8;
+  function createBreath(){return {air:BREATH_SECONDS,tick:0};}
+  // Called once per active game frame (0..100 ms). Keep fractional seconds
+  // on exhaustion so damage does not drift with the frame rate.
+  function stepBreath(state,submerged,dt){
+    if(!submerged){
+      state.air=Math.min(BREATH_SECONDS,state.air+dt*3);
+      state.tick=0;
+      return false;
+    }
+    const used=Math.min(state.air,dt);
+    state.air-=used;
+    state.tick+=dt-used;
+    if(state.tick<.8-1e-8)return false;
+    state.tick=Math.max(0,state.tick-.8);
+    return true;
+  }
+  function wadingSpeed(speed,depth){
+    return depth<=0?speed:Math.min(speed,4.7)*Math.max(.49,1-.28*depth);
+  }
+  return {playerMoveSpeed,pointerLockChangeIntent,createBreath,stepBreath,wadingSpeed,BREATH_SECONDS};
 });

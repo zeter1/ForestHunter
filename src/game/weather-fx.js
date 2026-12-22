@@ -16,10 +16,9 @@
   `;
   // Two cloud decks, an illuminated edge and a darker base. The moving
   // coordinate is shared with the diffuse shade on the forest floor.
-  ns.weatherSky=`
+  ns.skyRadiance=`
     uniform vec3 top,horizon,bottom,sunDir;
     uniform float cloudCover,cloudDetail,cloudDrift,night,twilight,flash,boltAngle,rainbow;
-    varying vec3 vPos;
     ${noise}
     float deck(vec2 p){
       mat2 m=mat2(1.67,1.24,-1.24,1.67);
@@ -32,8 +31,7 @@
       else a+=.0165;
       return a;
     }
-    void main(){
-      vec3 n=normalize(vPos);
+    vec3 skyRadiance(vec3 n){
       float h=max(n.y,0.),d=dot(n,sunDir),sun=max(d,0.);
       float day=1.-night;
       vec3 col=mix(bottom,horizon,smoothstep(-.25,0.,n.y));
@@ -88,7 +86,12 @@
           col+=colors*rainbow*line*.17;
         }
       }
-      gl_FragColor=vec4(col,1.);
+      return col;
+    }`;
+  ns.weatherSky=ns.skyRadiance+`
+    varying vec3 vPos;
+    void main(){
+      gl_FragColor=vec4(skyRadiance(normalize(vPos)),1.);
       #include <tonemapping_fragment>
       #include <encodings_fragment>
     }`;
@@ -494,6 +497,10 @@
       uniforms.wxReflect.value=reflection&&detail>0?1:0;
       uniforms.wxFog.value.copy(scene.fog.color);
       rain.position.copy(p);
+      if(p.y<ns.SEA_LEVEL&&Math.max(Math.abs(p.x),Math.abs(p.z))>ns.CFG.worldSize/2){
+        rain.visible=false;draw(flakes,0);draw(mist,0);draw(events,0);
+        return;
+      }
       const count=Math.round([750,1570,2960,4600][detail]*snow*(motion?.35:1));
       draw(flakes,count);
       draw(mist,haze>.01?[0,18,32,48][detail]:0);
@@ -505,6 +512,7 @@
             const x=p.x+(random()-.5)*15,z=p.z+(random()-.5)*15;
             if(covered(x,z))continue;
             const y=groundHeight(x,z)+.009;
+            if(y<ns.SEA_LEVEL&&Math.max(Math.abs(x),Math.abs(z))>ns.CFG.worldSize/2)continue;
             if(fall>0&&random()*frequency<fall*2.3){
               emit(6,x,y+.04,z,1.9+random()*.85,random()*6.28,.066+random()*.024);
             }else{

@@ -1,5 +1,20 @@
 # Changelog
 
+## 2026-12-22T20:06:21+03:00 — Forest Hunter R114 gallery
+
+- Replaced the previous gallery in both READMEs with seven full-resolution screenshots of combat, the coast, the Forest Arsenal and the main menu.
+
+## 2026-12-22T19:45:10+03:00 — 2026.12.22-improved / R114 (forest to beach transition)
+
+- Continued the actual forest material across the dune shoulder. Matched the UVs, seasonal colours, weather and fog. Softened the slope and blended grass and sand along a shared irregular edge.
+- Compared the autumn seam at close range and along the beach in Chromium. Verified 1,568 edge vertices across 36 sections on High, Ultra and Low, plus all eight sea and ice routes. Corrected stale test geometry for rotated walls and refined ground at wells. Local checks covered player knockback and terrain support. No publication.
+
+## 2026-12-22T19:31:54+03:00 — 2026.12.22-improved / R113 (sea, winter ice and drowning)
+
+- Removed the outlying cones and tree silhouettes. Added a continuous coast around the forest with a sloping seabed, wet sand, pebble shadows, weather-driven waves, foam, sky reflections, surf audio and splashes.
+- Extended player movement and knockback to the shore while preserving forest bounds for wildlife. Added wading, underwater light, a breath gauge, drowning and recovery. Winter freezes the sea into a walkable surface that also stops projectiles. Thaw restores the water and the seabed.
+- Passed coast contracts and local Chromium checks on four sides and four corners in open water and on ice. Covered season changes at depth, shots, pause, recovery, drowning and a new hunt. The fixture controls time and emulates pointer lock. Sound quality and long hunts remain unverified. No publication.
+
 ## 2026-12-21T15:41:21+03:00 — 2026.12.21-improved / R112 (field sites and destruction)
 
 - Replaced scattered scenery with camps, logging sites, hides, cabins and climbable lookouts. Preserved the four GPS campfires and the forest shop. Added wall and ceiling checks, weather shelter and feeder visits.

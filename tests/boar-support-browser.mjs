@@ -17,7 +17,13 @@ try{
   assert.ok(source.includes(marker));
   const hook=String.raw`init();
 const ground=scene.getObjectByName('forest-ground'),rc=new THREE.Raycaster(),defs=ForestHunter.assets.boar.bones;
-function terrainY(x,z){rc.set(new THREE.Vector3(x,10,z),new THREE.Vector3(0,-1,0));return rc.intersectObject(ground,false)[0].point.y;}
+function terrainY(x,z){
+ rc.set(new THREE.Vector3(x,10,z),new THREE.Vector3(0,-1,0));
+ // The coarse faces at wells have been replaced by finer child meshes.
+ const hit=rc.intersectObject(ground,true)[0];
+ if(!hit)throw Error('Missing ground at '+[x,z]+', well='+environment.field().atWell(x,z));
+ return hit.point.y;
+}
 let enemy=null;
 function playerStep(dt){const paused=gamePaused;gamePaused=false;try{updatePlayer(dt);}finally{gamePaused=paused;}}
 const sites=[[87,-54],[-87,54]];
@@ -104,7 +110,9 @@ window.__boarSupportQA={
   const cases=[];
   for(const [ox,oz] of [[x,z],[198,198],[-198,-198]])for(const [dx,dy,dz] of [[0,-1,0],[1,-.02,1],[-1,-.05,-1],[1,0,1],[-1,0,-1]])for(const range of [3,130]){
    const origin=new THREE.Vector3(ox,terrainY(ox,oz)+.25,oz),direction=new THREE.Vector3(dx,dy,dz).normalize();
-   const oracle=new THREE.Raycaster(origin,direction,0,range),hit=oracle.intersectObject(ground,false).find(h=>h.distance>0);
+   const surfaces=[ground,scene.getObjectByName('shore-bed')];
+   if(environment.weather().winter)surfaces.push(scene.getObjectByName('frozen-sea'));
+   const oracle=new THREE.Raycaster(origin,direction,0,range),hit=oracle.intersectObjects(surfaces,true).find(h=>h.distance>0);
    const actual=environment.groundHitDistance(oracle.ray,range);cases.push({origin:origin.toArray(),direction:direction.toArray(),range,expected:hit?.distance??null,actual});
   }
   p.set(198.5,0,z);p.y=terrainY(198.5,z)+eye;P.onGround=true;P.vel.y=0;keys={};playerStep(.1);
@@ -249,7 +257,7 @@ window.__boarSupportQA={
  }
  for(const b of boundaries){
   for(const ray of b.cases)assert.ok(ray.expected===null?ray.actual===null:Number.isFinite(ray.actual)&&Math.abs(ray.actual-ray.expected)<=supportTolerance,JSON.stringify(ray));
-  assert.ok(b.boundary.x===198&&b.boundary.grounded&&Math.abs(b.boundary.clearance)<=supportTolerance,JSON.stringify(b.boundary));
+  assert.ok(b.boundary.x===198.5&&b.boundary.grounded&&Math.abs(b.boundary.clearance)<=supportTolerance,JSON.stringify(b.boundary));
   assert.ok(b.spawn.length===2&&b.spawn[1].key==='boss'&&b.spawn.every(x=>Math.abs(x.error)<=supportTolerance),JSON.stringify(b.spawn));
   assert.ok(b.separation.displacement>0&&Math.abs(b.separation.error)<=supportTolerance,JSON.stringify(b.separation));
   assert.ok(b.charge.damage>0&&b.charge.airborne&&b.charge.velocity>0&&Math.abs(b.charge.error)<=supportTolerance,JSON.stringify(b.charge));

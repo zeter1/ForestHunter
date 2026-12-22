@@ -10,6 +10,21 @@ body{font-size:medium}
   background:linear-gradient(to bottom,#0b171127,transparent 23%,transparent 73%,#080d0a11 79%,#0a0e0b59 92%,#050806ba 100%),
     radial-gradient(ellipse 42% 34% at 0% 106%,#06120ce6,transparent 80%),radial-gradient(ellipse 42% 34% at 100% 106%,#0b100be8,transparent 81%);
 }
+#sea-glass{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 34%,#0297ab0f,#00283e61 76%,#031927ad)}
+#breath{
+  position:absolute;z-index:16;left:50%;top:63%;transform:translateX(-50%);
+  display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 11px;
+  padding:8px 14px 10px;width:min(17rem,84vw);color:#aff7f9;
+  background:linear-gradient(110deg,#081e26ef,#10272ce0);
+  border-left:3px solid currentColor;clip-path:polygon(0 0,calc(100% - 9px) 0,100% 9px,100% 100%,0 100%);
+  font:700 .94rem/1.2 var(--number);letter-spacing:.03em;text-transform:uppercase;
+}
+#breath[hidden],#sea-glass[hidden]{display:none}
+#breath.low{color:#ffb079}
+#breath svg{grid-row:span 2}
+#breath strong{font-size:1.04rem}
+#breath div{grid-column:2/4;height:5px;background:#ffffff30}
+#breath i{display:block;height:100%;background:currentColor;transform-origin:left}
 .hud-top,.hud-bottom{position:absolute;z-index:16;font:1rem/1.25 "Segoe UI",Arial,sans-serif}
 .hud-top svg,.hud-bottom svg:not(:where(#nav-arrow svg)){display:block;width:1em;height:1em;flex:none;fill:currentColor}
 .hud-top{top:var(--gutter);filter:drop-shadow(0 3px 6px #0e150e28)}

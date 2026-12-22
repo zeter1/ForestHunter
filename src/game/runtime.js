@@ -18,6 +18,8 @@ if(!ForestHunter?.core||!ForestHunter?.game||!ForestHunter?.ai||!ForestHunter?.w
   throw new Error('Forest Hunter modules were not loaded in the expected order');
 }
 const {readJson,writeJson}=ForestHunter.core;
+const {SEA_LEVEL,ICE_LEVEL,createBreath,stepBreath,wadingSpeed,BREATH_SECONDS}=ForestHunter.game;
+const playerLimit=ForestHunter.game.CFG.worldSize/2+40;
 const {createHuntContract,advanceHuntContract,initRuntimeCache,TREE_CELL_SIZE,TREE_MOVEMENT_RADIUS,createTreeSpatialIndex}=ForestHunter.game;
 const {CFG,playerMoveSpeed,pointerLockChangeIntent,createEnvironmentSystem,mastery,GEAR,magazineStats,applyGear,advanceXpState,SHOP_PRICES,SHOP_AMMO,killPoints,killStreakPoints,killXpReward,killCash,shopOffer,createShopStock,restockShop,stockOffer,shopPurchaseQuote,createShopCart,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,shopReputationDiscount,SHOP_TROPHIES}=ForestHunter.game;
 const {DIFFICULTIES,BOAR_VARIANTS,BS,findBoarRoute,boarStrikeFacesPlayer,canJoinAttack,queueMovementDecision,chargeSpeed,chooseVariant,boarCap,visitSpawnCandidates,rollBoarStats,stepBoarState}=ForestHunter.ai;
@@ -147,7 +149,7 @@ const P = {
   level:1, xp:0, xpToNext:100,
   weapons:[], curWeapon:0,
   vel:new THREE.Vector3(), onGround:false, descentActor:null, knockback:null,
-  aiming:false, stepTimer:0, shotCount:0,
+  aiming:false, stepTimer:0, shotCount:0, breath:createBreath(),
   dmgMult:1, reloadMult:1, spdBonus:0, critChance:0, regen:0,
   vampHeal:0, magBonus:0, lootMult:1, armor:0,
   adrenaline:false, explosive:false, berserker:false, radar:false,
@@ -277,7 +279,7 @@ const FX = {
     warm.children.push(this.muzzleMeshPool[0].mesh,this.muzzleSmokePool[0].mesh,this.tracerPool[0].mesh,
       this.rocketModels[0],this.rocketGlows[0].mesh,this.smokePool[0].mesh,this.pool[0].mesh);
     for(const name of ['grom-volume','grom-fire','grom-cloud','upgrade-spark','boar-contact-shadows',
-      'forest-weather-rain','forest-weather-snow','forest-weather-mist','forest-weather-contacts']){
+      'forest-weather-rain','forest-weather-snow','forest-weather-mist','forest-weather-contacts','sea-spray','sea-bubbles']){
       const sample=scene.getObjectByName(name);
       if(sample)warm.children.push(sample);
     }
@@ -959,11 +961,11 @@ function playerActorDescent(p,targetY,dt){
     if(exit>=clearExit&&gap+d<=bestGap+1e-10)continue;
     const nx=n[0]*c+n[1]*s,nz=-n[0]*s+n[1]*c;
     const dx=nx*d,dz=nz*d;
-    const clear=exit<clearExit&&solidSweepFraction(p.x,p.z,nx*exit,nz*exit)===1&&
+    const clear=exit<clearExit&&playerSweep(p.x,p.z,nx*exit,nz*exit)===1&&
       playerActorSweepFraction(p,nx*exit,nz*exit,support)===1&&
       playerFloorHeight(p.x+nx*exit,p.z+nz*exit)<=p.y;
     if(!clear&&clearExit!==Infinity)continue;
-    const f=Math.min(solidSweepFraction(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz,support));
+    const f=Math.min(playerSweep(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz,support));
     const progress=gap+d*f;
     if(f<=0||(!clear&&progress<=bestGap+1e-10))continue;
     if(playerFloorHeight(p.x+dx*f,p.z+dz*f)>p.y)continue;
@@ -2599,6 +2601,19 @@ function sweepPellet(p,dt){
   const travel=corpse?.distance??result.first.distance;
   return {p,result,corpse,travel,time:travel/p.speed};
 }
+// Visual contact only. Use the actual swept segment after resolving solids
+// so a hit on land cannot splash through a wall or fire twice on a recheck.
+const waterContact=new THREE.Vector3();
+function shotSpray(ray,start,distance,size=1){
+  if(ray.direction.y>=0||environment.weather()?.winter)return;
+  const t=(SEA_LEVEL-ray.origin.y)/ray.direction.y;
+  if(t<=start||t>start+distance)return;
+  ray.at(t,waterContact);
+  const {x,z}=waterContact;
+  if(Math.max(Math.abs(x),Math.abs(z))<=CFG.worldSize/2||environment.groundHeight(x,z)>=SEA_LEVEL)return;
+  environment.splash(waterContact,size);
+  if(t<45)snd('wade',.66/(1+t*.13));
+}
 function advancePellets(dt){
   if(!pellets.length||dt<=0||gamePaused||gameOver)return;
   syncShotTargets();
@@ -2610,6 +2625,7 @@ function advancePellets(dt){
       const t=p.tracer;
       const target=result.first.type==='boar'?result.liveHit.boar:null;
       const hit=!!corpse||result.first.type!=='none';
+      shotSpray(p.ray,p.distance,travel);
       p.distance+=travel;
       p.ray.at(p.distance,pelletTip);
       if(corpse){
@@ -2845,6 +2861,7 @@ function advanceArrows(dt){
     const result=traceShot(arrowRay,step,true,true);
     const {first,obstacle,liveHit,propHit}=result;
     const corpse=FX.bulletBlood.hitCorpse(boars,arrowRay.ray,first.distance,true);
+    shotSpray(a.ray,a.distance,corpse?.distance??first.distance,.76);
     a.distance+=corpse?.distance??first.distance;
     if(!corpse&&first.type==='none'){
       if(a.distance>=a.range){if(hunt.quietShot===a.shot.id)hunt.quietShot=null;releaseArrow(a);continue;}
@@ -2982,6 +2999,7 @@ function advanceRockets(dt){
       FX.smoke(point,false,travel*2.39,.66+Math.min(1,travel/28)*.78,lightFX?.45:.74,true);
     }
     rocket.smokeIn-=distance;
+    shotSpray(rocketRay.ray,0,distance,1.52);
     rocket.position.addScaledVector(rocket.direction,distance);
     rocket.remaining-=distance;
     if(hit.first.type==='none'&&rocket.remaining>0){
@@ -3028,7 +3046,9 @@ function advanceRockets(dt){
     const tree=hit.first.type==='obstacle'&&hit.obstacle.kind==='tree';
     // Shop and animal fires are anchored to their moving fragments.
     let fire=null;
-    if(ground)fire=rocket.position;
+    if(ground){
+      if(Math.max(Math.abs(rocket.position.x),Math.abs(rocket.position.z))<=CFG.worldSize/2||floor>(environment.weather().winter?ICE_LEVEL:SEA_LEVEL))fire=rocket.position;
+    }
     else if(!tree&&hit.first.type!=='boar'&&!hit.obstacle?.receiver?.site&&!hit.obstacle?.receiver?.ruin){
       puff.y=floor+1;
       const down=new THREE.Ray(puff,new THREE.Vector3(0,-1,0));
@@ -3741,10 +3761,9 @@ function disposeObject3D(root,disposeGeometry=false){
 const _shopRayHit=new THREE.Vector3();
 // Shared horizontal movement contract. The tree grid bounds the swept
 // region; structure proxies retain their registered radii. No scene scans.
-function solidSweepFraction(x,z,dx,dz,extra=0){
+function solidSweepFraction(x,z,dx,dz,extra=0,lim=CFG.worldSize/2-2){
   const a=dx*dx+dz*dz;
   if(a===0)return 1;
-  const lim=CFG.worldSize/2-2;
   let stop=1;
   if(dx>0)stop=Math.min(stop,(lim-x)/dx);
   else if(dx<0)stop=Math.min(stop,(-lim-x)/dx);
@@ -3797,10 +3816,12 @@ function solidSweepFraction(x,z,dx,dz,extra=0){
   }
   return stop;
 }
+// The shore belongs to the player. Wildlife, spawns and traps keep their forest bounds.
+function playerSweep(x,z,dx,dz){return solidSweepFraction(x,z,dx,dz,0,playerLimit);}
 function clipPlayerKnockback(from,to){
   const x=from.x,z=from.z,dx=to.x-x,dz=to.z-z;
   if(dx*dx+dz*dz<1e-12)return; // Preserve the knockback dead zone.
-  const stop=Math.min(solidSweepFraction(x,z,dx,dz),playerActorSweepFraction(from,dx,dz));
+  const stop=Math.min(playerSweep(x,z,dx,dz),playerActorSweepFraction(from,dx,dz));
   to.x=x+dx*stop;to.z=z+dz*stop;
 }
 function playerKnockback(fromPos,power=3.5,up=7.5){
@@ -3830,7 +3851,7 @@ function advanceKnockback(dt){
   const a=k.time,b=Math.min(1,a+dt/KNOCKBACK_SECONDS);
   const fraction=(b-a)*(2-a-b); // Integral of linear deceleration.
   const p=playerObj.position,dx=k.dx*fraction,dz=k.dz*fraction;
-  const stop=Math.min(solidSweepFraction(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz));
+  const stop=Math.min(playerSweep(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz));
   p.x+=dx*stop;p.z+=dz*stop;
   k.time=b;
   if(stop<1||b>=1-1e-10)P.knockback=null;
@@ -3849,7 +3870,7 @@ function showDamageDirection(fromPos){
   clearTimeout(DOM.damageArrow._timer);
   DOM.damageArrow._timer=setTimeout(()=>DOM.damageArrow.classList.remove('show'),420);
 }
-function playerTakeDmg(amt,fromPos=null,animal=false){
+function playerTakeDmg(amt,fromPos=null,animal=false,drowning=false){
   if(animal&&fromPos&&shopBlocksAttack(fromPos,playerObj.position))return;
   if(gameOver||deathCinematic||menu.prefs.invulnerable)return;
   // Небольшое окно защиты не даёт нескольким врагам снять всё здоровье в один кадр.
@@ -3858,13 +3879,13 @@ function playerTakeDmg(amt,fromPos=null,animal=false){
   P.damageGrace=0.18;
   if(fromPos)P.lastDamageSource=fromPos.clone?fromPos.clone():new THREE.Vector3(fromPos.x||0,fromPos.y||0,fromPos.z||0);
   showDamageDirection(fromPos);
-  if(P.armor>0)amt=Math.round(amt*(1-P.armor));
+  if(!drowning&&P.armor>0)amt=Math.round(amt*(1-P.armor));
   amt=Math.max(1,Number.isFinite(amt)?amt:1);
   const wound=mastery.wound(hunt,P,amt,animal,runSeconds);
   if(wound.guarded)addFeed(gameMessage('huntGuard'));
   P.hp=wound.after;
   if(!menu.prefs.reduced)P.weapons[P.curWeapon]?.model?.reactViewHit?.();
-  snd('hit');
+  snd(drowning?'bubble':'hit');
   const vig=document.getElementById('dmg-vfx');
   vig.style.opacity=1; setTimeout(()=>{vig.style.opacity=0;},200);
   if(P.hp<=0){
@@ -3873,7 +3894,7 @@ function playerTakeDmg(amt,fromPos=null,animal=false){
       if(hunt.stats.wrap){hunt.stats.wrap.healed+=P.hp;mastery.count(hunt,'wrap');}
       showMsg(gameMessage('secondChance'),3000);updateHUD();return wound.anchored;
     }
-    playerDie(fromPos||P.lastDamageSource);
+    playerDie(drowning?null:fromPos||P.lastDamageSource,drowning);
   }
   updateHUD();return wound.anchored;
 }
@@ -3894,7 +3915,7 @@ function finishDeathScreen(){
   document.getElementById('final-record').textContent=`Рекорд: ${best.score} очков · ${best.kills} убийств · ур. ${best.level}`;
   updateCursorState();menu.focus('new-hunt-btn');
 }
-function playerDie(fromPos=null){
+function playerDie(fromPos=null,drowning=false){
   if(gameOver||deathCinematic)return;
   P.knockback=null;
   gameOver=true;bossSpawnPending=false;bossSpawnAt=0;menu.close();clearTimeout(lockTimer);lockPending=false;
@@ -3917,7 +3938,16 @@ function playerDie(fromPos=null){
   const side=new THREE.Vector3(-toward.z,0,toward.x);
   const end=focus.clone().addScaledVector(side,5.4).addScaledVector(toward,-2.4);end.y=focus.y+3.3;
   deathCinematic={elapsed:0,duration:menu.prefs.reduced?.05:2.35,start,end,focus,attacker};
-  showMsg(gameMessage('fatalHit'),1450);
+  breathPanel.hidden=true;
+  if(drowning){
+    const reason=document.getElementById('drowned');
+    reason.textContent=gameText('drowned');reason.hidden=false;
+    // Keep the camera at the water, looking up, instead of orbiting an old attacker.
+    camera.getWorldDirection(toward);toward.y=.52;
+    focus.copy(start).addScaledVector(toward,3);attacker.copy(focus);
+    end.copy(start);end.y-=.32;
+  }
+  showMsg(gameMessage(drowning?'drowned':'fatalHit'),1450);
   updateCursorState();
 }
 function updateDeathCinematic(dt){
@@ -3962,6 +3992,32 @@ function switchWeapon(idx){
   if(w.type==='bazooka')snd('gromEquip');
   updateHUD();
 }
+const breathPanel=document.getElementById('breath'),seaGlass=document.getElementById('sea-glass');
+const breathText=breathPanel.querySelector('span'),breathValue=breathPanel.querySelector('strong'),breathBar=breathPanel.querySelector('i');
+function seaDepth(p){
+  if(Math.max(Math.abs(p.x),Math.abs(p.z))<=CFG.worldSize/2||environment.weather().winter)return 0;
+  return Math.max(0,SEA_LEVEL+CFG.playerHeight-p.y);
+}
+function updateBreathing(depth,dt){
+  if(!depth&&P.breath.air===BREATH_SECONDS&&breathPanel.hidden)return;
+  const submerged=depth>CFG.playerHeight;
+  const damage=stepBreath(P.breath,submerged,dt);
+  if(seaGlass.hidden===submerged)seaGlass.hidden=!submerged;
+  const visible=depth>1.10||P.breath.air<BREATH_SECONDS;
+  if(breathPanel.hidden===visible)breathPanel.hidden=!visible;
+  if(visible){
+    const percent=Math.ceil(P.breath.air*100/BREATH_SECONDS);
+    const low=percent<=35&&submerged;
+    const label=gameText(low?'lowAir':'airSupply');
+    if(breathText.textContent!==label)breathText.textContent=label;
+    if(breathValue.textContent!==percent+'%'){
+      breathValue.textContent=percent+'%';
+      breathBar.style.transform='scaleX('+(percent/100)+')';
+    }
+    breathPanel.classList.toggle('low',low);
+  }
+  if(damage)playerTakeDmg(Math.ceil(P.maxHp/5),null,false,true);
+}
 function updatePlayer(dt){
   if(!gameStarted||gamePaused||gameOver)return;
   if(P.damageGrace>0)P.damageGrace=Math.max(0,P.damageGrace-dt);
@@ -3979,8 +4035,17 @@ function updatePlayer(dt){
   if(moving)move.normalize();
   const pace=(P.aiming&&hunt.walkEnd>runSeconds?CFG.walkSpeed:spd)*(hunt.rushEnd>runSeconds?1.25:1);
   for(let i=0;i<count;i++)stepPlayerMotion(dt/count,move,pace,moving);
-  if(moving&&P.stepTimer>(isRun ? .26:.46)&&P.onGround){P.stepTimer=0;snd('step');}
-  if(jumpQueued&&P.onGround&&!lookout&&!climb){P.vel.y=10;P.onGround=false;}
+  const depth=seaDepth(playerObj.position);
+  updateBreathing(depth,dt);
+  if(gameOver)return;
+  if(moving&&P.stepTimer>(depth?.55:isRun?.26:.46)&&P.onGround){
+    P.stepTimer=0;
+    const ice=environment.weather().winter&&Math.max(Math.abs(playerObj.position.x),Math.abs(playerObj.position.z))>CFG.worldSize/2&&
+      playerObj.position.y<=ICE_LEVEL+CFG.playerHeight+.001;
+    snd(ice?'iceStep':depth>CFG.playerHeight?'bubble':depth?'wade':'step');
+    if(depth>0&&depth<1.6&&!menu.prefs.reduced)environment.splash(playerObj.position);
+  }
+  if(jumpQueued&&P.onGround&&!lookout&&!climb){P.vel.y=depth>1?5:10;P.onGround=false;}
   jumpQueued=false;
   if(hunt.wound&&runSeconds>=hunt.healAt){
     const before=P.hp;mastery.recover(hunt,P,runSeconds);
@@ -4000,14 +4065,15 @@ function stepPlayerMotion(dt,move,spd,moving){
   }
   if(P.knockback)advanceKnockback(dt);
   if(moving){
-    const p=playerObj.position,dx=move.x*spd*dt,dz=move.z*spd*dt;
+    const p=playerObj.position,speed=wadingSpeed(spd,seaDepth(p));
+    const dx=move.x*speed*dt,dz=move.z*speed*dt;
     // The actual shortened segment must satisfy both the established world
     // solids and alive-actor footprint, not just its requested endpoint.
-    const stop=Math.min(solidSweepFraction(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz));
+    const stop=Math.min(playerSweep(p.x,p.z,dx,dz),playerActorSweepFraction(p,dx,dz));
     p.x+=dx*stop;p.z+=dz*stop;
     if(P.onGround)P.stepTimer+=dt;
   }
-  const lim=CFG.worldSize/2-2;
+  const lim=playerLimit;
   playerObj.position.x=Math.max(-lim,Math.min(lim,playerObj.position.x));
   playerObj.position.z=Math.max(-lim,Math.min(lim,playerObj.position.z));
   const floor=playerFloorHeight(playerObj.position.x,playerObj.position.z);
@@ -5574,7 +5640,19 @@ function spawnInitialBoars(){
 // ===== INIT =====
 function applyWeatherSettings(p){
   if(!environment?.weather())return;
-  environment.weather().configure(p,!gameStarted);
+  const weather=environment.weather(),previous=weather.winter;
+  weather.configure(p,!gameStarted);
+  if(gameStarted&&!gameOver&&previous!==weather.winter){
+    const pos=playerObj.position;
+    if(Math.max(Math.abs(pos.x),Math.abs(pos.z))>CFG.worldSize/2){
+      // Changing season in the pause menu must never trap the player under the ice.
+      if(weather.winter){
+        const floor=playerFloorHeight(pos.x,pos.z);
+        if(pos.y<floor){pos.y=floor;P.vel.y=0;P.onGround=true;}
+        P.breath=createBreath();seaGlass.hidden=true;breathPanel.hidden=true;
+      }else if(pos.y>playerFloorHeight(pos.x,pos.z)+.01)P.onGround=false;
+    }
+  }
   environment.updateEnvironmentVisuals(0);
   sceneDirty=true;
 }

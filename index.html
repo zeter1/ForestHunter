@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.21-improved" data-revision="112">
+<meta name="game-version" content="2026.12.22-improved" data-revision="114">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{overflow:hidden;background:#000;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;user-select:none;}
@@ -222,6 +222,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 <div id="death-screen" role="region" aria-label="Итоги охоты">
   <section class="menu-panel">
     <div class="eyebrow">Отчёт охотника</div><h1>Охота завершена</h1>
+    <p id="drowned" hidden></p>
     <p id="final-new-record" hidden>Новый личный рекорд!</p>
     <div class="eyebrow">Итоговый счёт</div><strong id="final-score">0</strong>
     <div class="menu-stat-grid">
@@ -402,6 +403,13 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
   <div id="cinematic-vignette"></div>
   <div id="sun-glare"></div>
   <div id="lowhp-pulse"></div>
+  <div id="sea-glass" hidden></div>
+  <div id="breath" hidden>
+    <svg viewBox="0 0 32 32" width="27" height="27" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M16 3v10m-7 6 7-6 7 6M12 9C10 6 5 14 4 18S1 30 8 28s6-4 6-7v-4m6-8c2-3 7 5 8 9s3 12-4 10-6-4-6-7v-4"/>
+    </svg>
+    <span></span><strong></strong><div><i></i></div>
+  </div>
   <div id="dmg-vfx"></div>
   <div id="boss-vfx"></div>
 </div>
@@ -561,6 +569,7 @@ if(!window.THREE){
   <script src="src/assets/field-timber.js"></script>
   <script src="src/assets/field-art.js"></script>
   <script src="src/game/field-sites.js"></script>
+  <script src="src/game/coast.js"></script>
   <script src="src/game/environment.js"></script>
 <script src="src/ai/config.js"></script>
 <script src="src/ai/boar-brain.js"></script>

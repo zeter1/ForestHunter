@@ -39,7 +39,7 @@
     // Separate visual randomness keeps gameplay world generation unchanged.
     let visualSeed=0x5f3759df;
     const vr=()=>{visualSeed=(Math.imul(visualSeed,1664525)+1013904223)>>>0;return visualSeed/4294967296;};
-    let groundTexture,barkTexture,needleTexture,fernMesh,forestBackdrop;
+    let groundTexture,barkTexture,needleTexture,fernMesh,coast;
     const canopyMeshes=[],forestBatches=[];
     const {graphicsProfile,applyRendererViewport,applySunShadowBudget}=globalThis.ForestHunter.game;
     const gl=renderer.getContext(),bufferLimit=Math.min(renderer.capabilities.maxTextureSize,
@@ -59,6 +59,7 @@
     function terrainHeight(x,z,original){
       const size=CFG.worldSize,step=size/28,u=Math.max(0,Math.min(27.99999,(x+size/2)/step)),v=Math.max(0,Math.min(27.99999,(z+size/2)/step));
       if(!groundHeights)return 0;
+      if(coast&&Math.max(Math.abs(x),Math.abs(z))>size/2)return coast.surface(x,z,weather?.winter);
       const i=Math.floor(u),j=Math.floor(v),fx=u-i,fz=v-j,k=j*29+i;
       const tile=!original&&cuts.size&&cuts.get(j*28+i);
       if(tile){
@@ -84,6 +85,7 @@
       // Wells can cut the ground before the first visual budget installs the
       // woodland tint. Keep every cut on the same palette as its neighbours.
       for(const [key,tile] of cuts)projectGroundAttribute(tile,key,'color');
+      coast?.syncTint();
     }
     function subdivideGround(i,j){
       const key=j*28+i;
@@ -148,6 +150,8 @@
           const bowl=1-wood.smooth(.05,1.52,d+.086*rough);
           const lip=wood.smooth(1.13,1.62,d)*(1-wood.smooth(1.62,2.28,d));
           let delta=(-.59+.074*rough)*bowl+(.136+.11*rough)*lip;
+          // The shared edge vertices of the fixed beach must remain watertight.
+          delta*=wood.smooth(0,1.25,half-Math.max(Math.abs(px),Math.abs(pz)));
           // Keep the earth directly under a trunk or anchored stump intact.
           for(const tree of roots)delta*=wood.smooth(.36,.85,Math.hypot(px-tree.x,pz-tree.z));
           // Dig from the current floor. Harder subsoil reduces the bite of
@@ -192,6 +196,12 @@
       groundRaycaster.near=0;groundRaycaster.far=maxDist;
       groundRayHits.length=0;
       groundRaycaster.intersectObject(groundMesh,true,groundRayHits);
+      const {x,z}=ray.origin,far=Math.min(maxDist,groundRayHits[0]?.distance??Infinity);
+      if(coast&&Math.max(Math.abs(x),Math.abs(z),Math.abs(x+ray.direction.x*far),Math.abs(z+ray.direction.z*far))>=CFG.worldSize/2){
+        groundRaycaster.far=far;
+        groundRaycaster.intersectObject(coast.bed,true,groundRayHits);
+        if(weather?.winter)groundRaycaster.intersectObject(coast.ice,false,groundRayHits);
+      }
       const hit=groundRayHits.find(h=>h.distance>0);
       groundRayHits.length=0;
       return withContact?hit??null:hit?hit.distance:null;
@@ -1324,7 +1334,8 @@
       g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),Math.hypot(grassTileSize/2+1,grassTileSize/2+1,3));
     }
     function createGrassTiles(){
-      const grid=.83,half=CFG.worldSize/2-2,tiles=new Map();
+      const grid=.83,half=CFG.worldSize/2+8,tiles=new Map();
+      const {sandDistance,SEA_LEVEL}=globalThis.ForestHunter.game;
       const rand=wood.hash;
       grassCoarse=wood.clump(THREE,geometry,0);
       for(const g of [grassNearBase,grassFar.geometry,grassCoarse])grassTileBounds(g);
@@ -1332,6 +1343,13 @@
         for(let ix=Math.floor(-half/grid);ix<=Math.floor(half/grid);ix++){
           const px=(ix+rand(ix,iz,17))*grid,pz=(iz+rand(ix,iz,29))*grid;
           if(Math.abs(px)>half||Math.abs(pz)>half||shopFootprint(px,pz))continue;
+          const bank=Math.max(Math.abs(px),Math.abs(pz))-CFG.worldSize/2;
+          let dune=0;
+          if(bank>0){
+            const distance=sandDistance(px,pz,CFG.worldSize/2);
+            dune=wood.smooth(-2.2,2.4,distance+1.6*(wood.noise(px*.53,pz*.53,223)-.5))*wood.smooth(0,1.8,bank);
+            if(rand(ix,iz,254)<dune||groundHeight(px,pz)<SEA_LEVEL+.44)continue;
+          }
           const trail=habitat.at(px,pz,2),duff=habitat.at(px,pz,0),growth=habitat.at(px,pz,1);
           const edge=wood.smooth(.12,.74,trail),shade=wood.smooth(.24,.96,duff);
           const v=rand(ix,iz,11),patch=wood.smooth(.24,.82,growth);
@@ -1342,7 +1360,7 @@
           const width=(.86+rand(ix,iz,19)*.78)*(.98+.19*patch)*(1-.68*edge);
           // Short ground cover between the larger tussocks. Keep the highest
           // panicles sparse so silhouettes at boar height remain readable.
-          const height=(.24+patch*.39+Math.pow(rand(ix,iz,47),1.55)*.60)*(1-.78*edge)*(1-shade*.39);
+          const height=(.24+patch*.39+Math.pow(rand(ix,iz,47),1.55)*.60)*(1-.78*edge)*(1-shade*.39)*(1-.48*dune);
           tiles.get(key).records.push({ix,iz,px,pz,dry,width,height,order:rand(ix,iz,151)});
           habitat.stamp(px,pz,width*.48,.47*height);
         }
@@ -1486,7 +1504,12 @@
       createRocksInstanced(30);
       createGrassInstanced();
       createForestFloor();
-      createDistantHills();
+      // Keep the original forest random streams. R112 used 180 placement
+      // draws and seven Three.js UUIDs for the two retired backdrop batches.
+      for(let i=0;i<180+7*4;i++)Math.random();
+      for(let i=0;i<140*3;i++)vr();
+      coast=globalThis.ForestHunter.assets.withVisualRandom(()=>
+        globalThis.ForestHunter.game.createCoast(THREE,scene,CFG.worldSize,groundHeight,skyDome,groundMesh));
       field=globalThis.ForestHunter.assets.withVisualRandom(()=>globalThis.ForestHunter.game.createFieldSites({
         T:THREE,scene,groundHeight,openShaft,structureBoxes,registerShootableProp,registerPropMesh,campfires,reserved
       }));
@@ -1573,23 +1596,6 @@
         fernMesh.setColorAt(i,new THREE.Color().setRGB(.65+vr()*.35,.72+vr()*.28,.6+vr()*.4));
       }
       fernMesh.instanceMatrix.needsUpdate=true;scene.add(fernMesh);
-      // Layer of non-colliding silhouettes beyond the playable area.
-      forestBackdrop=new THREE.InstancedMesh(foliageGeo(2.8,16,10,.4),needleMat(0x879a91),140);
-      for(let i=0;i<140;i++){
-        const a=i/140*Math.PI*2,r=245+vr()*45,s=.7+vr()*.7;
-        d.position.set(Math.cos(a)*r,7*s,Math.sin(a)*r);d.scale.set(s,s,s);d.rotation.y=vr()*Math.PI*2;d.updateMatrix();forestBackdrop.setMatrixAt(i,d.matrix);
-      }
-      forestBackdrop.instanceMatrix.needsUpdate=true;scene.add(forestBackdrop);
-    }
-    function createDistantHills(){
-      const count=30,geo=new THREE.ConeGeometry(18,18,7),mat=new THREE.MeshLambertMaterial({color:0x455b4d});
-      const distantHills=new THREE.InstancedMesh(geo,mat,count),dummy=new THREE.Object3D();
-      for(let i=0;i<count;i++){
-        const a=i/count*Math.PI*2+(Math.random()-.5)*.13,r=225+Math.random()*36,s=.65+Math.random()*.9;
-        dummy.position.set(Math.cos(a)*r,2+Math.random()*4,Math.sin(a)*r);dummy.scale.set(s,.65+Math.random()*.8,s);dummy.rotation.y=Math.random()*Math.PI;dummy.updateMatrix();distantHills.setMatrixAt(i,dummy.matrix);
-      }
-      distantHills.name='forest-distant-hills';
-      distantHills.instanceMatrix.needsUpdate=true;scene.add(distantHills);
     }
     function preserveLegacyDustRandomSequence(){
       const arr=new Float32Array(VISUAL_MAX.dust*3);
@@ -1598,6 +1604,9 @@
       // Preserve the existing world-generation RNG/UUID sequence, but never attach
       // the old additive ambient dust to the scene or render it.
       new THREE.Points(geo,new THREE.PointsMaterial({color:0xffe9bd,size:.07,transparent:true,opacity:.36,depthWrite:false,blending:THREE.AdditiveBlending}));
+    }
+    function coastSplash(p,size){
+      if(!weather.winter&&!getReducedMotion())coast.splash(p,size);
     }
     function initWeather(){
       weather=globalThis.ForestHunter.game.createWeatherSystem({THREE,scene,sky:skyDome,sun:getSunLight(),groundHeight,shop:getShop,...weatherLights});
@@ -1613,6 +1622,7 @@
       const light=getSunLight();
       if(!player)return;
       weather?.update(dt,player.position,getReducedMotion(),getBoars?.(),player.rotation.y);
+      coast.update(dt,player.position,getReducedMotion(),weather.sound,weather.winter);
       field.wind(dt,getReducedMotion()?0:weather?.windSpeed()||0);
       sunOffset.copy(sunDirection).multiplyScalar(123);
       shadowRight.set(sunDirection.z,0,-sunDirection.x).normalize();
@@ -1763,7 +1773,7 @@
       applyRendererViewport(renderer,viewSize,quality,level,devicePixelRatio,width,height,cap);
       const maxAnisotropy=renderer.capabilities.getMaxAnisotropy();
       globalThis.ForestHunter.assets.surfaceBudget(quality,level,maxAnisotropy);
-      forestQuality=quality;forestLevel=level;weather?.budget(quality,level);volumetric.budget(quality,level);
+      forestQuality=quality;forestLevel=level;weather?.budget(quality,level);volumetric.budget(quality,level);coast?.budget(profile,level);
       if(grassNearBase&&fernBase){
         const folded=graphicsProfile(quality,0).foldedGroundCover;
         if(folded&&!grassNearUltra){
@@ -1774,7 +1784,6 @@
       }
       updateScenery(true);
       const p=getPlayer();if(p){terrainDetail?.budget(quality,level,p.position.x,p.position.z,maxAnisotropy);weather?.update(0,p.position,getReducedMotion());}
-      if(forestBackdrop)forestBackdrop.visible=false; // beyond the fog range
       const shadows=profile.shadow>0&&level===0;
       renderer.shadowMap.enabled=shadows;renderer.shadowMap.autoUpdate=shadows;
       for(const mesh of canopyMeshes){mesh.castShadow=shadows&&!mesh.name.startsWith('forest-crown-near-')&&!forestBatches.some(b=>b.far===mesh||b.crowns===mesh);mesh.receiveShadow=shadows&&!mesh.material.alphaTest;}
@@ -1791,7 +1800,7 @@
       const spread=1+Math.min(.5,.31*depth);
       const radius=Math.sqrt(r2)*spread,limit=radius*1.15+.3;
       if(direct){
-        globalThis.ForestHunter.assets.withVisualRandom(()=>crater(x,z,spread));
+        if(Math.max(Math.abs(x),Math.abs(z))<CFG.worldSize/2)globalThis.ForestHunter.assets.withVisualRandom(()=>crater(x,z,spread));
         field.settle(x,z,limit+1);
       }
       habitat.scorch(x,z,radius);
@@ -1842,7 +1851,7 @@
       };
     }
 
-    return {field:()=>field,pressGrass,scorchGround,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
+    return {splash:coastSplash,field:()=>field,pressGrass,scorchGround,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
   }
 
   return {createEnvironmentSystem};

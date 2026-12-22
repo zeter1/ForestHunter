@@ -241,6 +241,15 @@
           o.type='sine'; o.frequency.setValueAtTime(500,t); o.frequency.exponentialRampToValueAtTime(1200,t+0.15);
           g.gain.setValueAtTime(0.15,t); g.gain.exponentialRampToValueAtTime(0.01,t+0.2);
           o.connect(g); o.start(); o.stop(t+0.2);
+        } else if(type==='iceStep'){
+          g.gain.value=level;
+          playWeaponCue({length:.12,cutoff:4580,endCutoff:1350,noise:.092,pitch:295,endPitch:81,body:.041,attack:.004},g,t);
+          playWeaponCue({length:.20,cutoff:1690,endCutoff:480,noise:.029,pitch:154,endPitch:111,body:.016,attack:.012},g,t+.036);
+        } else if(type==='bubble'||type==='wade'){
+          g.gain.value=level;
+          const deep=type==='bubble';
+          playWeaponCue({length:.32,cutoff:deep?540:2650,endCutoff:330,noise:.116,pitch:148,endPitch:74,body:.031,attack:.03},g,t);
+          playWeaponCue({length:.18,cutoff:deep?720:3700,endCutoff:510,noise:.056,pitch:305,endPitch:488,body:.009,attack:.012},g,t+.084);
         } else if(type==='step'){
           if(natureState&&!natureState.indoor){
             if(natureState.snow>.3)playWeaponCue({length:.15,cutoff:5250,endCutoff:560,noise:.113,pitch:122,endPitch:48,body:.027,attack:.024},g,t);
@@ -315,6 +324,7 @@
       }
       const gust=layer('lowpass',390,0,.62),rain=layer('bandpass',3180,.97,.56);
       const shelter=layer('bandpass',675,1.77,1.4);
+      const surf=layer('lowpass',920,2.52,.62),foam=layer('bandpass',2450,3.29,.74);
       let callAt=ctx.currentTime+3,dropAt=0;
       function thunder(t,inside){
         for(let i=0;i<3;i++){
@@ -343,13 +353,17 @@
         }
       }
       function mix(t,w,volume){
-        const inside=w.indoor;
+        const inside=w.indoor||w.underwater;
         bus.gain.setTargetAtTime(volume,t,.075);
+        const shore=w.surf||0,swell=w.swell||0;
+        surf.gain.setTargetAtTime(shore*(.14+.15*swell),t,.33);
+        surf.filter.frequency.setTargetAtTime(w.underwater?158:480+730*swell,t,.28);
+        foam.gain.setTargetAtTime(w.underwater?0:shore*(.009+.033*swell*swell),t,.21);
         gust.gain.setTargetAtTime((.029+.16*w.wind)*(inside?.14:1),t,.24);
         gust.filter.frequency.setTargetAtTime(235+465*w.wind,t,.25);
         rain.gain.setTargetAtTime(w.rain*(inside?.012:.059),t,.19);
-        shelter.gain.setTargetAtTime(inside?w.rain*.112:0,t,.17);
-        if(t>=dropAt&&w.rain>.04){
+        shelter.gain.setTargetAtTime(w.indoor?w.rain*.112:0,t,.17);
+        if(t>=dropAt&&w.rain>.04&&!w.underwater){
           dropAt=t+.055+rand()*.22/(w.rain+.25);
           playWeaponCue({length:.078,cutoff:inside?1640:4420,endCutoff:612,noise:.027*w.rain,
             pitch:inside?635:1220,endPitch:240,body:inside?.015:.004,attack:.002},bus,t);

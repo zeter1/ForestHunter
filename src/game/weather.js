@@ -291,6 +291,7 @@
         groundRoughness:ground?.roughness,groundColor:ground?.color.getHex()};
     }
     return {ripple,brush,bendGrass,windSpeed:()=>wind.value,configure,setTarget,update,budget,setGround,windMaterial,snapshot,
+      get winter(){return season==='winter';},
       sound,powder:fx.powder,wetnessAmount:()=>wetness,rainAmount:()=>Math.min(1,current[1])};
   }
   return {createWeatherSystem,createWeatherFront};

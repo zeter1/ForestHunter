@@ -92,14 +92,32 @@ Every run is a chance to change tactics, develop your character and improve your
 ## Gallery
 
 <p align="center">
-  <a href="docs/screenshots/01-main-menu.jpg"><img src="docs/screenshots/01-main-menu.jpg" alt="Main menu" width="100%"></a><br><b>Main menu</b>
+  <a href="docs/screenshots/camp-bizon.jpg"><img src="docs/screenshots/camp-bizon.jpg" alt="Defending the camp with the Bizon SMG" width="100%"></a><br><b>Defending the camp with the Bizon SMG</b>
 </p>
 
 <p align="center">
-  <a href="docs/screenshots/06-alpha-boar.jpg"><img src="docs/screenshots/06-alpha-boar.jpg" alt="Alpha Boar" width="100%"></a><br><b>Alpha Boar</b>
+  <a href="docs/screenshots/coast-akm.jpg"><img src="docs/screenshots/coast-akm.jpg" alt="A sunset hunt on the coast with the AKM" width="100%"></a><br><b>A sunset hunt on the coast with the AKM</b>
 </p>
 
-*Actual repository screenshots from earlier builds. Explore the game for its current interface and graphics.*
+<p align="center">
+  <a href="docs/screenshots/lookout-crossbow.jpg"><img src="docs/screenshots/lookout-crossbow.jpg" alt="Hunting with the Raven X1 crossbow by the lookout" width="100%"></a><br><b>Hunting with the Raven X1 crossbow by the lookout</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/alpha-grom.jpg"><img src="docs/screenshots/alpha-grom.jpg" alt="Grom-7 vs. the Alpha Boar" width="100%"></a><br><b>Grom-7 vs. the Alpha Boar</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/forest-arsenal.jpg"><img src="docs/screenshots/forest-arsenal.jpg" alt="Inside the Forest Arsenal" width="100%"></a><br><b>Inside the Forest Arsenal</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/taiga-shop.jpg"><img src="docs/screenshots/taiga-shop.jpg" alt="Choosing the Taiga SVD at the shop" width="100%"></a><br><b>Choosing the Taiga SVD at the shop</b>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/menu-forest.jpg"><img src="docs/screenshots/menu-forest.jpg" alt="Main menu" width="100%"></a><br><b>Main menu</b>
+</p>
 
 ## Controls
 

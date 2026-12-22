@@ -18,9 +18,14 @@ try{
   assert.ok(source.includes(marker));
   const hook=String.raw`init();
 const qaGround=scene.getObjectByName('forest-ground'),qaRay=new THREE.Raycaster();
-const qaColliders=()=>[..._treeColliders.map(c=>({x:c.x,z:c.z,r:1.6,kind:'tree'})),...structureBoxes.map(c=>({x:c.x,z:c.z,r:c.r,kind:'structure'}))];
+const qaColliders=()=>[..._treeColliders.map(c=>({x:c.x,z:c.z,r:1.6,kind:'tree'})),...structureBoxes.filter(c=>!c.wall).map(c=>({x:c.x,z:c.z,r:c.r,kind:'structure'}))];
 const qaPos=(x,z)=>new THREE.Vector3(x,0,z);
-const qaY=p=>{qaRay.set(new THREE.Vector3(p.x,10,p.z),new THREE.Vector3(0,-1,0));return qaRay.intersectObject(qaGround,false)[0]?.point.y;};
+const qaY=p=>{
+ qaRay.set(new THREE.Vector3(p.x,10,p.z),new THREE.Vector3(0,-1,0));
+ const surfaces=[qaGround,scene.getObjectByName('shore-bed')];
+ if(environment.weather().winter)surfaces.push(scene.getObjectByName('frozen-sea'));
+ return qaRay.intersectObjects(surfaces,true)[0]?.point.y;
+};
 function qaSegment(a,b,c){
  const dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz;
  const t=l?Math.max(0,Math.min(1,((c.x-a.x)*dx+(c.z-a.z)*dz)/l)):0;
@@ -32,12 +37,15 @@ function qaGap(a,b,exclude=null){
 // Independent open-rectangle prefix oracle: split at boundary crossings,
 // test each interval midpoint, rather than reuse the production slab solver.
 function qaRectangles(){
- const box=(b,id,door=null)=>({id,minX:b.min.x-.25,maxX:b.max.x+.25,minZ:b.min.z-.25,maxZ:b.max.z+.25,door});
- return [...shopWalls.flatMap((w,i)=>w.walk?[box(w.box,"wall-"+i)]:[]),...shops.map((s,i)=>box(_doorLocalBox,"door-"+i,{x:s.x,z:s.z,angle:s.door.angle}))];
+ const box=(b,id,pad,place=null)=>({id,minX:b.min.x-pad,maxX:b.max.x+pad,minZ:b.min.z-pad,maxZ:b.max.z+pad,place});
+ return [...shopWalls.flatMap((w,i)=>w.walk?[box(w.box,"wall-"+i,.25)]:[]),
+  ...shops.flatMap((s,i)=>s.door.broken?[]:[1,-1].map(side=>box(_doorLocalBox,"door-"+i+"-"+side,.25,
+    {x:s.x-side*SHOP_DOOR_WIDTH,z:s.z+arsenalPlan.front,c:Math.cos(s.door.angle),s:Math.sin(s.door.angle),side}))),
+  ...structureBoxes.flatMap((w,i)=>w.wall?[box(w.wall,"site-"+i,.36,{x:w.x,z:w.z,c:w.wall.c,s:w.wall.s,side:1})]:[])];
 }
 function qaRectLocal(p,r){
- if(!r.door)return [p.x,p.z];
- const {x,z,angle}=r.door,ox=p.x-x+1.55,oz=p.z-z-3.5,c=Math.cos(angle),s=Math.sin(angle);
+ if(!r.place)return [p.x,p.z];
+ const {x,z,c,s,side}=r.place,ox=(p.x-x)*side,oz=p.z-z;
  return [c*ox-s*oz,s*ox+c*oz];
 }
 function qaRectCross(a,b,r){
@@ -56,7 +64,10 @@ function qaSet(p){
  playerObj.position.copy(p);playerObj.position.y=qaY(p)+CFG.playerHeight;P.onGround=true;P.vel.y=0;keys={};playerObj.updateMatrixWorld(true);
 }
 function qaPick(kind){
- return qaColliders().find(c=>c.kind===kind&&Math.abs(c.x)<100&&Math.abs(c.z)<100&&c.r<3.8&&qaGap(qaPos(c.x-8,c.z),qaPos(c.x+12,c.z),c)>.1&&qaGap(qaPos(c.x-5,c.z+c.r+.05),qaPos(c.x+5,c.z+c.r+.05),c)>.1);
+ const walls=qaRectangles();
+ return qaColliders().find(c=>c.kind===kind&&Math.abs(c.x)<100&&Math.abs(c.z)<100&&c.r<3.8&&
+   [c.z,c.z+c.r+.05].every(z=>!walls.some(w=>qaRectCross(qaPos(c.x-8,z),qaPos(c.x+12,z),w)))&&
+   qaGap(qaPos(c.x-8,c.z),qaPos(c.x+12,c.z),c)>.1&&qaGap(qaPos(c.x-5,c.z+c.r+.05),qaPos(c.x+5,c.z+c.r+.05),c)>.1);
 }
 function qaHorizontal(){
  for(let tick=0;tick<24;tick++){
@@ -93,19 +104,22 @@ window.__knockQA={
    out.push(qaRun(c.kind+'-recovery-outward',qaPos(c.x-c.r+.05,c.z),left,2,2,c));
    out.push(qaRun(c.kind+'-recovery-inward',qaPos(c.x-c.r+.05,c.z),right,9,0,c));
   }
-  out.push(qaRun('world-edge',qaPos(197,0),right,9,1));
+  out.push(qaRun('shore',qaPos(197,0),right,9,9));
+  out.push(qaRun('world-edge',qaPos(239,0),right,9,1));
   out.push(qaRun('free',qaPos(0,0),right,3.5,3.5));
   return out;
  },
  sweepSample(){
-  const colliders=qaColliders(),rectangles=qaRectangles(),lim=CFG.worldSize/2-2;
+  const colliders=qaColliders(),rectangles=qaRectangles(),lim=CFG.worldSize/2+40;
+  // Sample the original centres, including the broad-phase radii of rotated site walls.
+  const origins=[...colliders.filter(c=>c.kind==='tree'),...structureBoxes];
   const box={minX:-1,maxX:1,minZ:-1,maxZ:1};
   if(!qaRectCross(qaPos(-2,0),qaPos(2,0),box)||qaRectCross(qaPos(-2,1),qaPos(2,1),box)||qaRectCross(qaPos(-2,2),qaPos(2,2),box)||!qaRectCross(qaPos(0,0),qaPos(0,0),box))throw Error("rectangle oracle self-check");
   const clear=(a,b)=>colliders.reduce((min,c)=>Math.min(min,qaSegment(a,b,c)),Infinity);
   let seed=246813579;const rng=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
   let checked=0,blocked=0,free=0,maxError=0,minGap=Infinity,maxMs=0,sumMs=0;const failures=[],rectStops=[],skippedWallStarts=[];
   for(let i=0;i<1200;i++){
-   const c=colliders[Math.floor(rng()*colliders.length)],angle=rng()*Math.PI*2,r=c.r+.01+rng()*6;
+   const c=origins[Math.floor(rng()*origins.length)],angle=rng()*Math.PI*2,r=c.r+.01+rng()*6;
    const a=qaPos(c.x+Math.cos(angle)*r,c.z+Math.sin(angle)*r);
    if(Math.abs(a.x)>lim||Math.abs(a.z)>lim||clear(a,a)<1e-6)continue;
    const theta=rng()*Math.PI*2,power=.01+rng()*8.99,d=qaPos(Math.cos(theta)*power,Math.sin(theta)*power),b=a.clone().add(d);

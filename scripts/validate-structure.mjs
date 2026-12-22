@@ -18,6 +18,7 @@ const required=[
   'src/audio/audio-system.js','src/audio/shop-voice.js',
   'src/ui/dom-cache.js','src/ui/game-locale.js','src/ui/hud-model.js','src/ui/menu-icons.js','src/ui/shop-art.js','src/ui/shop-catalog.js','src/ui/menu-locale.js','src/ui/menu-controller.js',
   'src/styles/menu.css','src/styles/shop.css','src/assets/forest.svg','src/assets/forest-mark.svg','tests/menu-browser.mjs','tests/menu-contracts.mjs','tests/localization-browser.mjs','tests/performance-browser.mjs',
+  'src/game/coast.js','tests/coast-contracts.mjs','tests/coast-browser.cjs',
   'tests/weather-contracts.mjs','tests/contracts.mjs','tests/scenarios.mjs','tests/fixtures/forest-replay.json',
   'docs/ARCHITECTURE.md','docs/CODE_MAP.md','scripts/code-map.mjs','CHANGELOG.md'
 ];
@@ -37,7 +38,7 @@ const html=readFileSync('index.html','utf8');
 const ordered=[
   'src/vendor/three-r128.js','src/core/storage.js','src/core/seeded-rng.js',
   'src/game/config.js','src/game/player-rules.js','src/game/progression.js','src/game/mastery.js','src/game/hunt-field.js','src/game/performance.js','src/assets/forest-boulder.js','src/assets/forest-boar.js','src/assets/surface-materials.js','src/assets/boar-mesh.js','src/assets/boar-visual.js','src/assets/boar-hit-effects.js','src/assets/surface-impacts.js','src/assets/view-sleeve.js','src/assets/eger.js','src/assets/bizon.js','src/assets/sobol.js','src/assets/akm.js','src/assets/taiga.js','src/assets/taiga-optic.js','src/assets/grom-effects.js','src/assets/grom.js','src/assets/sled.js','src/assets/krot.js','src/assets/krot-effects.js','src/assets/weapon-texture-patterns.js','src/assets/weapon-visual.js','src/assets/muzzle-volume.js','src/assets/arsenal.js','src/assets/shop-visual.js','src/assets/shopkeeper-visual.js','src/assets/navigator-visual.js','src/assets/understory.js','src/assets/conifer-shoot.js','src/assets/forest-soil.js','src/assets/woodland.js','src/assets/terrain-detail.js','src/game/weather-fx.js','src/game/weather.js','src/game/post-processing.js','src/game/volumetric.js',
-  'src/assets/field-timber.js','src/assets/field-art.js','src/game/field-sites.js','src/game/environment.js',
+  'src/assets/field-timber.js','src/assets/field-art.js','src/game/field-sites.js','src/game/coast.js','src/game/environment.js',
   'src/ai/config.js','src/ai/boar-brain.js',
   'src/weapons/config.js','src/weapons/geometry.js','src/weapons/combat-rules.js',
   'src/audio/audio-system.js','src/audio/shop-voice.js',
