@@ -1,117 +1,117 @@
-# Changelog
+# История изменений Forest Hunter
 
-## 2026-12-22T20:06:21+03:00 — Forest Hunter R114 gallery
+## 2026-12-22T20:06:21+03:00 — Forest Hunter R114 / Галерея скриншотов
 
-- Replaced the previous gallery in both READMEs with seven full-resolution screenshots of combat, the coast, the Forest Arsenal and the main menu.
+- В обоих README прежняя галерея заменена семью скриншотами в полном разрешении: боевые сцены, побережье, «Лесной арсенал» и главное меню.
 
-## 2026-12-22T19:45:10+03:00 — 2026.12.22-improved / R114 (forest to beach transition)
+## 2026-12-22T19:45:10+03:00 — 2026.12.22-improved / R114 (переход от леса к пляжу)
 
-- Continued the actual forest material across the dune shoulder. Matched the UVs, seasonal colours, weather and fog. Softened the slope and blended grass and sand along a shared irregular edge.
-- Compared the autumn seam at close range and along the beach in Chromium. Verified 1,568 edge vertices across 36 sections on High, Ultra and Low, plus all eight sea and ice routes. Corrected stale test geometry for rotated walls and refined ground at wells. Local checks covered player knockback and terrain support. No publication.
+- Лесной материал продлён на склон дюны. Согласованы UV-координаты, сезонные цвета, погода и туман. Смягчён уклон, трава и песок плавно объединены по общей неровной границе.
+- В Chromium проверен осенний переход вблизи и вдоль пляжа. Проверены 1 568 граничных вершин на 36 участках при настройках High, Ultra и Low, а также все восемь маршрутов по морю и льду. Исправлена устаревшая тестовая геометрия повёрнутых стен, уточнён грунт у колодцев. Локально проверены отбрасывание игрока и опора на рельеф. Публикация не выполнялась.
 
-## 2026-12-22T19:31:54+03:00 — 2026.12.22-improved / R113 (sea, winter ice and drowning)
+## 2026-12-22T19:31:54+03:00 — 2026.12.22-improved / R113 (море, зимний лёд и утопление)
 
-- Removed the outlying cones and tree silhouettes. Added a continuous coast around the forest with a sloping seabed, wet sand, pebble shadows, weather-driven waves, foam, sky reflections, surf audio and splashes.
-- Extended player movement and knockback to the shore while preserving forest bounds for wildlife. Added wading, underwater light, a breath gauge, drowning and recovery. Winter freezes the sea into a walkable surface that also stops projectiles. Thaw restores the water and the seabed.
-- Passed coast contracts and local Chromium checks on four sides and four corners in open water and on ice. Covered season changes at depth, shots, pause, recovery, drowning and a new hunt. The fixture controls time and emulates pointer lock. Sound quality and long hunts remain unverified. No publication.
+- Убраны конусы и силуэты деревьев за пределами леса. Добавлено непрерывное побережье с пологим морским дном, мокрым песком, тенями камешков, волнами в зависимости от погоды, пеной, отражениями неба, звуком прибоя и брызгами.
+- Перемещение и отбрасывание игрока распространяются на берег; границы обитания животных сохранены. Добавлены движение вброд, подводное освещение, индикатор запаса воздуха, утопление и восстановление. Зимой море замерзает: по льду можно ходить, он останавливает снаряды. При оттепели восстанавливаются вода и морское дно.
+- Проверки контрактов побережья и локальные тесты Chromium пройдены на четырёх сторонах и в четырёх углах карты — на открытой воде и льду. Проверены смена сезона на глубине, выстрелы, пауза, восстановление, утопление и новая охота. Тестовый стенд управляет временем и имитирует захват указателя. Качество звука и длительные охоты не проверены. Публикация не выполнялась.
 
-## 2026-12-21T15:41:21+03:00 — 2026.12.21-improved / R112 (field sites and destruction)
+## 2026-12-21T15:41:21+03:00 — 2026.12.21-improved / R112 (лесные объекты и разрушения)
 
-- Replaced scattered scenery with camps, logging sites, hides, cabins and climbable lookouts. Preserved the four GPS campfires and the forest shop. Added wall and ceiling checks, weather shelter and feeder visits.
-- Added six lined wells. Drinking restores up to 20 HP and starts a shared 180-second gameplay timer. Removed overlapping roof and rim faces and synchronized the soil tint across refined terrain cells.
-- Boars ram and shake occupied towers before collapse. Rockets now scatter textured sections of the actual objects. Settled pieces use one static mesh per wreck.
-- Passed structure, contracts, code map, woodland, weather and replay checks. Local Chromium tests covered 280 wall checks, four ladders, water, 5/4/3 tower hits, six rocket targets, 22 reduced-motion object types and restart. Local package `r112-24d31331ef2c`. No publication.
+- Разрозненные декорации заменены лагерями, лесозаготовительными площадками, укрытиями, домиками и вышками, на которые можно взобраться. Сохранены четыре костра с GPS-метками и лесной магазин. Добавлены проверки стен и потолков, укрытия от непогоды и посещение кормушек.
+- Добавлены шесть колодцев с облицовкой. Питьё восстанавливает до 20 HP и запускает общий таймер на 180 игровых секунд. Устранены наложения граней крыш и краёв колодцев, согласован оттенок грунта на уточнённых участках рельефа.
+- Кабаны таранят и раскачивают вышки с игроком перед их обрушением. При попадании ракеты разлетаются текстурированные части самих объектов. Осевшие обломки объединяются в одну статическую сетку для каждого разрушенного объекта.
+- Пройдены проверки структуры, контрактов, карты кода, лесной среды, погоды и воспроизведения сценариев. Локальные тесты Chromium охватили 280 проверок стен, четыре лестницы, воду, разрушение вышек за 5/4/3 удара, шесть целей для ракет, 22 типа объектов в режиме уменьшенного движения и перезапуск. Локальный пакет `r112-24d31331ef2c`. Публикация не выполнялась.
 
-## 2026-12-21T11:29:55+03:00 — 2026.12.21-improved / R111 (weather, seasons and distant grass)
+## 2026-12-21T11:29:55+03:00 — 2026.12.21-improved / R111 (погода, времена года и дальняя трава)
 
-- Added seasonal weather transitions, daylight and night lighting, clouds, wind, ground fog, puddles, storms with delayed thunder, snow and temporary tracks. Small autumn leaves now travel close to the ground.
-- Enabled random season, dynamic weather and the day/night cycle by default. Added weather and nature sound controls to both menus. Existing manual choices are preserved.
-- Filtered distant grass according to camera magnification and softened conifer edges. On one 80-frame 1280 × 720 walk, the share of large brightness changes in the sampled grass strip fell from 13.1% to 5.5%. Some shimmer remains at the tree line.
-- Passed structure, simulation, menu, weather and woodland contracts. Verified lighting, vegetation, weather, local offline startup and simulated pointer lock in Chromium on a GTX 1660 SUPER. Local package `r111-b852a19de7b6`. No publication.
+- Добавлены сезонные погодные переходы, дневное и ночное освещение, облака, ветер, приземный туман, лужи, грозы с задержкой грома, снег и временные следы. Мелкие осенние листья теперь перемещаются у земли.
+- По умолчанию включены случайный сезон, динамическая погода и смена дня и ночи. В оба меню добавлены настройки звуков погоды и природы. Существующие ручные настройки сохранены.
+- Фильтрация дальней травы учитывает увеличение камеры, смягчены края хвойных деревьев. В одном тесте перемещения на 80 кадрах при 1280 × 720 доля значительных перепадов яркости в исследуемой полосе травы снизилась с 13,1% до 5,5%. На границе леса небольшое мерцание сохраняется.
+- Пройдены проверки структуры, симуляции, меню, погоды и лесной среды. Освещение, растительность, погода, локальный запуск без интернета и имитация захвата указателя проверены в Chromium на GTX 1660 SUPER. Локальный пакет `r111-b852a19de7b6`. Публикация не выполнялась.
 
-## 2026-12-21T10:15:38+03:00 — 2026.12.21-improved / R110 (shared first-person outfit)
+## 2026-12-21T10:15:38+03:00 — 2026.12.21-improved / R110 (единая экипировка от первого лица)
 
-- Unified olive sleeves, stitched cuffs and leather glove materials across all nine slots while preserving individual grips and finger movement. Only the cloth stretches to reach the edge of the view. Restored the hand holding the GPS.
-- Structure and gameplay contracts passed. Verified weapon and animation tests in Chromium with simulated pointer lock. Checked 12,852 poses at three viewport sizes and switched through all nine slots in the local build `r110-abc26c77e760`. No publication.
+- Для всех девяти слотов унифицированы оливковые рукава, прошитые манжеты и материалы кожаных перчаток. Сохранены индивидуальные хваты и движения пальцев. До края экрана растягивается только ткань. Восстановлена рука, удерживающая GPS.
+- Пройдены проверки структуры и игровых контрактов. Оружие и анимации проверены в Chromium с имитацией захвата указателя. Проверены 12 852 позы при трёх размерах области просмотра и переключение всех девяти слотов в локальной сборке `r110-abc26c77e760`. Публикация не выполнялась.
 
-## 2026-12-21T09:43:59+03:00 — 2026.12.21-improved / R109 (shop guide timing)
+## 2026-12-21T09:43:59+03:00 — 2026.12.21-improved / R109 (время показа инструкции магазина)
 
-- Reduced the shop-entry guide duration from 10 to 6 active gameplay seconds, preserving pause, reentry and localization behavior.
-- Updated timer contracts and browser regression expectations; gameplay contracts and focused Chromium DOM checks passed. Full in-game browser QA not run.
+- Время показа инструкции при входе в магазин сокращено с 10 до 6 секунд активной игры. Поведение при паузе, повторном входе и смене языка сохранено.
+- Обновлены контракты таймера и ожидания браузерной регрессии. Игровые контракты и целевые проверки DOM в Chromium пройдены. Полная браузерная проверка в игре не выполнялась.
 
-## 2026-12-21T09:40:35+03:00 — 2026.12.21-improved / R108 (local shop entry guide)
+## 2026-12-21T09:40:35+03:00 — 2026.12.21-improved / R108 (локальная инструкция при входе в магазин)
 
-- Added the merchant-counter instruction to the existing 10-second purchase guide in Russian and English, using E/У or F4 according to the active controls. Kept the same panel and adjusted its vertical padding.
-- Focused Chromium DOM fixture: RED before the change, GREEN for 16 viewport/language/key combinations; gameplay contracts and JavaScript syntax checks passed. Full in-game browser QA and publication not performed.
+- В существующую 10-секундную инструкцию покупки добавлена подсказка о прилавке торговца на русском и английском языках. Отображается E/У или F4 в зависимости от активного управления. Сохранена прежняя панель, скорректированы вертикальные отступы.
+- Целевой тест DOM в Chromium: RED до изменения, GREEN для 16 комбинаций размера экрана, языка и клавиш. Игровые контракты и проверки синтаксиса JavaScript пройдены. Полная браузерная проверка в игре и публикация не выполнялись.
 
-## 2026-12-18T19:20:48+03:00 — 2026.12.18-improved / R107 (local Forest Arsenal counter)
+## 2026-12-18T19:20:48+03:00 — 2026.12.18-improved / R107 (локальный прилавок «Лесного арсенала»)
 
-- Rebuilt the E / F4 vendor window with 18 illustrated products, a vertical scrollbar, a fixed search bar, price and name sorting, an affordability filter and a separate workshop for 12 upgrades.
-- Added a selected item panel with weapon comparisons, equipped magazine stats, stock, price and balance previews. Narrow screens open details over the catalogue. The same trade rules handle immediate purchases, cart checkout, sales and history.
-- Kept keyboard focus on a safe target when a trade removes an action or item. Added regression checks for repeated Enter, inventory changes, workshop comparisons and scrolling.
-- Checked the source and local r107-43084ee1c8b7 package in Chromium with controlled game state and simulated pointer lock. Verified wheel and thumb scrolling, 16 viewport sizes, cart and resale scenarios, the workshop and 18 physical shelf purchases. No publication.
+- Переработано окно торговца E / F4: 18 товаров с иллюстрациями, вертикальная прокрутка, закреплённая строка поиска, сортировка по цене и названию, фильтр доступных по бюджету товаров и отдельная мастерская с 12 улучшениями.
+- Добавлена панель выбранного товара со сравнением оружия, характеристиками установленного магазина, остатком товара, ценой и предварительным расчётом баланса. На узких экранах подробности открываются поверх каталога. Единые правила торговли используются для быстрой покупки, корзины, продажи и истории.
+- При исчезновении действия или товара после сделки фокус клавиатуры сохраняется на безопасном элементе. Добавлены регрессионные проверки повторного нажатия Enter, изменения инвентаря, сравнений в мастерской и прокрутки.
+- Исходники и локальный пакет r107-43084ee1c8b7 проверены в Chromium с контролируемым игровым состоянием и имитацией захвата указателя. Проверены прокрутка колесом и ползунком, 16 размеров области просмотра, корзина, перепродажа, мастерская и покупка 18 товаров с физических полок. Публикация не выполнялась.
 
-## 2026-12-18T17:58:17+03:00 — 2026.12.18-improved / R106 (local hunter mastery and field guide)
+## 2026-12-18T17:58:17+03:00 — 2026.12.18-improved / R106 (локальное мастерство охотника и полевое руководство)
 
-- Replaced stacking perks with 18 skills in three paths, an evolution per skill, two rare contract awards and one saved redraw. Direct bullet, pellet and arrow damage gains 12% of the base per level. Alpha mastery keeps the saleable trophy.
-- Added weapon-specific techniques, charge evasion, timed healing, tracked prey, tree lures, ricochets and trap/mine combinations. The pause log explains each choice and the final report measures its effect.
-- Added the Forest Arsenal workshop with mutually exclusive magazine modules, a reinforced vest, limited explosive rounds and a one-time ammunition grant for selling a special trophy.
-- Added a shared RU/EN language switch, a fullscreen button, a bilingual illustrated guide and a GitHub contact linking to the developer profile. Removed the technical footer label.
-- Checked 6,400 simulated deals and controlled Chromium scenarios for combat, progression, workshop, pause, revive, restart and localization. Verified the 36-file local package and its menu at desktop and narrow widths. Physical pointer lock and long uninterrupted hunts remain unverified.
+- Вместо складывающихся бонусов введены 18 навыков в трёх направлениях, по одному развитию каждого навыка, две редкие награды за контракты и одна сохраняемая возможность повторного выбора. Прямой урон пуль, дроби и стрел увеличивается на 12% от базового за уровень. Мастерство вожака сохраняет трофей, который можно продать.
+- Добавлены индивидуальные приёмы для оружия, уклонение от рывка, лечение с учётом времени, отслеживание добычи, приманки на деревьях, рикошеты и комбинации капканов с минами. Журнал паузы объясняет каждый выбор, итоговый отчёт оценивает его эффект.
+- Добавлена мастерская «Лесного арсенала» с взаимоисключающими модулями магазинов оружия, усиленным жилетом, ограниченными взрывными боеприпасами и разовой выдачей боеприпасов за продажу особого трофея.
+- Добавлены общий переключатель RU/EN, кнопка полноэкранного режима, двуязычное иллюстрированное руководство и контакт GitHub со ссылкой на профиль разработчика. Удалена техническая подпись внизу.
+- Проверены 6 400 симулированных сделок и контролируемые сценарии Chromium для боя, развития, мастерской, паузы, возрождения, перезапуска и локализации. Проверен локальный пакет из 36 файлов и его меню на широких и узких экранах. Физический захват указателя и длительные непрерывные охоты остаются непроверенными.
 
-## 2026-12-18T17:05:59+03:00 — 2026.12.18-improved / R105 (local SVD scope and first shot)
+## 2026-12-18T17:05:59+03:00 — 2026.12.18-improved / R105 (локальная оптика СВД и первый выстрел)
 
-- Shared scene programs between the rifle scope and main camera, preserving the linear lens texture and the original zoom and resolution. A single muzzle flash now uses the idle light layout and survives its first update.
-- Prepared the HUD, coat, weapon and impact textures earlier. Prioritized single-shot programs and deferred speculative work and shadow changes while aiming the SVD.
-- Verified combat, shader reuse, simulated quick starts and the 36-file local build. The matched Medium run improved, but stress runs still showed intermittent long frames. See [R105 checks](ЗАДАЧИ/Графика/R105%20-%20Оптика%20СВД.md). No deployment.
+- Оптический прицел и основная камера используют общие программы отрисовки сцены. Сохранены линейная текстура линзы, исходное увеличение и разрешение. Одиночная вспышка выстрела использует конфигурацию света состояния покоя и не исчезает при первом обновлении.
+- Подготовка текстур HUD, одежды, оружия и попаданий выполняется раньше. Приоритет отдан программам одиночного выстрела; предположительная подготовка и изменения теней отложены при прицеливании из СВД.
+- Проверены бой, повторное использование шейдеров, имитация быстрых запусков и локальная сборка из 36 файлов. Сопоставимый тест Medium показал улучшение, но в стресс-тестах всё ещё возникали отдельные длинные кадры. См. [проверки R105](ЗАДАЧИ/Графика/R105%20-%20Оптика%20СВД.md). Развёртывание не выполнялось.
 
-## 2026-12-18T12:45:35+03:00 — 2026.12.18-improved / R104 (local conifers and rocket impacts)
+## 2026-12-18T12:45:35+03:00 — 2026.12.18-improved / R104 (локальные хвойные деревья и попадания ракет)
 
-- Added mature and young spruce and pine silhouettes, hanging shoots, exposed branches and bark colour variation. Preserved all 440 tree placements in the seeded comparison.
-- Kept charred stumps and fallen timber for the hunt. Boughs bend against the terrain. Rockets can split downed trunks again and ignite the new cut faces.
-- Replaced coloured rocket particles with lit bark, irregular clods, short sparks and rising smoke. Ground impacts leave persistent rounded craters, ash and a cleared patch. Repeat hits deepen the depression and widen the rim.
-- Verified repeated impacts, terrain support, quality changes, combat and the local 36-file build. See [R104 checks](ЗАДАЧИ/Графика/R104%20-%20Ели%20и%20сосны.md) for GPU measurements and intermittent slowdowns. No deployment.
+- Добавлены силуэты взрослых и молодых елей и сосен, свисающие побеги, открытые ветви и вариации цвета коры. В сравнении с одинаковым начальным числом генерации сохранены все 440 мест размещения деревьев.
+- Обгоревшие пни и поваленные стволы сохраняются до конца охоты. Ветви изгибаются при контакте с рельефом. Ракеты могут повторно раскалывать поваленные стволы и поджигать свежие поверхности излома.
+- Цветные частицы ракет заменены освещёнными фрагментами коры, неровными комьями земли, короткими искрами и поднимающимся дымом. Попадания в грунт оставляют устойчивые округлые воронки, пепел и очищенный участок. Повторные попадания углубляют воронку и расширяют её край.
+- Проверены повторные попадания, опора на рельеф, изменение качества графики, бой и локальная сборка из 36 файлов. Замеры GPU и сведения о периодических замедлениях приведены в [проверках R104](ЗАДАЧИ/Графика/R104%20-%20Ели%20и%20сосны.md). Развёртывание не выполнялось.
 
-## 2026-12-17T23:28:00+03:00 — Documentation / README redesign
+## 2026-12-17T23:28:00+03:00 — Документация / Переработка README
 
-- Reworked Russian and English project landing pages, added an illustrated title banner and a gallery using existing screenshots; subsequently removed four outdated weapon screenshots from both README files at the owner's request.
-- Moved detailed QA guidance to docs/QA.md; updated source revision and clarified deployment, test and performance limitations. Documentation only; no gameplay or deployment changes.
+- Переработаны русская и английская страницы проекта, добавлены иллюстрированный заглавный баннер и галерея существующих скриншотов. Позже по просьбе владельца из обоих README удалены четыре устаревших изображения оружия.
+- Подробные инструкции по QA перенесены в docs/QA.md, обновлена ревизия исходников, уточнены ограничения развёртывания, тестирования и производительности. Изменена только документация; игровой процесс и развёртывание не затронуты.
 
-## 2026-12-17T21:26:21+03:00 — 2026.12.17-improved / R103 (local forest and undergrowth)
+## 2026-12-17T21:26:21+03:00 — 2026.12.17-improved / R103 (локальный лес и подлесок)
 
-- Added a winding path to the Forest Arsenal and blended grass, moss, needles, leaf litter and gravel across the hunting area. A shared terrain map controls planting, contact shading and the transition between clearings and trees. Packed seven CC0 Poly Haven material sets locally.
-- Added ten editable Blender specimens, including berry bushes, ferns, mossy rocks, deadwood and young conifers. Grass bends in wind and near moving actors. Clearing a trap or mine restores the ground cover across graphics presets.
-- Batched vegetation by sector and culled distant grass and fogged sectors. The paired 1280 × 720 Ultra forest test recorded 307 draw calls per frame versus 606 in R102. At 1920 × 1080 on a GTX 1660 SUPER the two short Ultra forest runs averaged 121 FPS versus 128. See [R103 checks and limitations](ЗАДАЧИ/Графика/R103%20-%20Лесная%20поляна%20и%20подлесок.md) for intermittent slow frames and shader warm-up timeouts.
-- Verified the four quality presets, weather, world support, deployables, gameplay contracts and the local 36-file package. Preserved the R102 HUD. No deployment.
+- Добавлена извилистая тропа к «Лесному арсеналу». На территории охоты согласованы переходы между травой, мхом, хвоей, опавшей листвой и гравием. Общая карта рельефа управляет размещением растений, контактным затенением и переходом между полянами и деревьями. Локально упакованы семь наборов материалов Poly Haven с лицензией CC0.
+- Добавлены десять редактируемых образцов Blender, включая ягодные кустарники, папоротники, замшелые камни, валежник и молодые хвойные деревья. Трава изгибается от ветра и рядом с движущимися объектами. После удаления капкана или мины растительный покров восстанавливается при всех настройках графики.
+- Растительность объединена в группы по секторам; дальняя трава и закрытые туманом сектора исключаются из отрисовки. В сопоставимом тесте леса при 1280 × 720 и Ultra зафиксировано 307 вызовов отрисовки на кадр против 606 в R102. При 1920 × 1080 на GTX 1660 SUPER два коротких прогона Ultra показали в среднем 121 FPS против 128. Периодические длинные кадры и превышение времени прогрева шейдеров описаны в [проверках и ограничениях R103](ЗАДАЧИ/Графика/R103%20-%20Лесная%20поляна%20и%20подлесок.md).
+- Проверены четыре профиля качества, погода, опора в мире, устанавливаемые предметы, игровые контракты и локальный пакет из 36 файлов. HUD из R102 сохранён. Развёртывание не выполнялось.
 
-## 2026-12-17T16:43:47+03:00 — 2026.12.17-improved / R102 (local HUD)
+## 2026-12-17T16:43:47+03:00 — 2026.12.17-improved / R102 (локальный игровой интерфейс HUD)
 
-- Reworked the Forest Arsenal HUD with nine color thumbnails from the game models. Each thumbnail follows its inventory item. The active slot, health, ammunition, reload key, contract progress and rewards now have distinct visual cues.
-- Hid score, cash, reward details and shortcut hints during combat. A successful shot, damage, or a charging or attacking boar keeps the compact layout active for four seconds of hunt time. Pauses preserve the interval.
-- Checked Russian and English, inventory changes, scoped aiming, GPS, health thresholds, reload, combat transitions and the local package in isolated Chromium with simulated pointer lock. Verified 36 package files including all nine HUD images.
+- Переработан HUD «Лесного арсенала»: девять цветных миниатюр на основе игровых моделей соответствуют предметам инвентаря. Активный слот, здоровье, боеприпасы, клавиша перезарядки, прогресс контракта и награды получили отдельные визуальные обозначения.
+- Во время боя скрываются очки, деньги, подробности наград и подсказки горячих клавиш. Успешный выстрел, полученный урон, рывок или атака кабана сохраняют компактный режим на четыре секунды игрового времени. Пауза сохраняет интервал.
+- В изолированном Chromium с имитацией захвата указателя проверены русский и английский языки, изменения инвентаря, оптический прицел, GPS, пороги здоровья, перезарядка, переходы в боевой режим и локальный пакет. Проверены все 36 файлов, включая девять изображений HUD.
 
-## 2026-12-17T11:58:44+03:00 — 2026.12.17-improved / R101 (local menu)
+## 2026-12-17T11:58:44+03:00 — 2026.12.17-improved / R101 (локальное меню)
 
-- Matched the gold filled sliders, circular thumbs and checked boxes in Opera and Chrome. Kept keyboard controls and the auto-reload switch.
-- Enabled the moving forest at all quality levels and removed its separate checkbox. The game ignores the old background flag and respects reduced motion in both the game and system.
-- Verified moving frames, five sliders, seven checkboxes, switch, legacy preferences, language change, reload and reset in isolated local Opera and Chrome profiles.
+- Согласован внешний вид золотых заполненных ползунков, круглых бегунков и отмеченных флажков в Opera и Chrome. Сохранены клавиатурное управление и переключатель автоматической перезарядки.
+- Движущийся лесной фон включён при всех уровнях качества, отдельный флажок удалён. Игра игнорирует старый параметр фона и учитывает уменьшение движения в игре и системе.
+- В изолированных локальных профилях Opera и Chrome проверены движущиеся кадры, пять ползунков, семь флажков, переключатель, старые настройки, смена языка, перезагрузка и сброс.
 
-## 2026-12-17T11:47:23+03:00 — 2026.12.17-improved / R100 (local candidate)
+## 2026-12-17T11:47:23+03:00 — 2026.12.17-improved / R100 (локальная сборка-кандидат)
 
-- Added a local Three.js r128 build with deferred shader preparation, reuse and cleanup for repeated effects. Cold starts can still stall.
-- Spread horizontal knockback over 300 ms of active play, with swept collisions and bounded airborne steps. Added a broad phase for large trap and mine fields.
-- Kept manual graphics preferences, discounted isolated stalls in adaptive downshifts and added local input and shader diagnostics with a pause-menu JSON download under ?perf=1.
-- Packaged an integrity-checked browser cache and automatic background updates for the game directory. Completed updates activate after the previous game's tabs close. Local tests include disconnected play, a damaged upgrade and two open tabs.
-- Updated regression tests and build instructions. No publication.
+- Добавлена локальная сборка Three.js r128 с отложенной подготовкой шейдеров, повторным использованием и очисткой повторяющихся эффектов. При холодном запуске всё ещё возможны задержки.
+- Горизонтальное отбрасывание распределено на 300 мс активной игры с проверкой столкновений по траектории и ограниченными шагами перемещения в воздухе. Добавлена предварительная фильтрация столкновений для больших полей капканов и мин.
+- Сохранены ручные графические настройки, уменьшено влияние единичных задержек на адаптивное снижение качества. Добавлена локальная диагностика ввода и шейдеров с выгрузкой JSON из меню паузы при параметре ?perf=1.
+- Упакован браузерный кеш с проверкой целостности и автоматическим фоновым обновлением каталога игры. Завершённые обновления активируются после закрытия вкладок предыдущей версии. Локальные тесты включают игру без интернета, повреждённое обновление и две открытые вкладки.
+- Обновлены регрессионные тесты и инструкции сборки. Публикация не выполнялась.
 
-## 2026-12-17T09:24:59+03:00 — 2026.12.17-improved / R99 (performance candidate)
+## 2026-12-17T09:24:59+03:00 — 2026.12.17-improved / R99 (сборка-кандидат с оптимизацией)
 
-- Fixed horizontal movement basis, rejected stale (>120 ms) and implausible (>1.2 rad/event) mouse input, and required real pointer lock for mouse look.
-- Adaptive sampling 4 → 2 s; recovery remains 12 s. Added opt-in local frame/renderer diagnostics.
-- Stable volumetric crown presets: Low 17,264 and Medium 33,864 triangles/crown versus 63,744 before; High/Ultra geometry unchanged. No movement-triggered crown swaps.
-- Matched hardware scene: Low 12,420,839 → 3,775,559 triangles; Medium 13,216,435 → 7,658,755. Both baseline and candidate ~60 FPS in warmed capped stationary scene; no proven FPS gain.
-- Node 5/5, structure, hardware performance, vegetation, combat and input (72 cases in Chromium and Opera) passed. Input browser tests simulate pointer lock. Corrected stale R97 zero-intensity reserved-light QA expectation without changing production lighting.
-- Candidate only: native mouse reproduction, long-frame/shader profiling, knockback, simulation timestep, additional CPU optimizations and full regression remain open. No uCoz deployment.
+- Исправлен базис горизонтального перемещения. Отбрасываются устаревшие (>120 мс) и неправдоподобные (>1,2 рад за событие) данные мыши. Для обзора мышью необходим настоящий захват указателя.
+- Интервал адаптивной выборки уменьшен с 4 до 2 с; восстановление по-прежнему занимает 12 с. Добавлена опциональная локальная диагностика кадров и отрисовщика.
+- Стабильные профили объёмных крон: Low — 17 264, Medium — 33 864 треугольника на крону вместо прежних 63 744. Геометрия High/Ultra не изменена. Перемещение не вызывает переключение крон.
+- В сопоставимой аппаратной сцене количество треугольников уменьшилось: Low — с 12 420 839 до 3 775 559, Medium — с 13 216 435 до 7 658 755. Исходная сборка и кандидат показали около 60 FPS в прогретой неподвижной сцене с ограничением частоты; прирост FPS не доказан.
+- Пройдены Node 5/5, проверки структуры, аппаратной производительности, растительности, боя и ввода (72 случая в Chromium и Opera). Браузерные тесты ввода имитируют захват указателя. Исправлено устаревшее ожидание QA R97 о резервном источнике света с нулевой интенсивностью, рабочее освещение не изменено.
+- Только сборка-кандидат: воспроизведение с физической мышью, профилирование длинных кадров и шейдеров, отбрасывание, шаг симуляции, дополнительные оптимизации CPU и полная регрессия остаются открытыми задачами. Развёртывание на uCoz не выполнялось.
 
 ## 2026-12-14T22:43:58+03:00 — 2026.12.14-improved R98 / Публикация на uCoz
 
