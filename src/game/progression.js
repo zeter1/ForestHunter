@@ -9,25 +9,58 @@
 
   // Workshop equipment uses the same stock, quote and settlement as the physical shelves.
   const MAGAZINES=['pistol','smg','shotgun','rifle','sniper'];
+  // A slot is local to one owned item. Alternatives in that slot replace one another.
+  const modules=[
+    ['fast','module',220,MAGAZINES,'reload'],['large','module',280,MAGAZINES,'mag'],
+    ['precision','barrel',240,['pistol','smg','rifle','sniper']],
+    ['choke','barrel',240,['shotgun']],['brake','barrel',260,MAGAZINES],
+    ['rapid','action',320,['pistol','smg','rifle']],
+    ['power','action',360,['pistol','smg','rifle','sniper']],
+    ['buck','action',350,['shotgun']],['string','action',300,['crossbow']],
+    ['winch','module',280,['crossbow']],['burst','payload',480,['bazooka']],
+    ['fuse','payload',260,['mine']],['spring','action',190,['trap']]
+  ];
   const GEAR=Object.freeze(Object.fromEntries([
-    ['vest',{price:440,amount:25}],['shells',{price:210,amount:6}],
-    ...MAGAZINES.flatMap(weapon=>['fast','large'].map(mode=>[mode+'-'+weapon,{weapon,mode,price:mode==='fast'?220:280,amount:1}]))
+    ['gps',{price:200,amount:1}],['vest',{price:440,amount:25}],['shells',{price:210,amount:6}],
+    ...modules.flatMap(([mode,slot,price,weapons,icon=mode])=>weapons.map(weapon=>
+      [mode+'-'+weapon,{weapon,mode,slot,price,icon,amount:1}]))
   ]));
+  function gearInstalled(gun,gear){return gun?.[gear.slot]===gear.mode;}
+  function moduleStats(base,mode){
+    switch(mode){
+      case 'precision':return {spread:base.spread*.6,recoilScale:1};
+      case 'choke':return {spread:base.spread*.55,recoilScale:1};
+      case 'brake':return {spread:base.spread,recoilScale:.55};
+      case 'rapid':case 'power':return {
+        rof:base.rof*(mode==='rapid'?1.2:.9),dmg:mode==='rapid'?base.dmg:Math.round(base.dmg*1.25)
+      };
+      case 'buck':return {pellets:10};
+      case 'string':return {boltSpeed:140};
+      case 'winch':return {reload:2.1};
+      case 'burst':return {blastRadius:9};
+      case 'fuse':return {armTime:.55};
+      case 'spring':return {lifetime:210};
+      default:return magazineStats(base,mode);
+    }
+  }
   function magazineStats(base,mode){
     return {magazine:mode==='large'?Math.round(base.mag*1.5):base.mag,
       reload:Math.round(base.reload*(mode==='fast'?.82:mode==='large'?1.14:1)*10)/10};
   }
   function applyGear(player,type,defs){
     const gear=GEAR[type];
-    if(type==='vest'){
+    if(type==='gps')player.hunt.gps=true;
+    else if(type==='vest'){
       player.hunt.vest=true;player.maxHp+=gear.amount;player.hp+=gear.amount;
     }else if(type==='shells')player.hunt.shells+=gear.amount;
     else{
       const weapon=player.weapons.find(w=>w.type===gear.weapon&&!w.assistanceOnly);
-      const stats=magazineStats(defs[gear.weapon],gear.mode);
-      const excess=Math.max(0,weapon.curAmmo-stats.magazine);
-      weapon.curAmmo-=excess;weapon.totalAmmo+=excess;
-      Object.assign(weapon,stats,{module:gear.mode});
+      const stats=moduleStats(defs[gear.weapon],gear.mode);
+      if(stats.magazine){
+        const excess=Math.max(0,weapon.curAmmo-stats.magazine);
+        weapon.curAmmo-=excess;weapon.totalAmmo+=excess;
+      }
+      Object.assign(weapon,stats,{[gear.slot]:gear.mode});
     }
   }
   function advanceXpState(state,amount,options={}){
@@ -73,8 +106,8 @@
     if(kind==='gear'&&player.hunt&&Object.hasOwn(GEAR,type)){
       const gear=GEAR[type];
       const gun=gear.weapon&&player.weapons.find(v=>v.type===gear.weapon&&!v.assistanceOnly);
-      const available=type==='vest'?!player.hunt.vest:type==='shells'?player.hunt.shells<=12:
-        !!gun&&gun.module!==gear.mode&&!gun.reloading&&!gun.visualReloadLeft;
+      const available=type==='gps'?!player.hunt.gps:type==='vest'?!player.hunt.vest:type==='shells'?player.hunt.shells<=12:
+        !!gun&&!gearInstalled(gun,gear)&&!gun.reloading&&!gun.visualReloadLeft;
       return {...gear,available};
     }
     return null;
@@ -86,7 +119,7 @@
     for(const type of Object.keys(SHOP_PRICES))if(type!=='pistol')stock['weapon:'+type]=(id===1?3:id===2?2:1);
     for(const type of Object.keys(SHOP_AMMO))stock['ammo:'+type]=id===1?12:id===2?18:8;
     stock['health:medkit']=id===3?18:8;
-    for(const type of Object.keys(GEAR))stock['gear:'+type]=type==='shells'?4:type==='vest'?1:2;
+    for(const type of Object.keys(GEAR))stock['gear:'+type]=type==='shells'?4:GEAR[type].weapon?2:1;
     return {id,stock,capacity:{...stock},nextRestock:SHOP_RESTOCK_SECONDS};
   }
   function restockShop(state,seconds){
@@ -123,8 +156,9 @@
       if(!offer)return fail("shopCartInvalid",key);
       if(offer.price!==price)return fail("shopCartPriceChanged",key);
       if(kind==='gear'&&offer.weapon){
-        if(seen.has('module:'+offer.weapon))return fail("shopCartInvalid",key);
-        seen.add('module:'+offer.weapon);
+        const slot=offer.slot+':'+offer.weapon;
+        if(seen.has(slot))return fail("shopCartInvalid",key);
+        seen.add(slot);
       }
       const cost=price*quantity,amount=offer.amount*quantity;
       if(!Number.isSafeInteger(cost)||!Number.isSafeInteger(amount)||!Number.isSafeInteger(total+cost))return fail("shopCartInvalid",key);
@@ -147,7 +181,12 @@
     if(!Number.isSafeInteger(quantity)||quantity<1)return null;
     const key=kind+':'+type,old=cart.get(key),qty=(old?.quantity||0)+quantity,offer=stockOffer(player,state,kind,type,qty);
     if(!offer?.available||offer.price!==price||(old&&old.price!==price))return null;
-    if(kind==='gear'&&offer.weapon&&cart.has((offer.mode==='fast'?'gear:large-':'gear:fast-')+offer.weapon))return null;
+    if(kind==='gear'&&offer.weapon){
+      for(const row of cart.values()){
+        const other=row.kind==='gear'&&GEAR[row.type];
+        if(other?.weapon===offer.weapon&&other.slot===offer.slot)return null;
+      }
+    }
     return {key,line:{kind,type,quantity:qty,price}};
   }
   // One owner for cart entries and version. Runtime owns trade guards and commit.
@@ -219,5 +258,5 @@
     const points=Number.isSafeInteger(player.shopReputation)?Math.max(0,Math.min(SHOP_REPUTATION_CAP,player.shopReputation)):0;
     player.shopReputation=points+Math.min(quantity,SHOP_REPUTATION_CAP-points);return true;
   }
-  return {shopPurchaseQuote,shopCartAddition,createShopCart,shopPurchasePlan,shopBuyPrice,shopSpecialtyDiscount,shopReputationDiscount,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,SHOP_TROPHIES,SHOP_REPUTATION_CAP,createShopStock,restockShop,stockOffer,SHOP_RESTOCK_SECONDS,GEAR,magazineStats,applyGear,advanceXpState,SHOP_PRICES,SHOP_AMMO,killPoints,killStreakPoints,killXpReward,killCash,shopOffer};
+  return {shopPurchaseQuote,shopCartAddition,createShopCart,shopPurchasePlan,shopBuyPrice,shopSpecialtyDiscount,shopReputationDiscount,shopSaleOffer,returnShopStock,awardShopTrophy,addShopReputation,SHOP_TROPHIES,SHOP_REPUTATION_CAP,createShopStock,restockShop,stockOffer,SHOP_RESTOCK_SECONDS,GEAR,magazineStats,moduleStats,gearInstalled,applyGear,advanceXpState,SHOP_PRICES,SHOP_AMMO,killPoints,killStreakPoints,killXpReward,killCash,shopOffer};
 });

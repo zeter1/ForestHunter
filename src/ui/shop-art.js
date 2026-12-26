@@ -8,6 +8,15 @@ for(const name of ['armor','explode','mag','reload'])assets[name]='src/assets/up
 const icon=(name,cl='')=>'<svg aria-hidden="true" class="i '+cl+'"><use href="#ar-'+name+'"/></svg>';
 const picture=(key,cl='')=>'<img alt="" draggable="false" class="shop-preview product '+key+' '+cl+'" src="'+assets[key]+'">';
 const vector=(svg)=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="520" height="264" viewBox="0 0 260 132">'+svg+'</svg>');
+assets.gps=vector(`<g transform="translate(130 66) rotate(9)">
+  <rect x="-34" y="-65" width="17" height="27" rx="6" fill="#222c26"/>
+  <rect x="-41" y="-58" width="82" height="118" rx="12" fill="#252c26" stroke="#131d19" stroke-width="5"/>
+  <rect x="-35" y="-54" width="70" height="108" rx="8" fill="#485447" stroke="#98a082" stroke-width="2"/>
+  <rect x="-30" y="-44" width="60" height="71" rx="4" fill="#98c39b" stroke="#121e1d" stroke-width="5"/>
+  <path d="M-27 4L-4-7 11 0 27-9V24H-27Z" fill="#417865"/><path d="M-27-23L2-16 9 2 27 9" stroke="#fcefaa" stroke-width="4" fill="none"/>
+  <path d="M-8 7L0-17 9 7 0 2Z" fill="#0c8ce1" stroke="white" stroke-width="2"/>
+  <circle cy="41" r="10" fill="#d48633" stroke="#172320" stroke-width="4"/><path d="M-28 41h13m30 0h13" stroke="#1b231e" stroke-width="10"/>
+</g>`);
 function metal(id,stops,vertical=false){
   return '<linearGradient id="'+id+'" '+(vertical?'x2="0" y2="1"':'')+'>'+stops.split(' ').map((color,i,colors)=>'<stop offset="'+i/(colors.length-1)+'" stop-color="#'+color+'"/>').join('')+'</linearGradient>';
 }
@@ -24,7 +33,28 @@ function pack(t,label,trim){
  for (let i=0;i<number;i++)bullets+='<g transform="translate('+(t==='shotgun'?163+i*26:158+i*20)+' '+(108-i%2*4)+') scale('+(t==='sniper'?1.16:t==='pistol'||t==='smg'?1.12:1)+')">'+cartridge(t)+'</g>';
  return vector(palette+'<g transform="translate(24 42) skewY(4)"><path d="M0 0 44-27H173L129 0Z" fill="#8a8b61" stroke="#b5ac80"/><path d="M129 0 173-27V39L129 66Z" fill="#34382a"/><path d="M0 0H129V66H0Z" fill="url(#box)" stroke="#858461"/><path fill="none" d="M0 13H129L173-14M2 62H128" stroke="#20251b" stroke-width="2"/><path fill="none" d="M0 1H129L173-26" stroke="#c1b892"/><path d="M11 66V0L55-27H74L30 0V66Z" fill="'+trim+'"/><path d="M11 0h19" stroke="#faf3c6"/><path d="M88-23h55L119-9H65Z" fill="#42462f"/><path d="M88-21h41m-46 3h43m-47 3h33" stroke="#bfb593" stroke-width="1.5"/><rect x="38" y="20" width="82" height="37" rx="2" fill="#d8c99e"/><text x="79" y="43" font-family="Arial" font-weight="800" text-anchor="middle" font-size="17" fill="#33362a">'+label+'</text><path d="M43 49h32m3 0h23m2 0h10" stroke="#36372e" stroke-width="2"/></g>'+bullets);
 }
+// Workshop emblems use the same brass finish as ammunition and the counter trim.
+const tools={
+  precision:'<circle r="22"/><path d="M0-32v20M0 12v20M-32 0h20M12 0h20"/><circle r="3" fill="#ffd974"/>',
+  choke:'<path d="M-30-21h12l30 11h18M-30 21h12L12 10h18M-30 0h60M-30-10l26 5m-26 15 26-5"/>',
+  brake:'<path d="M-32-7h14v-7h44v28h-44V7h-14m35-13v12m12-12v12M-8-6v12M-14-23l-8-8M-1-23l-8-8m-5 54-8 8m21-8-8 8"/>',
+  rapid:'<path d="M-30-22-9 0l-21 22M-10-22 11 0l-21 22M10-22 31 0 10 22" stroke-width="8"/>',
+  power:'<g transform="rotate(32)"><path d="M0-36q11 13 11 27h-22q0-14 11-27Z" fill="#f3b354"/><path d="M-13 0h26v26h-26zM-14 34h28M-4 5v14"/></g>',
+  buck:'<g fill="url(#brass)" stroke="#624323" stroke-width="1">'+[[0,0],[0,-23],[20,-11],[20,11],[0,23],[-20,11],[-20,-11]].map(([x,y])=>'<circle cx="'+x+'" cy="'+y+'" r="9"/>').join('')+'</g>',
+  string:'<path d="M-32 0h65M21-10 33 0 21 10M-18 0l-12-10m12 10-12 10M4-30Q-21 0 4 30M4-30-17 0 4 30"/>',
+  winch:'<circle r="23"/><circle r="8"/><path d="M-12-28h29M-12 28h29M0 0l26-18v-14"/>',
+  burst:'<path d="M0-36 7-16 25-26 16-6 36 0 16 7 25 26 6 16 0 36-7 16-25 26-16 6-36 0-16-7-25-26-6-16Z" fill="#a96323"/><circle r="7" fill="#ffe1a0"/>',
+  fuse:'<circle cy="5" r="25"/><path d="M0-32v11M-9-32H9M0 5 13-7m8-5 6-7M0 18v4M-17 5h4M0-11v4"/>',
+  spring:'<path d="M-14-33v8L18-15Q26-11 16-9L-16-4Q-24-2-16 1L16 6Q24 8 16 11L-16 17Q-24 19-16 22L14 27V34"/>'
+};
+function emblem(mark){
+ const body=palette+'<circle r="60" stroke="#151a14" stroke-width="6" fill="url(#brass)"/>'+
+   '<circle r="53" fill="#1c231f" stroke="#815c2b" stroke-width="3"/><circle r="47" fill="#2b3026" stroke="#8e7947" stroke-width="2"/>'+
+   '<g stroke="#ffda80" stroke-linecap="round" stroke-linejoin="round" stroke-width="5" fill="none">'+mark+'</g>';
+ return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-66 -66 132 132">'+body+'</svg>');
+}
 function buildArt(en){
+for(const [mode,mark] of Object.entries(tools))assets[mode]=emblem(mark);
 for (const [t,label,trim] of [['pistol','9 мм','#c9a158'],['smg','9 мм ПП','#69a8a6'],['rifle','7,62 мм','#c7803b'],['shotgun','ДРОБЬ','#a93c26'],['sniper','12,7 мм','#7285a7']])assets['a-'+t]=pack(t,en?({pistol:'9 mm',smg:'9 SMG',rifle:'7.62 mm',shotgun:'SHELLS',sniper:'12.7 mm'})[t]:label,trim);
 assets['a-crossbow']=vector(palette+[0,1,2].map((n)=>'<g transform="translate('+(13+12*n)+' '+(76+n*18)+') rotate(-14)"><path d="M23 0H204" stroke="#3a3933" stroke-width="6"/><path d="M23-1H204" stroke="#bbbdb6" stroke-width="1.5"/><path d="M0 0 30-8 26 0 30 8Z" fill="#898e8c"/><path d="M0 0 30-8 25 0Z" fill="#d6dbd6"/><path d="M158-3 191-12H209L201-3Z" fill="#d96c32"/><path d="M158 3 191 12H209l-8-9Z" fill="#d1c5a6"/><rect x="210" y="-4" height="8" width="4" fill="#e79640"/></g>').join(''));
 assets['a-bazooka']=vector(palette+[0,1].map(n=>'<g transform="translate('+(22+n*10)+' '+(80+n*34)+') rotate(-16)"><path d="M0 0 37-14H95L119-8H194V8H119L95 14H37Z" fill="url(#green)" transform="rotate(0)"/><path d="M2 0 37-11H94L119-6H187" stroke="#c3c4a0" stroke-width="3" opacity=".65" fill="none"/><path d="M155-6 178-17H201L196-5ZM155 6 178 17H201L196 5Z" fill="#565948"/><path d="M42-14v28m49-28v28" stroke="#e9c85d" stroke-width="6"/><rect x="196" y="-8" width="9" height="16" fill="url(#metal)"/></g>').join(''));
@@ -34,8 +64,8 @@ assets.trophy=vector(palette+'<circle cx="130" cy="66" r="59" stroke="url(#brass
 function artwork(item){
  const {kind,type}=item;
  if(kind==='ammo'&&['trap','mine'].includes(type))return '<div class="pair">'+picture(type)+picture(type)+'</div>';
- if(kind==='gear'&&G.GEAR[type].weapon)return '<div class="module">'+picture(G.GEAR[type].weapon)+picture(G.GEAR[type].mode==='fast'?'reload':'mag')+'</div>';
- return picture(kind==='trophy'?'trophy':kind==='ammo'?'a-'+type:kind==='gear'?(type==='vest'?'armor':'explode'):type);
+ if(kind==='gear'&&G.GEAR[type].weapon)return '<div class="module">'+picture(G.GEAR[type].weapon)+picture(G.GEAR[type].icon)+'</div>';
+ return picture(kind==='trophy'?'trophy':kind==='ammo'?'a-'+type:kind==='gear'&&type!=='gps'?(type==='vest'?'armor':'explode'):type);
 }
 function treeline(){
  let seed=48831;
@@ -76,7 +106,7 @@ function treeline(){
 }
 
 let lastLanguage;
-ForestHunter.ui.shopArt={icon,artwork,prepare(root,en){
+ForestHunter.ui.shopArt={icon,artwork,gps:assets.gps,prepare(root,en){
   if(lastLanguage!==en){buildArt(en);lastLanguage=en}
   if(!root.firstChild)root.innerHTML=treeline();
 }};

@@ -95,7 +95,7 @@ window.__combatQA={
       return y;
     };
     launchRocket(ray,origin,260,false,7,520);
-    for(let i=0;i<10&&rockets.length;i++)advanceRockets(.01);
+    for(let i=0;i<=Math.ceil(rocketLifetime*100)&&rockets.length;i++)advanceRockets(.01);
     FX.update(.14);checkRocketParticles();
     const marked=()=>near.every(({a,j})=>a[j+1]<-90)&&unchanged(around);
     const bottom=measure(true),count=ground.children.length;
@@ -115,7 +115,7 @@ window.__combatQA={
       const next=traceShot(ray,6,true,true,false,true);
       if(next.obstacle?.kind!=='ground'||Math.abs(next.obstacle.point.y-previous)>.0001)throw Error('Rocket missed crater floor');
       launchRocket(ray,origin,260,false,7,520);
-      for(let i=0;i<10&&rockets.length;i++)advanceRockets(.01);
+      for(let i=0;i<=Math.ceil(rocketLifetime*100)&&rockets.length;i++)advanceRockets(.01);
       FX.update(.14);checkRocketParticles();
       const y=measure(),change=previous-y;
       if(rockets.length||!(change>.09&&change<step)||ground.children.length!==count)throw Error('Crater growth '+change);
@@ -177,7 +177,7 @@ window.__combatQA={
     const hit=traceShot(rc,6,true,true,false,true);
     if(hit.first.type!=='obstacle'||hit.obstacle.receiver!==impact)throw Error('Missing trunk');
     launchRocket(rc,rc.ray.origin,260,false,7,520);
-    for(let i=0;i<20&&rockets.length;i++)advanceRockets(.01);
+    for(let i=0;i<=Math.ceil(rocketLifetime*100)&&rockets.length;i++)advanceRockets(.01);
     FX.update(.02);
   };
   const fires=()=>scene.children.filter(m=>m.visible&&m.name==='grom-fire').map(m=>m.position.y-m.scale.y*.25-base);
@@ -251,7 +251,7 @@ window.__combatQA={
     if(firstObstacleHit(rc.ray,first.distance-.02,true,true))throw Error('Premature hit');
     const others=new Set(scene.children);
     launchRocket(rc,from,260,false,7,520);
-    for(let i=0;i<10&&rockets.length;i++)advanceRockets(.01);
+    for(let i=0;i<=Math.ceil(rocketLifetime*100)&&rockets.length;i++)advanceRockets(.01);
     const parts=scene.children.filter(m=>m.name==='tree-log'&&!others.has(m));
     if(parent.parent||parts.length!==2)throw Error('Fallen trunk did not split into two halves');
     parts.forEach(m=>supported(m,false));
@@ -311,7 +311,7 @@ window.__combatQA={
   doorProof.closedAngle=site.door.angle;
   const wasBlocked=isBlocked(doorway);
   launchRocket(ray,origin,260,false,7,520);
-  for(let i=0;i<20&&rockets.length;i++)advanceRockets(.01);
+  for(let i=0;i<=Math.ceil(rocketLifetime*100)&&rockets.length;i++)advanceRockets(.01);
   FX.update(.1);
   const fire=scene.children.find(m=>m.visible&&m.name==='grom-fire');
   const ruins=FX.ruins[0],parts=ruins?.root.userData.parts;

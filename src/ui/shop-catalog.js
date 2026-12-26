@@ -114,7 +114,8 @@ function createShopCatalog(api){
     if(kind==='health')return tr('Аптечка','Medkit');
     const g=G.GEAR[t];
     if(!g.weapon)return text('gear.'+t);
-    return (g.mode==='fast'?tr('Перезарядка','Fast reload'):tr('Магазин','Magazine'))+' · '+short(g.weapon);
+    const label=g.mode==='fast'?tr('Перезарядка','Fast reload'):g.mode==='large'?tr('Магазин','Magazine'):text('gear.'+g.mode);
+    return label+' · '+short(g.weapon);
   }
   function offer(it,n=1){
     return selling()?api.currentSaleOffer(it.kind,it.type,n):G.stockOffer(P,inventory,it.kind,it.type,n);
@@ -144,6 +145,7 @@ function createShopCatalog(api){
       if(['all','weapon'].includes(category))for(const t of weaponTypes)add('weapon',t);
       if(['all','ammo'].includes(category))for(const t of ammoTypes)add('ammo',t);
       if(['all','health'].includes(category))add('health','medkit');
+      if(category==='weapon')add('gear','gps');
       if(category==='gear')for(const t of Object.keys(G.GEAR))add('gear',t);
     }
     if(sort.value==='name')result.sort((a,b)=>a.name.localeCompare(b.name,api.language()));
@@ -153,7 +155,24 @@ function createShopCatalog(api){
 
   function weaponStats(t){
     const base=W[t],gun=owned(t);
-    return gun?{...base,mag:gun.magazine,reload:gun.reload}:base;
+    return gun?{...base,mag:gun.magazine,reload:gun.reload,dmg:gun.dmg,rof:gun.rof,blastRadius:gun.blastRadius}:base;
+  }
+  function benefit(gear){
+    const base=W[gear.weapon],s=G.moduleStats(base,gear.mode);
+    const pct=k=>Math.round(100*Math.abs(1-s[k]/base[k]))+'%';
+    switch(gear.mode){
+      case 'fast':case 'winch':return ['reset',sec(s.reload),tr('Перезарядка','Reload')];
+      case 'large':return ['mag',units(s.magazine),tr('Ёмкость','Capacity')];
+      case 'choke':case 'precision':return ['target','−'+pct('spread'),tr('Разброс','Spread')];
+      case 'brake':return ['target','−'+Math.round(100*(1-s.recoilScale))+'%',tr('Подброс прицела','Muzzle rise')];
+      case 'power':return ['target',base.dmg+' → '+s.dmg,tr('Урон','Damage')];
+      case 'rapid':return ['rate','+'+pct('rof'),tr('Темп огня','Fire rate')];
+      case 'buck':return ['target','8 → '+s.pellets,tr('Дробин за выстрел','Pellets per shot')];
+      case 'string':return ['rate',s.boltSpeed+tr(' м/с',' m/s'),tr('Скорость стрелы','Bolt speed')];
+      case 'burst':return ['target',s.blastRadius+tr(' м',' m'),tr('Радиус взрыва','Blast radius')];
+      case 'fuse':return ['reset',sec(s.armTime),tr('Взведение','Arming time')];
+      case 'spring':return ['reset',sec(s.lifetime),tr('Срок действия','Duration')];
+    }
   }
   function fact(it){
     const t=it.type,w=W[t],gear=G.GEAR[t];
@@ -162,11 +181,12 @@ function createShopCatalog(api){
     if(it.kind==='health'||t==='vest')return icon('life')+'+'+it.base.amount+' HP';
     if(it.kind==='gear'){
       if(t==='shells')return icon('mag')+gear.amount+tr(' выстрелов',' shots');
-      const mod=G.magazineStats(W[gear.weapon],gear.mode);
-      return gear.mode==='fast'?icon('reset')+sec(mod.reload):icon('mag')+units(mod.magazine);
+      if(t==='gps')return icon('pin')+tr('Карта','Map');
+      const [glyph,value]=benefit(gear);
+      return icon(glyph)+value;
     }
     if(t==='trap')return icon('target')+tr('Удержание','Restraint');
-    return icon('target')+w.dmg+(t==='shotgun'?' × 8':'')+'<i></i>'+
+    return icon('target')+weaponStats(t).dmg+(t==='shotgun'?' × '+(owned(t)?.pellets??8):'')+'<i></i>'+
       (t==='mine'?icon('rate')+dec(w.blastRadius)+tr(' м',' m'):icon('mag')+weaponStats(t).mag);
   }
   function reasonFor(it,o){
@@ -311,10 +331,31 @@ function createShopCatalog(api){
     }
     if(t==='vest')return [categoryName(k),text('gear.vest.info'),line(tr('Здоровье','Health'),Math.ceil(P.hp)+' / '+P.maxHp+' HP')];
     if(t==='shells')return [categoryName(k),text('gear.shells.info',{count:P.hunt.shells}),line(tr('В упаковке','Per pack'),gear.amount)];
-    const mod=G.magazineStats(W[gear.weapon],gear.mode);
-    const note=(gear.mode==='fast'?tr('Ускоряет перезарядку.','Faster reload.'):tr('Увеличивает магазин и время перезарядки.','Larger magazine with a slower reload.'))+
-      tr(' Заменяет установленный модуль.',' Replaces the installed module.');
-    return [categoryName(k),note,line(categoryName('weapon'),labels[gear.weapon])+line(tr('Магазин','Magazine'),mod.magazine)+line(tr('Перезарядка','Reload'),sec(mod.reload))];
+    if(t==='gps')return [categoryName(k),tr('Карта местности и компас. После покупки выберите GPS колёсиком в конце списка оружия.','Map and compass. After purchase, scroll to the GPS at the end of the weapon bar.'),
+      line(tr('Сменить режим','Switch mode'),tr('ЛКМ','LMB'))+line(tr('Выбрать цель','Select target'),tr('ПКМ','RMB'))];
+    const [,value,label]=benefit(gear),gun=owned(gear.weapon),current=gun?.[gear.slot];
+    const moduleNotes={
+      fast:tr('Быстрее меняет стандартный магазин.','Reload the standard magazine faster.'),
+      large:tr('Больше патронов, но перезарядка дольше.','More rounds with a slower reload.'),
+      precision:tr('Более кучные попадания на дальней дистанции.','Tighter groups at long range.'),
+      choke:tr('Сужает осыпь дроби для дальнего выстрела.','Tightens the pellet pattern at range.'),
+      brake:tr('Удерживать цель при повторных выстрелах проще.','Stay on target for follow-up shots.'),
+      rapid:tr('Повышает темп стрельбы со штатным уроном.','Fire faster with standard damage.'),
+      power:tr('Больше урона, темп стрельбы ниже на 10%.','More damage at a 10% lower fire rate.'),
+      buck:tr('Две дополнительные дробины без расхода второго патрона.','Two extra pellets per shell.'),
+      string:tr('Стрела летит быстрее, нужно меньше упреждения.','Faster bolts need less lead.'),
+      winch:tr('Сокращает время натяжения тетивы.','Draw the string more quickly.'),
+      burst:tr('Увеличивает зону поражения ракеты с 7 до 9 м.','Extends the blast radius from 7 to 9 m.'),
+      fuse:tr('Новые мины быстрее встают на боевой взвод.','New mines arm faster.'),
+      spring:tr('Новые капканы работают вдвое дольше.','New traps last twice as long.')
+    };
+    let rows=line(categoryName('weapon'),labels[gear.weapon])+line(label,value);
+    if(gear.mode==='large'||gear.mode==='fast'){
+      const mod=G.magazineStats(W[gear.weapon],gear.mode);
+      rows+=gear.mode==='large'?line(tr('Перезарядка','Reload'),sec(mod.reload)):line(tr('Ёмкость','Capacity'),mod.magazine);
+    }
+    if(current&&current!==gear.mode)rows+=line(tr('Заменит','Replaces'),text('gear.'+current));
+    return [categoryName(k),moduleNotes[gear.mode],rows];
   }
   function stepper(n,max,key=''){
     const button=d=>'<button aria-label="'+text(d<0?'shopLess':'shopMore')+'" data-go="step" data-delta="'+d+'" '+
@@ -354,7 +395,7 @@ function createShopCatalog(api){
     const [cap,note,table]=description(it,o,qty);
     const old=isSale?0:G.shopOffer(P,k,t).price;
     const reason=reasonFor(it,o),gear=G.GEAR[t];
-    const title=k==='gear'&&gear.weapon?(gear.mode==='fast'?tr('Быстрая перезарядка','Fast reload'):tr('Увеличенный магазин','Extended magazine')):it.name;
+    const title=k==='gear'&&gear.weapon?text('gear.'+gear.mode):it.name;
     const has=reason==='shopOwned'||reason==='gear.installed'||reason==='shopFullHealth';
     const message=reason==='shopNoMoney'?tr('Не хватает '+money(total-P.cash),'Need '+money(total-P.cash)+' more'):
       reason==='shopRequiresWeapon'?tr('Нужно оружие · ','Requires ')+labels[gear?.weapon||t]:reason?text(reason):

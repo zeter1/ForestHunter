@@ -141,6 +141,34 @@ for(let mask=0;mask<64;mask++){
   for(let i=0;i<3;i++)shop.applyGear(p,'shells',weapons);
   assert.equal(offer('shells').available,false);
 }
+{
+  const catalog=Object.entries(shop.GEAR);
+  assert.equal(catalog.length,36);
+  const p={...player,weapons:player.weapons.map(w=>({...w,curAmmo:w.mag,totalAmmo:w.ammo})),cash:25000,hunt:make(),shopReputation:0};
+  const stock=shop.createShopStock(1),offer=type=>shop.stockOffer(p,stock,'gear',type);
+  const plan=(...types)=>shop.shopPurchasePlan(p,stock,types.map(type=>({kind:'gear',quantity:1,price:offer(type).price,type})),1);
+  assert.equal(plan('brake-pistol','precision-pistol').ok,false);
+  assert.equal(plan('rapid-pistol','power-pistol').ok,false);
+  assert.equal(plan('power-pistol','large-pistol','brake-pistol','precision-rifle','gps').ok,true);
+  assert.equal(offer('gps').price,200);
+  for(const [type,gear] of catalog){
+    assert.ok(plan(type).ok,type);
+    shop.applyGear(p,type,weapons);
+    if(type!=='shells')assert.equal(offer(type).available,false,type);
+    if(gear.weapon)assert.equal(p.weapons.find(w=>w.type===gear.weapon)[gear.slot],gear.mode);
+  }
+  assert.equal(p.hunt.gps,true);
+  const byType=type=>p.weapons.find(w=>w.type===type);
+  const smg=byType('smg');
+  assert.deepEqual([smg.dmg,smg.rof,smg.spread,smg.recoilScale,smg.magazine],[28,11*.9,weapons.smg.spread,.55,45]);
+  shop.applyGear(p,'precision-smg',weapons);
+  shop.applyGear(p,'rapid-smg',weapons);
+  assert.deepEqual([smg.dmg,smg.rof,smg.spread,smg.recoilScale,smg.magazine],[22,11*1.2,weapons.smg.spread*.6,1,45]);
+  shop.applyGear(p,'choke-shotgun',weapons);
+  assert.deepEqual([byType('shotgun').spread,byType('shotgun').recoilScale,byType('shotgun').pellets],[weapons.shotgun.spread*.55,1,10]);
+  assert.deepEqual([byType('crossbow').boltSpeed,byType('crossbow').reload,byType('bazooka').blastRadius,
+    byType('mine').armTime,byType('trap').lifetime],[140,2.1,9,.55,210]);
+}
 const shots=(level,skill)=>{
   const b=rollBoarStats(false,null,1+.16*(level-1),{enemyHp:1,enemySpeed:1,enemyDmg:1},random);
   b.variantKey='normal';

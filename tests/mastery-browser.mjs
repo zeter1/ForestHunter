@@ -192,7 +192,7 @@ export async function runMastery(browser,url,out){
     await shot('pause');await page.locator('#resume-btn').click();await active();
     assert.equal(await call('store'),true);
     await page.locator('[data-category="gear"]').click();
-    assert.equal(await page.locator('[data-item^="gear:"]').count(),12);
+    assert.equal(await page.locator('[data-item^="gear:"]').count(),36);
     await shot('gear');
     const buy=async type=>{
       await page.locator('[data-item="gear:'+type+'"]').click();

@@ -26,7 +26,7 @@ body{font-size:medium}
 #breath div{grid-column:2/4;height:5px;background:#ffffff30}
 #breath i{display:block;height:100%;background:currentColor;transform-origin:left}
 .hud-top,.hud-bottom{position:absolute;z-index:16;font:1rem/1.25 "Segoe UI",Arial,sans-serif}
-.hud-top svg,.hud-bottom svg:not(:where(#nav-arrow svg)){display:block;width:1em;height:1em;flex:none;fill:currentColor}
+.hud-top svg,.hud-bottom svg{display:block;width:1em;height:1em;flex:none;fill:currentColor}
 .hud-top{top:var(--gutter);filter:drop-shadow(0 3px 6px #0e150e28)}
 .hud-left{left:var(--pad);width:18rem;display:grid;gap:.44rem}
 .hud-right{right:var(--pad);width:16.55rem}
@@ -86,8 +86,8 @@ body{font-size:medium}
 #hud.combat .objective b{color:var(--gold)}
 
 /* Keep the three readouts aligned even when secondary text disappears. */
-.hud-bottom{inset:auto var(--pad) var(--gutter);display:grid;grid-template-columns:1fr minmax(0,min(47rem,48vw)) 1fr;align-items:center;gap:2.2vw}
-.health,#ammo-block{color:var(--paper);text-shadow:0 2px 6px #000b;filter:drop-shadow(0 1px 3px #0006);margin-bottom:1.55rem;position:relative}
+.hud-bottom{inset:auto var(--pad) var(--gutter);display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:1.1rem .8rem}
+.health,#ammo-block{color:var(--paper);text-shadow:0 2px 6px #000b;filter:drop-shadow(0 1px 3px #0006);position:relative}
 .health{width:16.5rem;max-width:100%;display:flex;flex-direction:column;gap:.45rem}
 .lifeReadout{display:flex;align-items:center;gap:.66rem}
 #hud .lifeReadout>svg{height:2.04rem;width:2.04rem;color:var(--health)}
@@ -106,7 +106,7 @@ body{font-size:medium}
 #armor-text,#deployable-status{position:absolute;bottom:calc(100% + .55rem);left:0;width:max-content;max-width:100%;display:none;background:#0d1915d9;color:#b1e3ff;font-size:.85rem;font-weight:650;padding:.28rem .52rem}
 #deployable-status{color:var(--paper);border-left:2px solid var(--gold)}
 .health.armored #deployable-status{bottom:calc(100% + 2.45rem)}
-.belt{display:grid;position:relative;gap:.86rem}
+.belt{display:grid;position:relative;grid-row:2;grid-column:1;gap:.65rem;width:min(39rem,38vw)}
 #wslots{display:flex;gap:.35rem;align-items:end;justify-content:center;filter:drop-shadow(0 3px 4px #0004)}
 .slot{
   flex:1;min-width:0;position:relative;height:4rem;
@@ -121,17 +121,20 @@ body{font-size:medium}
 .slot.active .snum{color:#17201a;font-weight:700}
 .slot.active .slotBody:after{content:"";background:#76501d85;height:3px;position:absolute;left:15%;right:15%;bottom:3px}
 .slot.active:before{content:"";position:absolute;left:50%;transform:translateX(-50%);top:-.64rem;border-left:.38rem solid transparent;border-right:.38rem solid transparent;border-top:.33rem solid #ffe6a4}
+#gps-slot img{height:88%;width:150%;max-width:none;flex:none;margin:0}
+.gps-view #ammo-block .stock,.gps-view #reload-hint,.gps-view #reload-wrap{display:none}
+.gps-view #hud .belt,.gps-view #hud .hints{visibility:visible}
 .slot.locked{opacity:.68;--inner:#0d1712dc}
 #hud .slotBody svg{display:none}
 #hud .locked svg{display:block;color:#a8b4a6;margin-top:.25rem}
 .locked img{display:none}
-.hints{display:flex;gap:1.55rem;align-items:center;justify-content:center;font:550 .79rem/1 "Segoe UI",sans-serif;color:#f6f7ec;text-shadow:0 1px 3px #000,0 1px 5px #000}
+.hints{display:flex;gap:1.55rem;align-items:center;justify-content:flex-start;font:550 .79rem/1 "Segoe UI",sans-serif;color:#f6f7ec;text-shadow:0 1px 3px #000,0 1px 5px #000}
 .hints span{display:inline-flex;align-items:center;gap:.34rem}
 .hints b{font-weight:inherit}
 .hints i{margin:0 -.17rem;font-weight:350;font-style:normal}
 .hud-bottom kbd{font:600 .76rem/1.2 "Segoe UI",sans-serif;letter-spacing:.02em;border:1px solid #dfe4d2a3;color:var(--paper);border-radius:3px;padding:.05rem .32rem;background:#0a100dc9;box-shadow:0 1px 0 #f4eddd55}
 .combat .hints,.taiga-aim #wslots,.taiga-aim .hints,.sobol-aim .belt,.sobol-reload .belt,.sobol-inspect .belt,.sled-action .belt,.sled-view .hints{visibility:hidden}
-#ammo-block{display:flex;justify-self:end;align-items:center;justify-content:end;gap:1.14rem;text-align:right}
+#ammo-block{display:flex;grid-column:2;grid-row:2;align-self:center;justify-self:end;align-items:center;justify-content:end;gap:1.14rem;text-align:right}
 .detail{display:flex;flex-direction:column;gap:.2rem;align-items:end}
 #wname{font-size:1.54rem;line-height:1.2;letter-spacing:.058em}
 .taiga-aim #wname::before{content:attr(data-power);color:var(--gold);margin-right:.52rem;font-size:.95rem}
@@ -148,17 +151,13 @@ body{font-size:medium}
 #reload-wrap{display:none;min-width:10rem;flex-direction:column;align-items:flex-end;letter-spacing:.05rem}
 #reload-track{width:100%;height:5px;background:#ffffff36}
 #reload-fill{height:100%;width:0;background:var(--gold)}
-#nav-panel{display:none;position:fixed;right:var(--pad);top:calc(var(--gutter) + 8.5rem);width:180px;padding:10px 11px;background:linear-gradient(155deg,#24382aef,#101d16f5);border:1px solid #857346;border-radius:12px;box-shadow:0 6px 20px #0007;color:#e8e7d5;text-align:center;font-size:12px}
-.gps-fallback #nav-panel{display:block;visibility:visible}
 #hud #combo,#hud #event-feed{right:var(--pad);top:calc(var(--gutter) + 8rem);max-width:25vw;text-align:right}
 #hud #event-feed{top:calc(var(--gutter) + 10rem)}
-.gps-fallback #hud #combo{top:calc(var(--gutter) + 8rem + 265px)}
-.gps-fallback #hud #event-feed{top:calc(var(--gutter) + 10rem + 265px)}
 #hud #boss-wrap{width:min(420px,calc(100vw - 37rem - 2 * var(--pad)))}
 #hud #fps-indicator{z-index:17}
 
 @media(max-width:1310px){
-  .hud-bottom{grid-template-columns:1fr minmax(0,43vw) 1fr;gap:1.55vw}
+  .belt{width:40vw}
   #ammo-block{gap:.7rem}.stock{padding-left:.7rem}
   #wslots{gap:.25rem}.slot{height:3.42rem}.slot.active{height:3.74rem}
   #wstats{font-size:.84rem}
@@ -173,8 +172,8 @@ body{font-size:medium}
 @media(max-width:940px){
   .hud-bottom{grid-template-columns:1fr 1fr;gap:1.2rem .8rem;bottom:.9rem}
   .health,#ammo-block{margin-bottom:0}
-  .belt{grid-row:2;grid-column:1/-1;width:min(560px,100%);justify-self:center;gap:.45rem}
-  .hints{gap:1.55rem}
+  .belt{grid-column:1/-1;width:min(100%,max(345px,44vw));gap:.45rem}
+  .hints{gap:.7rem}
   #ammo-block{grid-column:2;grid-row:1}
   .slot{height:3.28rem}.slot.active{height:3.5rem}
   .hud-left{width:17rem}.hud-right{width:15.8rem}
@@ -193,7 +192,6 @@ body{font-size:medium}
   #hud{--pad:12px;--gutter:12px}
   .hud-left{width:calc(56vw - 15px);max-width:17rem}
   .hud-right{width:calc(44vw - 15px);max-width:15.8rem}
-  #nav-panel{max-width:calc(44vw - 15px);padding-inline:6px}
   .counter>div,.total>div{padding-inline:.42rem;gap:.28rem}
   .counter svg,.total svg{width:1rem;height:1rem}
   #kcount,#bcount,#score{font-size:.83rem;gap:.25rem}
@@ -237,7 +235,6 @@ body{font-size:medium}
   #score span,#cash-value{font-size:1rem}
   #score.large span,.large #cash-value{font-size:.9rem}
   #hud #boss-wrap{top:12rem}
-  .hints span:nth-child(3){display:none}
   #hud #event-feed{max-width:42vw}
   #wstats{overflow-wrap:anywhere}
 }
@@ -248,12 +245,8 @@ body{font-size:medium}
 }
 @media(max-height:570px){
   #hud{--gutter:10px}.hud-bottom{bottom:.9rem}
-  .hints,#enemy-legend,.quest .prize{display:none}.belt{gap:0}
+  #enemy-legend,.quest .prize{display:none}.belt{gap:.4rem}
   .health,#ammo-block{margin-bottom:0}.hud-left{gap:.28rem}
   .quest{padding-block:.5rem .62rem}
   .counter,.total{height:2.32rem}.rank{padding-block:.28rem}
-  #nav-panel{top:calc(var(--gutter) + 7rem);width:145px;padding:5px}
-  .nav-dial,#nav-panel #nav-hint{display:none}
-  .gps-fallback #hud #combo{top:calc(var(--gutter) + 7rem + 96px)}
-  .gps-fallback #hud #event-feed{top:calc(var(--gutter) + 9rem + 96px)}
 }

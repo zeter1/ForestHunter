@@ -1439,7 +1439,8 @@
           if(airborne&&frame.grounded)land=1;
           airborne=frame.grounded===false;
           land*=Math.exp(-dt*8);lift+=((airborne?.034:0)-lift)*blend;
-          rig.position.y+=scale*(free*((moving?.008:.004)*Math.sin(breath)-lift-.048*land+.118*inspect)+.137*motionReload-.037*present);
+          // Leave the flight path visible above the tube while seating a new round.
+          rig.position.y+=scale*(free*((moving?.008:.004)*Math.sin(breath)-lift-.048*land+.118*inspect)-.062*present);
           rig.position.x-=scale*(.088*motionReload+.196*inspect)*narrow;
           rig.position.z+=.055*kick-.056*motionReload-.16*inspect-.30*(1-narrow)*(1-aim)-(.125+.24*(1-narrow))*present;
           const wet=frame.wetness||0;

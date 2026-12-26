@@ -30,8 +30,8 @@
         'Hold the right mouse button to aim and click the left to fire. Headshots deal 1.8× damage.'),
       t('Когда кабан бросится вперёд, уйдите в сторону. Подойдите к припасам, чтобы подобрать их.',
         'Step sideways when a boar charges. Walk over supplies to collect them.'),
-      t('Откройте навигатор клавишей F3. В «Лесном арсенале» нажмите '+interact+' у прилавка, чтобы купить оружие или продать трофеи.',
-        'Press F3 to open the navigator. At the Forest Arsenal counter, press '+interact+' to buy weapons or sell trophies.')
+      t('В «Лесном арсенале» нажмите '+interact+' у прилавка, чтобы купить оружие или продать трофеи.',
+        'At the Forest Arsenal counter, press '+interact+' to buy weapons or sell trophies.')
     ])el(start,'li','',text);
     function section(icon,ru,eng,tag=''){
       const d=el(book,'details','guide-chapter');
@@ -56,9 +56,9 @@
     control(keys,t('Выбрать оружие','Switch weapon'),t('1–9 / колесо','1–9 / wheel'));
     control(keys,t('Дверь, торговля, снять капкан','Door, trade, retrieve trap'),interact);
     if(!menu.keyAction('KeyV'))control(keys,t('Осмотреть снаряжение в покое','Inspect gear while idle'),'V');
-    control(keys,t('Показать или убрать навигатор','Show or stow navigator'),'F3');
-    control(keys,t('Выбрать магазин или лагерь','Select shop or camp'),'F2 / Shift+F2');
-    control(keys,t('Упрощённая навигация','Compact navigation'),'Shift+F3');
+    control(keys,t('Выбрать купленный GPS','Select purchased GPS'),t('Колесо','Wheel'));
+    control(keys,t('GPS · карта или компас','GPS · map or compass'),t('ЛКМ','LMB'));
+    control(keys,t('GPS · магазин и лагеря','GPS · shop and camps'),t('ПКМ','RMB'));
     control(keys,t('Пауза и продолжение','Pause and resume'),'Esc');
     control(keys,t('Выбрать приём','Pick a skill'),t('1–3 / стрелки и Enter','1–3 / arrows and Enter'));
     el(keys,'p','',t('Клавиши движения, бега, прыжка и перезарядки можно сменить в «Управлении». Если назначить E на другое действие, взаимодействие перейдёт на F4.',
@@ -156,8 +156,8 @@
     info(shop,t('Трофеи и репутация','Trophies and reputation'),
       t('За каждого добытого зверя вы получаете трофей. Продавайте их, чтобы заработать деньги и скидку до 5%. За первый особый трофей дают боеприпасы. Продажа трофея Альфы не отнимает мастерство.',
         'Each kill earns a trophy. Sell trophies for cash and a discount of up to 5%. The first special trophy gives bonus ammo. Selling Alpha’s trophy preserves mastery.'));
-    info(shop,t('Модули оружия','Weapon modules'),t('Выберите быструю перезарядку или увеличенный магазин. Второй модуль заменяет первый. При переходе на меньшую ёмкость лишние патроны уходят в запас.',
-      'Choose faster reloads or a larger magazine. Installing a module replaces the old one. Spare rounds return to reserve when switching to a smaller magazine.'));
+    info(shop,t('Полевой GPS','Field GPS'),t('Купите GPS в мастерской или в разделе оружия. Прокрутите колесо до конца списка. Карта показывает ваше положение, вход в магазин и костры.','Buy the GPS under Workshop or Weapons. Scroll to the last slot. The map shows your position, the shop entrance and campfires.'));
+    info(shop,t('Модули оружия','Weapon modules'),t('Сочетайте улучшения разных частей оружия. Если модуль заменит уже установленный, в карточке будет указано его название. Лишние патроны переходят в запас.','Combine upgrades for different weapon parts. The card names any module being replaced. Excess rounds return to reserve.'));
     info(shop,t('Защита и взрывные патроны','Protection and explosive rounds'),
       t('Жилет один раз за охоту прибавляет '+GEAR.vest.amount+' HP к здоровью и его пределу. В упаковке '+GEAR.shells.amount+' взрывных выстрелов, запас до 18. У дробовика только один взрыв на залп.',
         'A vest adds '+GEAR.vest.amount+' current and maximum HP once per hunt. An explosive pack covers '+GEAR.shells.amount+' shots, up to 18 in reserve. A shotgun volley causes one explosion.'));

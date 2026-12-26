@@ -37,7 +37,7 @@ function qaSpawn(kind,center,forced){
  qaCenter(center);const before=boars.length;gamePaused=false;
  const run=qaForce(forced,()=>kind==='boss'?spawnBoss():kind==='initial'?spawnInitialBoars():spawnBoar());
  gamePaused=true;const created=boars.slice(before).map(b=>{const p=b.mesh.position;return {key:b.variantKey,p:p.toArray(),gap:qaClearance(p,b.isBoss?1.25:.8),distance:Math.hypot(p.x-center.x,p.z-center.z),supportError:p.y-qaGroundY(p)};});
- return {created,calls:run.calls,ms:run.ms,pending:bossSpawnPending,active:bossActive,at:bossSpawnAt,now:runSeconds};
+ return {created,center:center.toArray(),calls:run.calls,ms:run.ms,pending:bossSpawnPending,active:bossActive,at:bossSpawnAt,now:runSeconds};
 }
 let qaTree=null,qaMargin=null;
 window.__spawnQA={
@@ -148,8 +148,16 @@ window.__spawnQA={
  writeFileSync(join(out,'spawn-integrity.json'),JSON.stringify(results,null,2));
  const violations=[];
  function check(ok,label){if(!ok)violations.push(label);}
- for(const [kind,min,max] of [['normal',45,110],['boss',50,72],['initial',32,54],['margin',50,72],['boundary',45,110],['occupied',45,110]]){
+ for(const [kind,min,max] of [['normal',45,185],['boss',50,72],['initial',32,185],['margin',50,72],['boundary',45,110],['occupied',45,185]]){
   const r=results[kind];check(r.created.length===(kind==='initial'?3:1),kind+' count');
+  if(kind==='initial'||kind==='normal'||kind==='occupied'){
+   const near=Math.hypot(r.center[0],r.center[2]+25)<75;
+   for(const b of r.created){
+    const shopDistance=Math.hypot(b.p[0],b.p[2]+25);
+    check(near?(shopDistance>=115&&b.distance>=90)||(shopDistance>=34&&shopDistance<75&&b.distance<=(kind==='initial'?54:80))
+      :shopDistance>=85&&b.distance>=45&&b.distance<=110,kind+' forest distribution');
+   }
+  }
   for(const b of r.created)check(b.gap.gap>=-1e-8&&b.distance>=min-1e-8&&b.distance<=max+1e-8&&Math.abs(b.supportError)<=1e-5,kind+' placement '+JSON.stringify(b));
  }
  check(results.occupied.separation.every(s=>s>=6-1e-8),'occupied separation');

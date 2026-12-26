@@ -2,7 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const root=path.resolve(__dirname,'..');
 module.exports=async function check({launchBrowser,getContextOptionsWithHeaders},{
-  source=f=>path.join(root,f),out,full=true
+  source=f=>path.join(root,f),out,full=true,scenario
 }={}){
   assert.ok(path.isAbsolute(out));
   const browser=await launchBrowser('chromium',{headless:true,chromiumSandbox:true,args:['--enable-webgl','--mute-audio']});
@@ -31,7 +31,8 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
       if(f!=='src/game/runtime.js')return r.fulfill({path:source(f)});
       const js=fs.readFileSync(source(f),'utf8').replace(/\r/g,'');
       assert.equal(js.split('init();\n}').length,2);
-      return r.fulfill({contentType:'application/javascript',body:js.replace('init();\n}','init();\n('+probe.toString()+')();\n}')});
+      const extra=scenario?'('+scenario.probe.toString()+')();':'';
+      return r.fulfill({contentType:'application/javascript',body:js.replace('init();\n}',()=>'init();\n('+probe.toString()+')();\n'+extra+'\n}')});
     });
     function probe(){
       const p=playerObj.position,natural=clock.getDelta.bind(clock);
@@ -198,6 +199,10 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
       await page.waitForFunction(n=>coastQA.frame()>=n+3,await call('frame'));
       await page.screenshot({path:path.join(out,name+'.png')});
     };
+    if(scenario){
+      await scenario.check({page,call,snap,info,out});
+      assert.deepEqual(errors,[]);assert.deepEqual(missing,[]);return;
+    }
     const firstView=await call('view',197,0,-1.05,-.16,'day','cloudy');
     const cold=await call('frames',20);
     console.log('Initial coast, max frame ms',Math.max(...cold.times));
@@ -246,7 +251,7 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
         assert.ok(row.shallow&&row.hits>=6&&row.worst<1e-5&&deep.underwater&&deep.bar&&deep.air<8&&deep.air>0);
         assert.ok(!back.underwater&&!back.bar&&back.hp===100&&back.air===8&&Math.max(Math.abs(back.x),Math.abs(back.z))<197);
       }
-      assert.ok(Math.abs(limit[0][1]-206)<1e-5&&Math.abs(limit[1][1]-240)<1e-5&&Math.abs(animal-1/9)<1e-6);
+      assert.ok(Math.abs(limit[0][1]-206)<1e-5&&Math.abs(limit[1][1]-240)<1e-5&&animal===1);
       const winter=await call('winterTest');
       console.log('Freeze/thaw',winter.before.air,winter.frozen.air,winter.checks.length,winter.shot,winter.thawed.air);
       assert.ok(winter.before.underwater&&winter.before.air<8&&winter.frozen.air===8&&!winter.frozen.bar&&!winter.frozen.underwater);
@@ -276,7 +281,9 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
       assert.ok(dry.hp===100&&dry.air===8&&!dry.underwater&&!dry.bar);
       console.log('Keyboard, pause and recovery OK');
       await call('protect',true);await call('view',236,0,-1.53,.1);
-      assert.equal((await call('tick',170,.1)).hp,100);
+      const empty=await call('tick',80,.1);
+      assert.equal(empty.shown,'0%');assert.equal(empty.hp,95);
+      assert.equal((await call('tick',8,.1)).hp,85);
       await call('protect',false);await call('reset');
       const bench={};
       for(const q of ['ultra','medium']){
@@ -298,8 +305,8 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
       const low=await call('tick',79,.1);
       assert.equal(low.hp,100);assert.ok(low.bar&&low.air<.2);
       await snap('low-air');
-      assert.equal((await call('tick',10,.1)).hp,80);
-      const drowned=await call('tick',32,.1);
+      assert.equal((await call('tick',10,.1)).hp,85);
+      const drowned=await call('tick',68,.1);
       assert.ok(drowned.over&&drowned.hp===0);
       await call('live',true);
       await page.locator('#death-screen').waitFor({state:'visible',timeout:12000});

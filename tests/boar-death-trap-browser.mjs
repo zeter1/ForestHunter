@@ -216,7 +216,7 @@ window.__deathTrapQA=()=>{
   // Even an exceptionally high HP direct target must fragment before splash.
   launcher.hp=launcher.maxHp=100000;
   launchRocket(new THREE.Raycaster(origin,direction),origin,launcher.hp/2,false,7,520);
-  for(let i=0;i<8&&rockets.length;i++)advanceRockets(1/120);
+  for(let i=0;i<=Math.ceil(rocketLifetime*120)&&rockets.length;i++)advanceRockets(1/120);
   if(launcher.hp!==0||!launcher.dead)throw Error('Direct impact must be lethal');
   const direct=verify(launcher,'bazooka-direct',direction);
   const fires=scene.children.filter(m=>m.visible&&m.name==='grom-fire');
@@ -230,7 +230,7 @@ window.__deathTrapQA=()=>{
     const start=target.mesh.localToWorld(new THREE.Vector3(3.2,.9,0));
     const axis=target.mesh.localToWorld(new THREE.Vector3(0,.9,0)).sub(start).normalize();
     launchRocket(new THREE.Raycaster(start,axis),start,1,false,7,1);
-    for(let i=0;i<12&&rockets.length;i++)advanceRockets(1/120);
+    for(let i=0;i<=Math.ceil(rocketLifetime*120)&&rockets.length;i++)advanceRockets(1/120);
     if(!target.dead||!target.deathFragments||!target.lastHitMeta.rocketDirection)
       throw Error('Direct impact failed for '+key);
     FX.blast.forgetPieces(target.deathFragments.pieces);hide(target);

@@ -251,6 +251,14 @@
 ns.buildArsenal=(T,g,weaponModel)=>{
     const p=palette(T),assemble=library(T,p),roof=assemble('roof'),details=assemble('details');
     roof.name='shop-roof-gable';
+    // Local dimensions of the three overlapping roofs in build-arsenal.py.
+    // The bronze window awnings are part of the shell, outside the roof batch.
+    roof.userData.rainRoof={
+      back:-7.424,
+      main:{half:7.66,front:4.424,lip:4.16,peak:6.69},
+      awning:{half:7.075,front:5.412,lip:3.61,peak:3.93},
+      entrance:{half:3.73,back:1.638,front:6.014,lip:3.96,peak:6.32}
+    };
     Object.assign(g.userData,{shopProfile:'armorer',shopStockLabels:new Map(),detailBatches:[details],detailVisible:true});
     g.add(assemble('shell'),assemble('floor'),assemble('joinery'),roof,details);
     function pane(parent,x,y,z,w,h){

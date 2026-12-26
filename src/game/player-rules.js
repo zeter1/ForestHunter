@@ -36,11 +36,17 @@
       state.tick=0;
       return false;
     }
-    const used=Math.min(state.air,dt);
-    state.air-=used;
-    state.tick+=dt-used;
-    if(state.tick<.8-1e-8)return false;
-    state.tick=Math.max(0,state.tick-.8);
+    if(dt<=0)return false;
+    if(state.air>0){
+      state.air-=dt;
+      if(state.air>1e-8)return false;
+      state.tick=Math.max(0,-state.air);
+      state.air=0;
+      return true;
+    }
+    state.tick+=dt;
+    if(state.tick<.4-1e-8)return false;
+    state.tick=Math.max(0,state.tick-.4);
     return true;
   }
   function wadingSpeed(speed,depth){

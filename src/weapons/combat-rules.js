@@ -8,6 +8,15 @@
   'use strict';
   const clamp=(value,min,max)=>Math.min(max,Math.max(min,value));
 
+  // Closed-form travel keeps the launch and coast independent of the render rate.
+  // The island spans 400 m plus the beaches. The fail-safe lies beyond
+  // even a corner-to-corner shot, inside the camera's 800 m far plane.
+  const rocketLifetime=6;
+  function rocketTravel(t){
+    const boost=.30,burn=Math.min(t,boost),coast=Math.max(0,t-boost);
+    return 110*burn+20*burn*burn/boost+150*coast/(1+.03*coast);
+  }
+  function rocketDrop(t){return 4.905*Math.max(0,t-1.25)**2;}
   function createWeapon(def){
     return {...def,curAmmo:def.mag,baseMag:def.mag,magazine:def.mag,totalAmmo:def.ammo,lastShot:0,reloading:false,reloadLeft:0,reloadDuration:0,model:null};
   }
@@ -166,5 +175,5 @@
     return !corpse&&(target?.dead||target?.dying||target?.removed||prop?.exploded);
   }
 
-  return {sledContact,returnSled,processPelletContacts,isStalePelletContact,reloadCueNames,createWeapon,requiresAim,weaponFireGate,computeShotDamage,rollShotDamage,shotSpread,beginReloadState,finishReloadState,reloadProgress,stepReloadFrame,deployableLimit,deployableTriggerRadius,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate};
+  return {rocketLifetime,rocketTravel,rocketDrop,sledContact,returnSled,processPelletContacts,isStalePelletContact,reloadCueNames,createWeapon,requiresAim,weaponFireGate,computeShotDamage,rollShotDamage,shotSpread,beginReloadState,finishReloadState,reloadProgress,stepReloadFrame,deployableLimit,deployableTriggerRadius,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate};
 });

@@ -98,11 +98,22 @@
 
   // Per-vertex rejection leaves the exterior visible through open doors.
   const shelter=`
-    uniform vec4 shopRoof;
+    uniform vec4 shopOrigin,shopMain,shopAwning,shopEntrance;
+    uniform float entranceBack;
     uniform vec4 fieldRoof[2],fieldExtent[2];
-    uniform float eaves;
     float exposed(vec3 p){
-      if(p.y<eaves&&all(lessThan(abs(p.xz-shopRoof.xy),shopRoof.zw)))return 0.;
+      vec3 local=p-shopOrigin.xyz;
+      float x=abs(local.x),z=local.z;
+      if(z>shopOrigin.w&&x<shopMain.x){
+        float depth=shopMain.y-shopOrigin.w;
+        float slope=abs(2.*(z-shopOrigin.w)/depth-1.);
+        if(z<shopMain.y&&local.y<mix(shopMain.w,shopMain.z,slope))return 0.;
+        if(x<shopAwning.x&&z<shopAwning.y){
+          float t=clamp((z-shopMain.y)/(shopAwning.y-shopMain.y),0.,1.);
+          if(local.y<mix(shopAwning.w,shopAwning.z+.07,t))return 0.;
+        }
+        if(x<shopEntrance.x&&z>entranceBack&&z<shopEntrance.y&&local.y<mix(shopEntrance.w,shopEntrance.z,x/shopEntrance.x))return 0.;
+      }
       for(int i=0;i<2;i++){
         vec4 r=fieldRoof[i],e=fieldExtent[i];
         vec2 d=p.xz-r.xy;
@@ -119,18 +130,24 @@
       wxWater:{value:0},wxRain:{value:0},wxCoverSnow:{value:0},wxSnow:{value:0},
       wxHaze:{value:0},wxTint:{value:new T.Vector3(1,1,1)},wxFall:{value:0},
       wxDetail:{value:0},wxReflect:{value:1},wxBreeze:{value:new T.Vector2(1,.38)},
-      shopRoof:{value:new T.Vector4()},fieldRoof:{value:[new T.Vector4(),new T.Vector4()]},
-      fieldExtent:{value:[new T.Vector4(),new T.Vector4()]},eaves:{value:0}
+      shopOrigin:{value:new T.Vector4()},shopMain:{value:new T.Vector4()},
+      shopAwning:{value:new T.Vector4()},shopEntrance:{value:new T.Vector4()},entranceBack:{value:0},
+      fieldRoof:{value:[new T.Vector4(),new T.Vector4()]},fieldExtent:{value:[new T.Vector4(),new T.Vector4()]}
     };
-    const shelters=scene.children.filter(g=>g.userData.roof&&g.userData.field);
+    const shelters=scene.children.filter(g=>g.userData.rainRoof&&g.userData.field);
     const station=shop();
-    if(station){
-      const b=station.roofBounds;
-      uniforms.shopRoof.value.set((b.min.x+b.max.x)/2,(b.min.z+b.max.z)/2,(b.max.x-b.min.x)/2,(b.max.z-b.min.z)/2);
-      uniforms.eaves.value=b.max.y;
+    const shopRoof=station?.roof.group.userData.rainRoof;
+    if(shopRoof){
+      const {back,main,awning,entrance}=shopRoof;
+      uniforms.shopOrigin.value.set(station.x,station.base,station.z,back);
+      const section=r=>new T.Vector4(r.half,r.front,r.lip,r.peak);
+      uniforms.shopMain.value=section(main);
+      uniforms.shopAwning.value=section(awning);
+      uniforms.shopEntrance.value=section(entrance);
+      uniforms.entranceBack.value=entrance.back;
     }
     function shelterAt(p){
-      if(!shop())uniforms.eaves.value=-1e3;
+      if(shopRoof)uniforms.shopMain.value.x=shop()?shopRoof.main.half:0;
       let closest=null,next=null,first=24*24,second=first;
       for(const g of shelters){
         if(!g.parent||!g.visible)continue;
@@ -142,14 +159,17 @@
       for(let i=0;i<2;i++){
         const g=i?next:closest,e=uniforms.fieldExtent.value[i];
         if(!g){e.set(1,0,-1e3,0);continue;}
-        const [w,d,y,rise=0]=g.userData.roof;
+        const [w,d,y,rise]=g.userData.rainRoof;
         uniforms.fieldRoof.value[i].set(g.position.x,g.position.z,Math.cos(g.rotation.y),Math.sin(g.rotation.y));
         e.set(w,d,g.position.y+y,rise);
       }
     }
     function covered(x,z){
-      const a=uniforms.shopRoof.value;
-      if(uniforms.eaves.value>0&&Math.abs(x-a.x)<a.z&&Math.abs(z-a.y)<a.w)return true;
+      if(uniforms.shopMain.value.x>0){
+        const {back,main,awning,entrance}=shopRoof;
+        const dx=Math.abs(x-station.x),dz=z-station.z;
+        if(dz>back&&dx<main.half&&dz<(dx<entrance.half?entrance.front:dx<awning.half?awning.front:main.front))return true;
+      }
       for(let i=0;i<2;i++){
         const r=uniforms.fieldRoof.value[i],e=uniforms.fieldExtent.value[i],dx=x-r.x,dz=z-r.y;
         if(Math.abs(dx*r.z-dz*r.w)<e.x&&Math.abs(dx*r.w+dz*r.z)<e.y)return true;
@@ -270,7 +290,7 @@
     const roofMaterials=new Map();
     function outdoorCopy(material){
       if(!roofMaterials.has(material)){
-        const copy=material.clone();dress(copy,'solid');roofMaterials.set(material,copy);
+        const copy=material.clone();dress(copy,'roof');roofMaterials.set(material,copy);
       }
       return roofMaterials.get(material);
     }
@@ -303,10 +323,12 @@
           p.y=mod(p.y-weatherTime*(14.+size*7.),18.)-2.5;
           p.xz=mod(p.xz+18.+weatherFlow*3.-modelMatrix[3].xz,36.)-18.;
           float lengthScale=(.14+.26*size)*(.52+.55*wxRain);
-          p+=tip*lengthScale*vec3(-wxBreeze.x*weatherWind*.48,1.,-wxBreeze.y*weatherWind*.48);
+          vec3 streak=lengthScale*vec3(-wxBreeze.x*weatherWind*.48,1.,-wxBreeze.y*weatherWind*.48);
+          vec3 start=p+modelMatrix[3].xyz;
+          p+=tip*streak;
           vec4 mv=modelViewMatrix*vec4(p,1.);
           float d=length(mv.xyz);
-          fade=exposed((modelMatrix*vec4(p,1.)).xyz)*smoothstep(.85,2.7,d)*(1.-smoothstep(10.,21.,d))
+          fade=exposed(start)*exposed(start+streak)*smoothstep(.85,2.7,d)*(1.-smoothstep(10.,21.,d))
             *smoothstep(-2.5,-1.7,p.y)*(.24+.40*size)*(1.-.73*tip);
           gl_Position=projectionMatrix*mv;
         }`,
@@ -425,13 +447,25 @@
             opacity*=exposed(p);
             scale*=.59+.19*sin(angle*1.9);
           }else{
-            p.y-=age*age*scale;
-            opacity*=wxRain;
-            scale=.021;
+            // A bead hangs briefly, falls under gravity and turns into an impact ring.
+            float t=weatherTime-wxSeed.w-.11,fallTime=sqrt(scale/4.905);
+            float f=clamp(t/fallTime,0.,1.);
+            p.y-=f*f*scale;
+            opacity=wxRain*smoothstep(-.11,0.,t);
+            if(t>=fallTime){
+              age=clamp((t-fallTime)/.23,0.,1.);
+              kind=0.;
+              p.xz+=coord*(.025+age*.115);
+              opacity*=1.-age;
+              gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+              return;
+            }
+            scale=.014+.005*sin(angle);
+            scale*=.78+.22*f;
           }
           mv=viewMatrix*vec4(p,1.);
           vec2 corner=kind>5.5&&kind<6.5?mat2(c,s,-s,c)*vec2(coord.x*(.62+.38*cos(angle*2.)),coord.y):coord;
-          mv.xy+=corner*vec2(scale,scale*(kind>6.5?3.5:1.));
+          mv.xy+=corner*vec2(scale,scale*(kind>6.5?1.2+age*2.7:1.));
         }
         if(age>=1.)opacity=0.;
         gl_Position=projectionMatrix*mv;
@@ -484,7 +518,38 @@
       emit(isPlayer?1:2,x,h+.018,z,isPlayer?8:3,angle,isPlayer?.155:.103);
       if(!reduced)emit(4,x,h+.08,z,.4,angle+Math.PI,.083);
     }
-    let detail=0,reduced=false,drip=0,nextBreath=0;
+    let detail=0,reduced=false,drip=0,nextBreath=0,roofDrops=0;
+    function dripEdges(p,dt,rainAmount){
+      const nearShop=uniforms.shopMain.value.x>0&&Math.abs(p.x-station.x)<16&&Math.abs(p.z-station.z)<16;
+      const extent=uniforms.fieldExtent.value,roofs=uniforms.fieldRoof.value;
+      if(!nearShop&&extent[0].z<-900)return;
+      roofDrops+=dt*rainAmount*(nearShop?20:9)*detail;
+      for(let j=Math.min(10,Math.floor(roofDrops));j>0;j--){
+        const side=random()<.5?-1:1,along=random()*2-1;
+        let x,y,z;
+        if(nearShop){
+          // Only the lowest exposed gutter sheds water to the ground.
+          // The entrance ridge projects beyond both window awnings.
+          const {main,awning,entrance,back}=shopRoof;
+          const span=main.half-.04;
+          let dx=along*span,edge=back,lip=main.lip;
+          if(side>0){
+            dx=(along<0?-1:1)*(entrance.half+Math.abs(along)*(span-entrance.half));
+            const r=Math.abs(dx)<awning.half?awning:main;
+            edge=r.front;lip=r.lip;
+          }
+          x=station.x+dx;z=station.z+edge+side*.002;y=station.base+lip;
+        }else{
+          const i=extent[1].z>-900&&random()<.33?1:0,r=roofs[i],e=extent[i];
+          const u=side*(e.x+.025),v=along*e.y;
+          x=r.x+u*r.z+v*r.w;z=r.y-u*r.w+v*r.z;y=e.z;
+        }
+        if((x-p.x)**2+(z-p.z)**2>13**2||covered(x,z))continue;
+        const h=y-groundHeight(x,z)-.014;
+        if(h>.12)emit(7,x,y,z,.34+Math.sqrt(h/4.905),random()*6.28,h);
+      }
+      roofDrops%=1;
+    }
     function update({dt,p,actors,yaw,rank,motion,rainAmount,snow,haze,cover,water,tint,fall,reflection,windX,windZ}){
       detail=rank;reduced=motion;
       shelterAt(p);
@@ -506,6 +571,7 @@
       draw(mist,haze>.01?[0,18,32,48][detail]:0);
       if(dt>0&&detail>0){
         if(!reduced){
+          if(rainAmount>.01)dripEdges(p,dt,rainAmount);
           const frequency=rainAmount*[0,36,68,95][detail]+fall*2.3;
           drip+=frequency*dt;
           for(let j=Math.min(12,Math.floor(drip));j>0;j--){
@@ -518,10 +584,6 @@
             }else{
               emit(0,x,y,z,.42,0,.8);
               emit(3,x,y,z,.24,random()*6.28,.034);
-              if(station&&shop()&&Math.abs(p.z-station.z)<14&&Math.abs(p.x-station.x)<14&&random()<.34){
-                const b=station.roofBounds,side=random()<.5?b.max.z:b.min.z;
-                emit(7,b.min.x+random()*(b.max.x-b.min.x),station.top,side,.85,0,station.top-station.base);
-              }
             }
           }
           drip%=1;

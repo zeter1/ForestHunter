@@ -156,7 +156,7 @@ function renderSettings(){
 if(settings.parentElement===body)$('settings-storage').append(settings);
 body.innerHTML='<p>Изменения применяются сразу и сохраняются в браузере.</p>';
 body.insertAdjacentHTML('beforeend','<fieldset class="hunt-assistance"><legend>Помощь в охоте</legend>'+
- checkbox('invulnerable','Бессмертие')+
+ checkbox('invulnerable','Бессмертие (кроме утопления)')+
  checkbox('stopBoars','Остановить кабанов')+
  checkbox('unlimitedArsenal','Всё оружие с бесконечными патронами')+
  checkbox('sobolAutoReload','Автоперезарядка пистолета при ∞',true)+'</fieldset>');
@@ -172,7 +172,7 @@ body.querySelector('.fullscreen-btn').addEventListener('click',api.fullscreen);
 api.updateFullscreen();
 }
 function renderControls(){
-body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9 / колесо'],['Дверь / торговля',keyAction('KeyE')?'F4':'E'],['Навигатор: сменить цель','F2'],['Навигатор: поднять / убрать','F3'],['Навигатор: лагеря','Shift+F2'],['Навигатор: облегчённый HUD','Shift+F3'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–3 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
+body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9 / колесо'],['Дверь / торговля',keyAction('KeyE')?'F4':'E'],['Купленный GPS','Колесо'],['GPS · карта / компас','ЛКМ'],['GPS · сменить цель','ПКМ'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–3 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
 }
 function history(){const h=readJson('forestHunterHistoryV2',[]);return Array.isArray(h)?h.filter(x=>x&&Number.isFinite(x.score)).slice(0,10):[];}
 function records(){const r=readJson('forestHunterDifficultyRecordsV2',{});return r&&typeof r==='object'?r:{};}

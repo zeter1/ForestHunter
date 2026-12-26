@@ -244,8 +244,6 @@ window.__shopQA={
  turn:angle=>{playerObj.rotation.y=angle;updateNavigator();},
  gpsExtra:()=>{P.hp=100;addWeapon('smg');menu.prefs.reduced=true;menu.prefs.language='en';applyGameLanguage('en');setQuality('medium');},
  gpsLow:()=>{setQuality('low');menu.prefs.reduced=false;menu.prefs.language='ru';applyGameLanguage('ru');},
- nav:()=>{updateNavigator();return {target:Number(document.getElementById('navigator').dataset.target),distance:document.getElementById('nav-distance').textContent,arrow:document.getElementById('nav-arrow').style.transform};},
- navFallback:()=>{const previous=navigatorTarget;try{navigatorTarget=999;updateNavigator();return Number(document.getElementById('navigator').dataset.target);}finally{navigatorTarget=previous;updateNavigator();}},
  kill:()=>{const b=new Boar(new THREE.Vector3(30,0,30),1,false,'normal');boars.push(b);b.takeDmg(b.hp,null);b.takeDmg(999999,null);},
  credit:()=>{for(let i=0;i<3;i++)registerKill({variant:ForestHunter.ai.BOAR_VARIANTS.normal,variantKey:'normal'});},
  snapshot:()=>({cash:P.cash,hp:P.hp,kills:P.kills,pickups:pickups.length,weapons:P.weapons.map(w=>w.type),reserve:P.weapons[0].totalAmmo,paused:gamePaused,shop:shopOpen,active:activeShop?.id||0,x:playerObj.position.x,z:playerObj.position.z,blocked:isBlocked(playerObj.position)}),
@@ -863,7 +861,7 @@ window.__shopQA={
   const initial=await qa('products');assert.equal(initial.length,1);assert.equal(initial[0].catalog.length,18);
   // The workshop shares stock and has no physical shelf labels.
   const workshop=await page.evaluate(()=>Object.keys(ForestHunter.game.GEAR).map(t=>'gear:'+t));
-  assert.equal(workshop.length,12);assert.deepEqual(Object.keys(initial[0].stock).sort(),[...initial[0].catalog,...workshop].sort());
+  assert.equal(workshop.length,36);assert.deepEqual(Object.keys(initial[0].stock).sort(),[...initial[0].catalog,...workshop].sort());
    const labels=await qa('islandLabelClearance');assert.equal(labels.length,3);
    for(const l of labels){assert.ok(l.clearance>.04,JSON.stringify(l));assert.ok(l.hits.every(Boolean),JSON.stringify(l));}
    console.log('Island label clearance PASS',JSON.stringify(labels));
@@ -1109,11 +1107,11 @@ window.__shopQA={
    await page.evaluate(id=>{const q=window.__shopQA;q.archQuality('low');q.archFar(id);},id);
    assert.equal((await read())[id-1].detailHidden,true);
    await page.evaluate(id=>{const q=window.__shopQA;q.archView(id,'interior');q.archQuality('low');},id);
-   assert.equal((await read())[id-1].detailVisible,true);assert.equal((await page.evaluate(()=>window.__shopQA.archLight())).visible,false);
+   assert.equal((await read())[id-1].detailVisible,true);assert.equal((await page.evaluate(()=>window.__shopQA.archLight())).visible,true);
    const light=await page.evaluate(id=>{const q=window.__shopQA;q.archQuality('medium');q.archView(id,'interior');return q.archLight();},id);
    assert.equal(light.visible,true);assert.equal(light.site,id);assert.deepEqual(light.actual,light.pos);
    await page.evaluate(id=>{const q=window.__shopQA;q.archView(id,'exterior');return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},id);
-   assert.equal((await page.evaluate(()=>window.__shopQA.archLight())).visible,false);
+   assert.deepEqual(await page.evaluate(()=>window.__shopQA.archLight()),light);
    if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'architecture-exterior-'+id+'.png'),timeout:60000,animations:'disabled'});
    await page.evaluate(id=>{const q=window.__shopQA;q.archView(id,'interior');return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));},id);
    if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'architecture-interior-'+id+'.png'),timeout:60000,animations:'disabled'});
@@ -1268,50 +1266,46 @@ window.__shopQA={
  if(!process.env.SHOP_DOORS_ONLY){
  assert.equal((await q()).pickups,0);
  assert.equal((await q()).shop,false);
- assert.equal(await page.locator('#navigator').isVisible(),true);
- assert.match(await page.locator('#shop-hud').textContent(),/^Деньги: 0/);
- await page.waitForTimeout(300);
- const nav=await page.evaluate(()=>window.__shopQA.nav());assert.equal(nav.target,1);assert.match(nav.distance,/\d+ /);assert.match(nav.arrow,/rotate/);
- await page.keyboard.press('F2');const first=await page.evaluate(()=>window.__shopQA.nav());await page.keyboard.press('F2');const second=await page.evaluate(()=>window.__shopQA.nav());assert.equal(first.target,1);assert.equal(second.target,1);
- assert.equal(await page.evaluate(()=>window.__shopQA.navFallback()),nav.target);assert.equal((await page.evaluate(()=>window.__shopQA.nav())).target,1);
+ assert.match(await page.locator('#cash-value').textContent(),/^0/);
  const gps=()=>page.evaluate(()=>window.__shopQA.gps());
- await page.keyboard.press('F3');await page.waitForFunction(()=>window.__shopQA.gps().amount===1);
- let device=await gps();assert.equal(device.visible,true);assert.equal(device.weapon,false);assert.ok(device.hand&&device.sleeve);assert.equal(device.screen.target,'Лесной арсенал');assert.ok(device.revision>0);
- const revision=device.revision;await page.evaluate(()=>window.__shopQA.turn(Math.PI/2));
- device=await gps();assert.equal(device.screen.heading,'270');assert.ok(device.revision>revision);
- const stableGps=await page.evaluate(()=>{const q=window.__shopQA,yaw=q.position().yaw;q.turn(yaw);const a=q.gps();q.turn(yaw);const b=q.gps();return {a:a.revision,b:b.revision,screen:b.screen,distance:document.getElementById('nav-distance').textContent,status:document.getElementById('nav-status').textContent,heading:document.getElementById('nav-heading').textContent};});
- assert.equal(stableGps.a,stableGps.b);assert.equal(stableGps.screen.distance,stableGps.distance);assert.equal(stableGps.screen.status,stableGps.status);assert.equal(stableGps.screen.heading+'°',stableGps.heading);
- await page.keyboard.press('Shift+F2');assert.match((await gps()).screen.target,/Лагерь 1/);
- await page.keyboard.press('F2');assert.equal((await gps()).screen.target,'Лесной арсенал');
- await page.evaluate(()=>window.__shopQA.turn(0));
- if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'gps-low.png'),timeout:60000,animations:'disabled'});
- await page.keyboard.press('F3');await page.waitForFunction(()=>window.__shopQA.gps().amount===0);assert.equal((await gps()).weapon,true);
- await page.keyboard.press('F3');await page.waitForFunction(()=>window.__shopQA.gps().visible);
- const ammo=(await gps()).ammo;
- await page.mouse.click(640,360);
- const dismissed=await gps();
- assert.equal(dismissed.visible,false);assert.equal(dismissed.weapon,true);assert.equal(dismissed.ammo,ammo);
- // The GPS dismiss click leaves the magazine full. Exercise a separate valid input before the reload check.
- await page.mouse.down({button:'right'});
- try{await page.mouse.click(640,360);}finally{await page.mouse.up({button:'right'});}
- assert.equal((await gps()).ammo,ammo-1);
- await page.keyboard.press('F3');await page.waitForFunction(()=>window.__shopQA.gps().visible);
- await page.keyboard.press('KeyR');await page.waitForFunction(()=>window.__shopQA.gps().reloading);assert.equal((await gps()).visible,false);
- await page.waitForFunction(()=>!window.__shopQA.gps().reloading);
- await page.keyboard.press('F3');await page.waitForFunction(()=>window.__shopQA.gps().visible);
- await page.keyboard.press('Escape');await page.waitForFunction(()=>window.__shopQA.snapshot().paused);assert.equal((await gps()).visible,false);
- await page.locator('#resume-btn').click();await page.waitForFunction(()=>!!document.pointerLockElement&&!window.__shopQA.snapshot().paused);
+ for(const key of ['F2','F3','Shift+F3'])await page.keyboard.press(key);
+ assert.equal((await gps()).visible,false);
+ assert.equal(await page.locator('#gps-slot').count(),0);
  if(process.env.SHOP_GPS_ONLY){
+  await page.evaluate(()=>{const q=window.__shopQA;q.credit();q.keeperView(1);});
+  await page.keyboard.press('KeyE');
+  await page.locator('[data-category="weapon"]').click();
+  await page.locator('[data-item="gear:gps"]').click();
+  await page.locator('button[data-kind=gear][data-type=gps]').click();
+  await page.locator('#shop-close').click();await page.waitForFunction(()=>!!document.pointerLockElement);
+  await page.evaluate(()=>window.__shopQA.view('exterior'));
+  const select=async()=>{
+    await page.keyboard.press('Digit1');await page.mouse.wheel(0,-100);
+    await page.waitForFunction(()=>window.__shopQA.gps().amount===1);
+    assert.equal((await gps()).screen.mode,'map');
+  };
+  await select();
+  const device=await gps();assert.ok(device.visible&&!device.weapon&&device.hand&&device.sleeve);
+  assert.equal(device.screen.target,'Лесной арсенал');assert.ok(device.revision>0);
+  const turned=await page.evaluate(()=>{
+    const q=window.__shopQA;q.turn(Math.PI/2);const a=q.gps();q.turn(Math.PI/2);
+    return {heading:a.screen.heading,revision:a.revision,stable:q.gps().revision===a.revision};
+  });
+  assert.equal(turned.heading,'270');assert.ok(turned.stable);
+  await page.mouse.click(640,360);assert.equal((await gps()).screen.mode,'compass');
+  await page.keyboard.press('KeyR');assert.equal((await gps()).ammo,device.ammo);assert.equal((await gps()).reloading,false);
+  await page.mouse.click(640,360,{button:'right'});assert.match((await gps()).screen.target,/Лагерь 1/);
+  for(let i=0;i<4;i++)await page.mouse.click(640,360,{button:'right'});
+  assert.equal((await gps()).screen.target,'Лесной арсенал');
+  await page.keyboard.press('Escape');await page.waitForFunction(()=>window.__shopQA.snapshot().paused);assert.equal((await gps()).visible,false);
+  await page.locator('#resume-btn').click();await page.waitForFunction(()=>!!document.pointerLockElement&&!window.__shopQA.snapshot().paused);
   await page.evaluate(()=>{window.__shopQA.view('exterior');window.__shopQA.gpsExtra();});
-  await page.keyboard.press('F3');await page.waitForFunction(()=>window.__shopQA.gps().amount===1);assert.equal((await gps()).screen.target,'Forest Arsenal');
+  await select();assert.equal((await gps()).screen.target,'Forest Arsenal');
   await page.screenshot({path:join(out,'gps-medium-en.png'),timeout:60000,animations:'disabled'});
   const pos=await q();await page.keyboard.down('KeyS');await page.waitForFunction(p=>Math.hypot(window.__shopQA.snapshot().x-p.x,window.__shopQA.snapshot().z-p.z)>.1,pos);await page.keyboard.up('KeyS');assert.equal((await gps()).visible,true);
-  await page.mouse.down({button:'right'});await page.waitForFunction(()=>!window.__shopQA.gps().visible);await page.mouse.up({button:'right'});assert.equal((await gps()).weapon,true);
-  await page.keyboard.press('F3');await page.waitForFunction(()=>window.__shopQA.gps().visible);await page.keyboard.press('Digit2');await page.waitForFunction(()=>!window.__shopQA.gps().visible);assert.equal((await gps()).weapon,true);
-  await page.keyboard.press('Shift+F3');assert.equal(await page.locator('#nav-distance').isVisible(),true);assert.equal((await gps()).visible,false);
-  await page.keyboard.press('Shift+F3');assert.equal(await page.locator('#nav-distance').isVisible(),false);
+  await page.keyboard.press('Digit2');await page.waitForFunction(()=>!window.__shopQA.gps().visible);assert.equal((await gps()).weapon,true);
   await page.evaluate(()=>window.__shopQA.gpsLow());
-  await page.keyboard.press('F3');await page.waitForFunction(()=>window.__shopQA.gps().amount===1);assert.equal((await gps()).screen.target,'Лесной арсенал');
+  await select();assert.equal((await gps()).screen.target,'Лесной арсенал');
   await page.screenshot({path:join(out,'gps-low-exterior.png'),timeout:60000,animations:'disabled'});
   assert.deepEqual(errors,[]);console.log('GPS focused browser PASS');
  }else{

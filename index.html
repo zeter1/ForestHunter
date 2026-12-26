@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.22-improved" data-revision="114">
+<meta name="game-version" content="2026.12.26-improved" data-revision="120">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{overflow:hidden;background:#000;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;user-select:none;}
@@ -243,6 +243,8 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
       <nav class="menu-nav" aria-label="Меню паузы">
         <button id="resume-btn" class="menu-btn primary" data-icon="play" type="button">Продолжить охоту <kbd class="arrow">Esc</kbd></button>
         <button type="button" class="menu-btn " data-action="settings" data-icon="settings"><span>Настройки</span><span class="arrow" aria-hidden="true">›</span></button><button type="button" class="menu-btn " data-action="controls" data-icon="keyboard"><span>Управление</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="about" data-icon="info"><span>Об игре</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="contacts" data-icon="mail"><span>Контакты разработчика</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn danger" data-action="restart" data-icon="restart" id="restart-btn"><span>Начать заново</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn danger" data-action="home" data-icon="home"><span>Главное меню</span><span class="arrow" aria-hidden="true">›</span></button>
       </nav>
@@ -370,10 +372,9 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
       <div class="slot locked" data-i="8"><div class="slotBody"><b class="snum">9</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
       </div>
       <div id="navigator">
-        <div id="nav-panel"><div class="nav-head"><span id="nav-title"></span><span id="nav-heading">000°</span></div><div class="nav-dial"><div id="nav-compass"><span class="nav-n">N</span><span class="nav-e">E</span><span class="nav-s">S</span><span class="nav-w">W</span></div><div id="nav-arrow"><svg viewBox="0 0 42 60" aria-hidden="true"><path d="M21 2 39 51 21 41 3 51Z" fill="#f3d183" stroke="#382d16" stroke-width="2"/><path d="M21 2 21 41 3 51Z" fill="#a68849"/></svg></div></div><strong id="nav-target"></strong><div id="nav-distance"></div><div id="nav-status"></div><div id="nav-hint"></div></div>
         <div class="hints">
-          <span><kbd>F3</kbd>GPS</span><span><kbd>F2</kbd><b id="hint-target"></b></span>
-          <span><kbd>Shift</kbd><i>+</i><kbd>F3</kbd>HUD</span><span><kbd>Esc</kbd><b id="esc-hint"></b></span>
+          <span><kbd id="wheel-hint"></kbd><b id="hint-target"></b></span>
+          <span><kbd>Esc</kbd><b id="esc-hint"></b></span>
         </div>
       </div>
     </div>
@@ -495,9 +496,6 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 <dialog id="shop-drawer"><button class="dismiss" data-go="hide" autofocus></button></dialog>
 </section>
 <style>
-.nav-head{display:flex;justify-content:space-between;font-size:10px;letter-spacing:1.5px;color:#c0c8ab}.nav-dial{position:relative;width:106px;height:106px;margin:6px auto;border:1px solid #718268;border-radius:50%;background:repeating-conic-gradient(#93a18580 0deg 1deg,transparent 1deg 15deg),radial-gradient(circle,#22372b 0 60%,#15251c 61%);overflow:hidden}
-#nav-compass{position:absolute;inset:0;border-radius:50%;font-size:10px;font-weight:700;color:#e1e9d4}#nav-compass span{position:absolute;display:block}.nav-n{top:3px;left:46px;color:#f2ca75}.nav-s{bottom:3px;left:47px}.nav-e{right:5px;top:45px}.nav-w{left:4px;top:45px}
-#nav-arrow{position:absolute;inset:24px 31px;transform-origin:center;filter:drop-shadow(0 2px 3px #000)}#nav-arrow svg{width:100%;height:100%}#nav-target{display:block;color:#f2d89e;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#nav-distance{font-size:23px;font-weight:800;font-variant-numeric:tabular-nums;margin:2px 0}#nav-status{color:#d9e7cd;font-size:11px}#nav-hint{margin-top:5px;color:#b5c3a9;font-size:10px}
 #shop-guide{position:absolute;z-index:19;top:65%;left:50%;transform:translate(-50%,-100%);width:min(760px,94vw);box-sizing:border-box;padding:10px 22px;border:1px solid #c49c59;border-left:3px solid #ffbd31;border-radius:6px;background:linear-gradient(115deg,#112a21f5,#0e1816f5);box-shadow:0 5px 25px #0e150960;color:#e9e5d3;text-align:center;pointer-events:none;font:500 clamp(14px,2vh,18px)/1.35 "Segoe UI",sans-serif}
 #shop-guide[hidden]{display:none}
 #shop-guide strong{display:block;color:#ffefc9;font-size:1.15em;margin-bottom:4px}
@@ -577,6 +575,7 @@ if(!window.THREE){
 <script src="src/weapons/geometry.js"></script>
 <script src="src/weapons/combat-rules.js"></script>
 <script src="src/audio/audio-system.js"></script>
+<script src="src/audio/field-sounds.js"></script>
 <script src="src/audio/shop-voice.js"></script>
 <script src="src/ui/dom-cache.js"></script>
 <script src="src/ui/game-locale.js"></script>

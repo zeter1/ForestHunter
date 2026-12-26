@@ -49,16 +49,25 @@
   function build(T,kind,variant){
     const rand=noise(837+variant*141),data=()=>({xyz:[],uv:[],rgb:[],ix:[],wind:[]});
     const body=data(),trim=data(),sections=[];
+    // CPU-only tags per vertex. A single batched shell can contain cloth, posts and stone.
+    const impactKinds=[],timbers=[];
+    let nextBeam=0,beamId=0;
     // Record contiguous ranges in the shared mesh, without making extra meshes
     // for intact models. Offsets and resting angles are in the object's own frame.
     function fracture(x,z,roll,pitch,delay=0,mode=''){
       sections.push({first:body.xyz.length/3,index:body.ix.length,x,z,roll,pitch,delay,mode});
     }
-    let dst=body,breeze=0,shade=1;
+    let dst=body,breeze=0,shade=1,rainRoof=null;
     const col=new T.Color(),origin=new T.Vector3(),axis=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3();
     function detail(fn){const prev=dst;dst=trim;fn();dst=prev;}
     function vertex(p,k,c,x,y,gain=1){
       const [tx,ty,w]=tiles[k],i=dst.xyz.length/3;
+      if(dst===body){
+        const fabric=k===fly||k===cloth&&kind==='tent';
+        impactKinds.push(fabric?'fabric':k===stone?'stone':k===iron||k===paint?'metal':
+          k===bark||k===birch?'bark':k===plank||k===slab||k===cut||k===shakes?'wood':null);
+        timbers.push(beamId);
+      }
       dst.xyz.push(...p);
       dst.uv.push((tx+12+(w-24)*x)/2048,1-(ty+12+(w-24)*y)/2048);
       col.setHex(c??colors[k]).convertSRGBToLinear();
@@ -70,7 +79,9 @@
         col.r+=.57*l*l;col.g+=.21*l*l;col.b+=.032*l*l;
       }
       dst.rgb.push(col.r*f,col.g*f,col.b*f);
-      dst.wind.push(breeze);
+      // Two linear weights let clipped bullet marks follow each triangle exactly.
+      const angle=p[2]*4.8+p[0]*2.7;
+      dst.wind.push(breeze?breeze*sin(angle):0,breeze?breeze*cos(angle):0);
       return i;
     }
     function quad(a,b,c,d,k,tint,amount=1){
@@ -80,6 +91,7 @@
     }
     // A bevelled board or a tapered round of timber with independent end grain.
     function beam(a,b,w,h,k=plank,c,n=0,taper=1,mitre=false){
+      beamId=dst===body&&(k===bark||k===birch||k===plank||k===slab)?++nextBeam:0;
       origin.fromArray(a);axis.fromArray(b).sub(origin);
       const len=axis.length();axis.normalize();
       if(Math.abs(axis.y)>.999)u.set(1,0,0);else u.set(axis.z,0,-axis.x).normalize();
@@ -119,7 +131,7 @@
         for(let i=0;i<steps;i++)vertex(end[i],endGrain?cut:k,endGrain?tint:c,.5+.49*xy[i][0],.5+.49*xy[i][1],k===plank?.69:1);
         for(let i=1;i<steps-1;i++)end===e?dst.ix.push(q,q+i,q+i+1):dst.ix.push(q,q+i+1,q+i);
       }
-      shade=shade0;
+      shade=shade0;beamId=0;
     }
     function rod(a,b,d,k=iron,c,n=8,t=1){beam(a,b,d,d,k,c,n,t);}
     function post(x,y,z,h,d,k=bark,c,n=9,t=1){rod([x,y,z],[x,y+h,z],d,k,c,n,t);}
@@ -139,12 +151,17 @@
     function geometry(part){
       if(!part.ix.length)return null;
       const g=new T.BufferGeometry();
-      for(const [name,a,size] of [['position',part.xyz,3],['uv',part.uv,2],['color',part.rgb,3],['flutter',part.wind,1]])
+      for(const [name,a,size] of [['position',part.xyz,3],['uv',part.uv,2],['color',part.rgb,3],['flutter',part.wind,2]])
         g.setAttribute(name,new T.Float32BufferAttribute(a,size));
       const cover={gazebo:2.39,cabin:2.36,warehouse:2.36,woodshed:2.13,dugout:2.12,tower:5.31,hide:2.19,feeder:1.26};
       const snow=new Uint8Array(part.xyz.length/3);
       for(let i=0;i<snow.length;i++)snow[i]=kind!=='campfire'&&part.xyz[3*i+1]>=(cover[kind]??-.1)?1:0;
       g.setAttribute('snowExposure',new T.BufferAttribute(snow,1));
+      if(rainRoof)g.userData.rainRoof=rainRoof;
+      if(part===body){
+        g.userData.impactKinds=impactKinds;
+        g.userData.timbers=Uint32Array.from(timbers);
+      }
       if(part===body&&sections.length)g.userData.sections=sections;
       g.setIndex(part.ix);g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
       return g;
@@ -297,6 +314,7 @@
       });
     }
     function roof(y,w,d,rise,broken=false){
+      if(!broken)rainRoof=[w*1.018,d,y+.11,rise];
       const peak=y+rise;
       for(const s of pair){
         const edge=s*w,end=broken&&s>0?-.3:d;
@@ -393,6 +411,7 @@
     function tent(){
       const canvas=[0xf1eddc,0xe5d1b2,0xd1e0cf,0xcdc6a9][variant%4];
       const peak=2.383,depth=1.734,w=1.722;
+      rainRoof=[w,depth,peak-2.013,2.013];
       const roofPoint=(s,t,f)=>[s*(w*t-.089*sin(t*PI)*sin(f*PI)),
         peak-2.013*t-sin(f*PI)*(.085*t+.043*t*sin(t*22))+.028*sin(f*38+t*4)*sin(t*PI),depth*(2*f-1)];
       for(const s of pair){
@@ -838,6 +857,7 @@
             box(s*1.06,1.077,1.229,.956,2.244,.258,bark);
           }
           fracture(.127,-.11,.07,.111,.085,'roof');
+          rainRoof=[3.782/2,3.244/2,2.417,0];
           box(0,2.276,0,3.782,.282,3.244,leaf);
           for(const s of pair)for(let j=0;j<5;j++){
             fracture(s*.318*j,.195*cos(j),-.362*j*s,.037,.018*j);
@@ -845,6 +865,7 @@
           }
         }else if(hide){
           fracture(.309,-.411,.06,.085,.092,'canvas');
+          rainRoof=[3.411/2,2.739/2,2.368,0];
           box(0,2.301,0,3.411,.133,2.739,cloth,0x596040);
           fracture(.285,.619,.044,1.437,.039);
           for(let j=0;j<27;j++){
@@ -970,17 +991,19 @@
   }
 
   function fieldKit(T){
-    const map=atlas(T),models=new Map(),phase={value:0},gust={value:0};
+    const map=atlas(T),models=new Map(),wave={value:new T.Vector2()};
+    let phase=0;
     const base=new T.MeshStandardMaterial({map,bumpMap:map,bumpScale:.013,roughness:.89,vertexColors:true,side:T.DoubleSide});
+    function flutterShader(shader){
+      shader.uniforms.campWave=wave;
+      shader.vertexShader='attribute vec2 flutter;uniform vec2 campWave;\n'+shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\ntransformed.y+=dot(flutter,campWave);');
+    }
     function finish(m){
       m.userData.field=true;ns.bindWetSurface(m,.75);
       m.customProgramCacheKey=()=> 'camp-cloth';
-      m.onBeforeCompile=shader=>{
-        shader.uniforms.campPhase=phase;shader.uniforms.campGust=gust;
-        shader.vertexShader='attribute float flutter;uniform float campPhase,campGust;\n'+shader.vertexShader.replace(
-          '#include <begin_vertex>',
-          '#include <begin_vertex>\ntransformed.y+=flutter*campGust*.045*sin(position.z*4.8+campPhase*3.4+position.x*2.7);');
-      };
+      m.onBeforeCompile=flutterShader;
       return m;
     }
     finish(base);
@@ -988,7 +1011,9 @@
       const key=kind+'-'+variant;
       if(!models.has(key))models.set(key,build(T,kind,variant));
       const [shell,details]=models.get(key),group=new T.Group();
+      group.userData.rainRoof=shell.userData.rainRoof;
       const mesh=new T.Mesh(shell,own?finish(base.clone()):base);
+      mesh.flutterShader=flutterShader;
       mesh.receiveShadow=true;mesh.userData.surfaceImpact=['tractor','car','barrel','tools','ammo'].includes(kind)?'metal':
         kind==='tent'?'fabric':kind==='well'?'stone':'wood';
       group.add(mesh);
@@ -998,7 +1023,10 @@
       }
       return group;
     }
-    return {model,base,wind(dt,speed){phase.value+=dt;gust.value=speed;}};
+    return {model,base,wind(dt,speed){
+      phase+=dt*3.4;
+      wave.value.set(Math.cos(phase),Math.sin(phase)).multiplyScalar(speed*.045);
+    }};
   }
   ns.fieldKit=fieldKit;
 })();

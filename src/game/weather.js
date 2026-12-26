@@ -75,9 +75,55 @@
       fx.dress(material,'ground');
     }
     const wave={value:new THREE.Vector3(0,0,10)};
-    const grassTouch={value:new THREE.Vector3(0,0,10)};
-    function brush(point){
-      if(grassTouch.value.z>.18)grassTouch.value.set(point.x,point.z,0);
+    // Store recent cuts in rest coordinates. Leaves sway with the wind, so a cut
+    // must not slide across the surface or shove the entire plant sideways.
+    const cuts={};
+    for(const kind of ['grass','branch'])cuts[kind]={
+      next:0,count:{value:0},centers:{value:Array.from({length:6},()=>new THREE.Vector3())}
+    };
+    function cutFoliage(kind,point){
+      const c=cuts[kind];
+      c.centers.value[c.next].copy(point);
+      c.next=(c.next+1)%c.centers.value.length;
+      c.count.value=Math.min(c.count.value+1,c.centers.value.length);
+    }
+    function clipped(kind,p){
+      const c=cuts[kind];
+      for(let i=0;i<c.count.value;i++){
+        const a=c.centers.value[i],dy=p.y-a.y;
+        if(kind==='branch'?p.distanceToSquared(a)<.009:
+          dy>-.027&&dy<.24&&(p.x-a.x)**2+(p.z-a.z)**2<.0064)return true;
+      }
+      return false;
+    }
+    function bindCuts(shader,kind){
+      const c=cuts[kind];
+      shader.uniforms.cutCenters=c.centers;
+      shader.uniforms.cutCount=c.count;
+      shader.vertexShader='varying vec3 restLeaf;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        #ifdef USE_INSTANCING
+          restLeaf=(modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+        #else
+          restLeaf=(modelMatrix*vec4(position,1.)).xyz;
+        #endif
+      `);
+      shader.fragmentShader='varying vec3 restLeaf;uniform vec3 cutCenters[6];uniform int cutCount;\n'+
+        shader.fragmentShader.replace('#include <color_fragment>',`
+          #include <color_fragment>
+          for(int i=0;i<6;i++){
+            if(i>=cutCount)break;
+            vec3 cut=restLeaf-cutCenters[i];
+            ${kind==='branch'?`
+              if(dot(cut,cut)<.009)discard;
+            `:`
+              if(dot(cut.xz,cut.xz)<.0064 && cut.y<.24 && cut.y>-.027){
+                float torn=fract(dot(floor(restLeaf.xz*130.),vec2(.73,.37)));
+                if(cut.y>-.027+.031*torn)discard;
+              }
+            `}
+          }
+        `);
     }
     function ripple(point){wave.value.set(point.x,point.z,0);}
     // Physical actor positions are read only. Pressure is visual and fades as
@@ -105,8 +151,8 @@
           shader.uniforms.walkers=feet;
           shader.vertexShader='uniform vec2 walkers[9];\n'+shader.vertexShader;
         }
-        shader.uniforms.wxBreeze=u.breeze;shader.uniforms.weatherTime=time;shader.uniforms.weatherWind=wind;shader.uniforms.blastWave=wave;shader.uniforms.grassTouch=grassTouch;
-        shader.vertexShader='uniform vec2 wxBreeze;uniform vec3 blastWave,grassTouch;uniform float weatherTime, weatherWind;\n'+shader.vertexShader;
+        shader.uniforms.wxBreeze=u.breeze;shader.uniforms.weatherTime=time;shader.uniforms.weatherWind=wind;shader.uniforms.blastWave=wave;
+        shader.vertexShader='uniform vec2 wxBreeze;uniform vec3 blastWave;uniform float weatherTime, weatherWind;\n'+shader.vertexShader;
         shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
           '#include <begin_vertex>\n#ifdef USE_INSTANCING\n'+
           'vec2 rootPos=(modelMatrix*instanceMatrix[3]).xz;'+
@@ -116,9 +162,6 @@
             vec2 along=vec2(dot(instanceMatrix[0].xz,wxBreeze),dot(instanceMatrix[2].xz,wxBreeze));
             transformed.xz+=along*sway*smoothstep(2.,11.,tip.y);
           `:'float phase=dot(rootPos,vec2(.17,.23));'+
-          'if(grassTouch.z<.3){vec2 away=rootPos-grassTouch.xy;float r=length(away);'+
-          'float sway=sin(grassTouch.z*21.)*(1.-smoothstep(.0,.30,grassTouch.z))*(1.-smoothstep(.1,.8,r));'+
-          'transformed.xz+=vec2(dot(instanceMatrix[0].xz,away),dot(instanceMatrix[2].xz,away))*max(0.,position.y)*sway*.46/max(r,.1);}'+
           (meadow?`
             float strength=0.;
             vec2 push=vec2(0.);
@@ -149,8 +192,9 @@
           'float amp=max(0.,position.y)*pulse;transformed.y-=abs(amp)*.74;'+
           'transformed.xz+=vec2(dot(instanceMatrix[0].xz,away),dot(instanceMatrix[2].xz,away))/max(.1,r)*amp;')+
           '}\n#endif');
+        if(meadow||canopy)bindCuts(shader,meadow?'grass':'branch');
       };
-      material.customProgramCacheKey=()=>priorKey+(canopy?'|weather-canopy-v3':'|weather-wind-v2');
+      material.customProgramCacheKey=()=>priorKey+(canopy?'|weather-canopy-v4':meadow?'|weather-blades-v3':'|weather-wind-v3');
     }
     function setTarget(name,seconds=12,override=true){
       if(!Object.hasOwn(WEATHER,name)||!Number.isFinite(seconds)||seconds<0)throw new RangeError('Invalid weather target');
@@ -236,7 +280,6 @@
       const selected=weatherQuality==='auto'?quality:weatherQuality;
       const profile=graphicsProfile(selected,level);
       const rank=Math.max(0,profile.rank-level);
-      grassTouch.value.z=reducedMotion||quality==='low'||level>=2?10:Math.min(10,grassTouch.value.z+dt);
       wave.value.z=reducedMotion||quality==='low'||level>=2?10:Math.min(10,wave.value.z+dt);
       let step=dt;
       if(!manual){
@@ -290,7 +333,7 @@
         advection:advection.value,rainVisible:drops.visible,rainPosition:drops.position.toArray(),windUniform:wind.value,
         groundRoughness:ground?.roughness,groundColor:ground?.color.getHex()};
     }
-    return {ripple,brush,bendGrass,windSpeed:()=>wind.value,configure,setTarget,update,budget,setGround,windMaterial,snapshot,
+    return {ripple,cutFoliage,clipped,bendGrass,windSpeed:()=>wind.value,configure,setTarget,update,budget,setGround,windMaterial,snapshot,
       get winter(){return season==='winter';},
       sound,powder:fx.powder,wetnessAmount:()=>wetness,rainAmount:()=>Math.min(1,current[1])};
   }

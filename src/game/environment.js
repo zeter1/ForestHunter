@@ -815,8 +815,16 @@
       };
       const vertex=(v,col,k,x=0,y=.5)=>{p.push(v.x,v.y,v.z);c.push(col[0]*k,col[1]*k,col[2]*k);uv.push(x,y);};
       const bark=pine?[.15,.077,.038]:[.105,.068,.039];
+      // Coarse bounds per bough, fine segments shared across all instances of this form.
+      const boughs=[];
+      function rememberTwig(a,b,r){
+        if(!boughs.length)return;
+        const limb=boughs[boughs.length-1];
+        limb.twigs.push({a,b,radiusSq:r*r});limb.bounds.expandByPoint(a).expandByPoint(b);
+      }
       let woodSegments=0,needles=0,shoots=0;
       function tube(a,b,r0,r1,sides=4,cap=true){
+        if(detail===2)rememberTwig(a,b,(r0+r1)*.5);
         const dir=b.clone().sub(a).normalize(),[u,v]=basis(dir),k=p.length/3;
         for(const [center,rad] of [[a,r0],[b,r1]])for(let i=0;i<sides;i++){
           const ang=i*2*Math.PI/sides;
@@ -853,6 +861,7 @@
           const mature=spin>(pine?3.47:young?3.16:2.86);
           const length=a.distanceTo(b)+girth*(mature?.29:.235);
           const w=Math.min(length*.50,girth*(mature?.37:.213));
+          rememberTwig(a,b,w*.61);
           const k=blades.length/3;
           for(let row=0;row<2;row++)for(let j=-1;j<2;j++){
             const point=a.clone().addScaledVector(dir,length*row)
@@ -924,7 +933,10 @@
       for(const {y,angle,t,size,dry} of limbs){
         const d=V(Math.cos(angle),0,Math.sin(angle)),side=V(-d.z,0,d.x),base=axis(y);
         bands.push({y,start:idx.length});
-        if(detail===2)joins.push({y,start:faces.length});
+        if(detail===2){
+          joins.push({y,start:faces.length});
+          boughs.push({bounds:new THREE.Box3(),twigs:[]});
+        }
         if(dry){
           const l=(.16+.44*rnd())*(pine?1.22:1),out=base.clone().addScaledVector(d,l).addScaledVector(up,-l*(.12+.54*rnd()));
           tube(base,out,.030,.009);
@@ -1001,6 +1013,10 @@
         g.sprigs.computeBoundingBox();
       }
       g.userData={forestVolume:true,kind,bands,woodSegments,needles,shoots,triangles:idx.length/3};
+      if(detail===2){
+        for(const limb of boughs)limb.bounds.expandByScalar(.24);
+        g.userData.boughs=boughs;
+      }
       return g;
     }
     function createCrownTiles(batch,batchIndex){
@@ -1035,6 +1051,8 @@
         const box=new THREE.Box3();
         for(let j=0;j<tile.records.length;j++){
           tile.records[j].tile=m;tile.records[j].tileIndex=j;
+          tile.records[j].crownBox=bounds.clone().applyMatrix4(tile.records[j].crown);
+          tile.records[j].crownInverse=tile.records[j].crown.clone().invert();
           const mat=tile.records[j].crown.clone(),e=mat.elements;
           e[12]-=tile.x;e[14]-=tile.z;m.setMatrixAt(j,mat);m.setColorAt(j,tile.records[j].tint);
           extent.union(box.copy(bounds).applyMatrix4(mat));
@@ -1333,6 +1351,70 @@
     function grassTileBounds(g){
       g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),Math.hypot(grassTileSize/2+1,grassTileSize/2+1,3));
     }
+    // Only the segment already travelled by a live bullet may disturb foliage.
+    // Narrow phase intersects actual grass cards and checks the alpha mask in their atlas.
+    const leafRay=new THREE.Raycaster(),leafHits=[],leafMatrix=new THREE.Matrix4();
+    const leafPoint=new THREE.Vector3(),leafEnd=new THREE.Vector3(),leafOrigin=new THREE.Vector3();
+    let leafProxy,grassAlpha;
+    function bladeVisible(uv,matrix){
+      if(!grassAlpha){
+        const c=grassMesh.material.map.image;
+        grassAlpha=c.getContext('2d').getImageData(0,0,c.width,c.height);
+      }
+      const {width,height,data}=grassAlpha;
+      const n=Math.floor(15.7*Math.abs(matrix[12])+6.8*Math.abs(matrix[14]))%4;
+      let u=uv.x,v=uv.y;
+      if(u>.02||v<.96){
+        u=(u+(n%2)*.5)%1;v=(v+(n>>1)*.5)%1;
+        if(u>.5&&v>.5&&Math.abs(matrix[5])<.865)u-=.5;
+        if(n>1)u=Math.floor(u*2)*.5+.5-u%.5;
+      }
+      return data[4*(Math.floor(u*width)+width*Math.floor((1-v)*height))+3]>38;
+    }
+    function foliageContact(ray,start,length){
+      if(start>80||length<.00001)return;
+      ray.at(start,leafOrigin);ray.at(start+length,leafEnd);
+      leafRay.set(leafOrigin,ray.direction);leafRay.far=length;
+      const x0=Math.min(leafOrigin.x,leafEnd.x),x1=Math.max(leafOrigin.x,leafEnd.x);
+      const z0=Math.min(leafOrigin.z,leafEnd.z),z1=Math.max(leafOrigin.z,leafEnd.z);
+      const y0=Math.min(leafOrigin.y,leafEnd.y),y1=Math.max(leafOrigin.y,leafEnd.y);
+      let kind;
+      for(const {mesh,x,z} of grassTiles){
+        if(!mesh.visible||!mesh.layers.mask||x<x0-14||x>x1+14||z<z0-14||z>z1+14)continue;
+        const a=mesh.instanceMatrix.array;
+        for(let i=0;i<mesh.count;i++){
+          const j=i*16,py=a[j+13],h=a[j+5];
+          if(py< -90||y0>py+.79*h||y1<py)continue;
+          const px=x+a[j+12],pz=z+a[j+14];
+          if(px<x0-1||px>x1+1||pz<z0-1||pz>z1+1)continue;
+          leafPoint.set(px,py+.39*h,pz);
+          if(leafRay.ray.distanceSqToPoint(leafPoint)>.38*(a[j]**2+a[j+2]**2)+.17*h*h)continue;
+          mesh.getMatrixAt(i,leafMatrix);
+          leafProxy??=new THREE.Mesh(mesh.geometry,mesh.material);
+          leafProxy.geometry=mesh.geometry;leafProxy.material=mesh.material;
+          leafProxy.matrixWorld.copy(leafMatrix);leafProxy.matrixWorld.elements[12]+=x;leafProxy.matrixWorld.elements[14]+=z;
+          leafHits.length=0;leafProxy.raycast(leafRay,leafHits);
+          for(const hit of leafHits)if(hit.distance<=leafRay.far&&bladeVisible(hit.uv,leafMatrix.elements)&&!weather.clipped('grass',hit.point)){
+            leafRay.far=hit.distance;kind='grass';
+          }
+        }
+      }
+      for(const batch of forestBatches)for(const rec of batch.records){
+        if(rec.stump||!rec.tile?.visible||rec.x<x0-5.5||rec.x>x1+5.5||rec.z<z0-5.5||rec.z>z1+5.5)continue;
+        if(!rec.crownBox?.intersectsBox(leafBounds.set(leafOrigin,leafOrigin).expandByPoint(leafEnd)))continue;
+        localShot.copy(leafRay.ray).applyMatrix4(rec.crownInverse);
+        for(const limb of rec.profiles[2].userData.boughs){
+          if(!localShot.intersectsBox(limb.bounds))continue;
+          for(const twig of limb.twigs){
+            if(localShot.distanceSqToSegment(twig.a,twig.b,leafPoint)>twig.radiusSq)continue;
+            const distance=leafPoint.applyMatrix4(rec.crown).distanceTo(leafOrigin);
+            if(distance<leafRay.far&&!weather.clipped('branch',leafPoint)){leafRay.far=distance;kind='branch';}
+          }
+        }
+      }
+      if(kind)return {kind,distance:start+leafRay.far,point:leafRay.ray.at(leafRay.far,new THREE.Vector3())};
+    }
+    const localShot=new THREE.Ray(),leafBounds=new THREE.Box3();
     function createGrassTiles(){
       const grid=.83,half=CFG.worldSize/2+8,tiles=new Map();
       const {sandDistance,SEA_LEVEL}=globalThis.ForestHunter.game;
@@ -1851,7 +1933,7 @@
       };
     }
 
-    return {splash:coastSplash,field:()=>field,pressGrass,scorchGround,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
+    return {splash:coastSplash,field:()=>field,chart:()=>habitat,foliageContact,pressGrass,scorchGround,overlapsScenery,removeInstance,fellTree,timberHit,strikeTimber,updateFallingTrees,navigationCamps:()=>campfires.map(c=>({x:c.position.x,z:c.position.z})),createWorld,groundHeight,groundHitDistance,createSkyEnvironment,initWeather,renderFrame,volumetric:()=>volumetric,postProcessing:()=>volumetric.postProcessing(),weather:()=>weather,updateEnvironmentVisuals,updateCampfires,applyVisualBudget,terrainDetail:()=>terrainDetail,vegetationSnapshot};
   }
 
   return {createEnvironmentSystem};

@@ -39,8 +39,8 @@ for(const x of [-1,1])for(const z of [-1,1]){
 for(const hz of [10,30,60,144]){
   const b=createBreath(),ticks=[];
   for(let i=1;i<=12*hz;i++)if(stepBreath(b,true,1/hz))ticks.push(i/hz);
-  assert.equal(ticks.length,5);
-  ticks.forEach((v,i)=>assert.ok(Math.abs(v-(8+.8*(i+1)))<1/hz+1e-8));
+  assert.equal(ticks.length,11);
+  ticks.forEach((v,i)=>assert.ok(Math.abs(v-(8+.4*i))<1/hz+1e-8));
   for(let i=0;i<3*hz;i++)assert.equal(stepBreath(b,false,1/hz),false);
   assert.deepEqual(b,createBreath());
 }

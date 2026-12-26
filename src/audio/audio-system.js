@@ -61,12 +61,74 @@
       gromOpen:{length:.13,cutoff:4100,endCutoff:690,noise:.22,pitch:370,endPitch:115,body:.1},
       gromSeat:{length:.16,cutoff:3300,endCutoff:685,noise:.22,pitch:550,endPitch:139,body:.09},
       gromCloth:{length:.2,cutoff:1700,endCutoff:390,noise:.10,pitch:145,endPitch:110,body:.008,attack:.036},
-      gromFlight:{length:.17,cutoff:1640,endCutoff:270,noise:.18,pitch:139,endPitch:74,body:.08,attack:.025},
+      gromFlight:{length:.43,cutoff:2040,endCutoff:590,noise:.23,pitch:145,endPitch:83,body:.065,attack:.068},
       rocketLaunch:{length:.25,cutoff:1950,endCutoff:380,noise:.44,pitch:142,endPitch:50,body:.26},
       rocketImpact:{length:.52,cutoff:860,endCutoff:95,noise:.54,pitch:94,endPitch:34,body:.31},
       rocketReady:{length:.095,cutoff:2900,endCutoff:1100,noise:.20,pitch:670,endPitch:380,body:.09}
     };
-    function initAudio(){try{audioCtx=new(window.AudioContext||window.webkitAudioContext)();audioMaster=audioCtx.createGain();audioMaster.gain.value=getVolume();audioMaster.connect(audioCtx.destination);effectsGain=audioCtx.createGain();interfaceGain=audioCtx.createGain();musicGain=audioCtx.createGain();for(const [g,k] of [[effectsGain,'effects'],[interfaceGain,'interface'],[musicGain,'music']]){g.gain.value=channels[k];g.connect(audioMaster);}}catch(e){}}
+    function initAudio(){try{audioCtx=new(window.AudioContext||window.webkitAudioContext)();audioMaster=audioCtx.createGain();audioMaster.gain.value=getVolume();audioMaster.connect(audioCtx.destination);effectsGain=audioCtx.createGain();interfaceGain=audioCtx.createGain();musicGain=audioCtx.createGain();for(const [g,k] of [[effectsGain,'effects'],[interfaceGain,'interface'],[musicGain,'music']]){g.gain.value=channels[k];g.connect(audioMaster);}
+      loadFieldSounds();
+    }catch(e){console.warn('Audio unavailable',e.name);}}
+    // Each cue uses a region, gain, optional speed and optional retained synthesis gain.
+    const fieldCues={
+      step:['step',1],boards:['boards',.86],sand:['sand',1],snow:['snow',1],iceStep:['snow',.67,1.22,.55],
+      wetStep:['step',.79,.83],wade:['wade',1],splash:['splash',1],bubble:['bubble',.78],drink:['drink',1],
+      hoof:['step',.88,1.3,.52],hoofWet:['wade',.85,1.22,.32],
+      boarSniff:['sniff',.92],grunt:['grunt',1,.84],boarRush:['rush',1,.95],boarBoss:['alpha',1,.91],
+      boss:['alpha',1.25,.78],boarHurt:['yelp',.88,.94],die:['die',.9,.76],
+      doorOpen:['open',.95],doorClose:['close',1],shopBell:['bell',1.12],trade:['coins',1.22],
+      doorThud:['thud',1],doorSplit:['thud',.93,1.13,.53],doorCrash:['break',1,1,.46],
+      ui:['ui',.92],pickup:['award',.86,1.26],levelup:['award',1.48,.93],hit:['hit',1.3,1,.4],
+      cloth:['cloth',1.25],equip:['equip',.86],empty:['empty',.69],
+      sobolLeather:['cloth',1.33],egerCloth:['cloth',1.11,.87],
+      sobolSeat:['seat',.83,1.2],rifleSeat:['seat',.93],smgSeat:['seat',.84,1.09],egerSeat:['seat',.93,.89],
+      rifleClose:['bolt',.83,1.22],sobolClose:['empty',.95,.87],smgClose:['empty',1.12,.75],
+      smgWood:['wood',.76],sobolBark:['wood',.85,.83],smgStone:['stone',1.05,1.18,.38],
+      pistol:['pistol',1,1,.46],pistolRoom:['pistol',.84,1.08,.64],
+      rifle:['rifle',.89,.94,.52],rifleRoom:['rifle',.79,1.03,.63],
+      smg:['pistol',.63,1.23,.57],smgRoom:['pistol',.57,1.29,.62],
+      sniper:['shotgun',1.09,1.08,.54],sniperRoom:['shotgun',.87,1.17,.65],shotgun:['shotgun',1,.85,.58]
+    };
+    const fallback={boards:'step',sand:'step',snow:'step',wetStep:'step',splash:'wade',drink:'pickup',
+      trade:'pickup',equip:'egerCloth',cloth:'egerCloth',doorOpen:'egerCloth',doorClose:'doorThud'};
+    let bank=null;
+    const takes=Object.create(null);
+    async function loadFieldSounds(){
+      const pack=audioNs.fieldSounds;
+      if(!pack?.regions||!audioCtx.decodeAudioData)return;
+      try{
+        const raw=atob(pack.data.replaceAll('_','/'));
+        const bytes=new Uint8Array(raw.length);
+        for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+        bank=await audioCtx.decodeAudioData(bytes.buffer);
+      }catch(error){console.warn('Field sounds unavailable',error.name);}
+    }
+    function validRegion(region){
+      return Array.isArray(region)&&Number.isFinite(region[0])&&region[0]>=0&&
+        Number.isFinite(region[1])&&region[1]>0&&region[0]+region[1]<=bank.duration;
+    }
+    function playField(key,output,t,gain,speed=1,cue=key,active=null){
+      if(!bank)return false;
+      const variants=audioNs.fieldSounds.regions[key];
+      if(!Array.isArray(variants)||!variants.length)return false;
+      const n=takes[cue]||0;
+      const region=variants[n%variants.length];
+      if(!validRegion(region))return false;
+      takes[cue]=n+1;
+      const [start,length]=region;
+      const src=audioCtx.createBufferSource(),amp=audioCtx.createGain();
+      src.buffer=bank;
+      src.playbackRate.value=speed*[1,.976,1.021,.991,1.014][n%5];
+      amp.gain.value=gain;
+      src.connect(amp);amp.connect(output);
+      if(active){
+        active.add(src);
+        src.onended=()=>active.delete(src);
+      }
+      src.start(t,start,length);
+      return true;
+    }
+
     const dialogue=new Map();
     let speaker=null,speechId=0;
     function stopKeeper(){
@@ -136,12 +198,20 @@
       if(!audioCtx)return;
       try{
         const t=audioCtx.currentTime;
-        const g=audioCtx.createGain();
+        let g=audioCtx.createGain();
         const bus=(type==='ui'?interfaceGain:effectsGain)||audioMaster||audioCtx.destination;
         if(pan&&audioCtx.createStereoPanner){
           const stereo=audioCtx.createStereoPanner();stereo.pan.value=Math.min(1,Math.max(-1,pan));
           g.connect(stereo);stereo.connect(bus);
         }else g.connect(bus);
+        const sample=fieldCues[type];
+        if(sample&&playField(sample[0],g,t,sample[1]*level,sample[2],type)){
+          // Keep the original transients and room reflections on their own gain node.
+          if(!sample[3])return;
+          const output=g;
+          g=audioCtx.createGain();g.connect(output);
+          level*=sample[3];
+        }else type=fallback[type]||type;
         if(Object.hasOwn(weaponCues,type)){
           g.gain.value=level;
           const pistol=type==='pistol'||type==='pistolRoom';
@@ -272,7 +342,7 @@
         } else if(type==='hit'){
           const o=audioCtx.createOscillator();
           o.type='triangle'; o.frequency.setValueAtTime(180,t); o.frequency.exponentialRampToValueAtTime(35,t+0.14);
-          g.gain.setValueAtTime(0.2,t); g.gain.exponentialRampToValueAtTime(0.01,t+0.14);
+          g.gain.setValueAtTime(0.2*level,t); g.gain.exponentialRampToValueAtTime(0.01,t+0.14);
           o.connect(g); o.start(); o.stop(t+0.15);
         } else if(Object.hasOwn(boarCues,type)){
           g.gain.value=level;
@@ -325,8 +395,39 @@
       const gust=layer('lowpass',390,0,.62),rain=layer('bandpass',3180,.97,.56);
       const shelter=layer('bandpass',675,1.77,1.4);
       const surf=layer('lowpass',920,2.52,.62),foam=layer('bandpass',2450,3.29,.74);
+      // Only run long loops while the corresponding weather / coast is audible.
+      const beds=new Map(),calls=new Set();
+      function bed(key,value,t){
+        if(!bank)return false;
+        let entry=beds.get(key);
+        if(!entry&&value>.001){
+          const region=audioNs.fieldSounds.regions[key]?.[0];
+          if(!validRegion(region))return false;
+          const [start,length]=region;
+          const src=ctx.createBufferSource(),amp=ctx.createGain();
+          src.buffer=bank;src.loop=true;src.loopStart=start;src.loopEnd=start+length;
+          amp.gain.value=0;src.connect(amp);amp.connect(bus);src.start(t,start);
+          entry={src,amp};beds.set(key,entry);
+        }
+        if(entry){
+          entry.amp.gain.setTargetAtTime(value,t,.12);
+          if(value<=.001){entry.src.stop(t+.62);beds.delete(key);}
+        }
+        return true;
+      }
+      function quiet(t){
+        bus.gain.setTargetAtTime(0,t,.025);
+        for(const src of calls)src.stop(t+.14);
+        calls.clear();
+        for(const {src,amp} of beds.values()){
+          amp.gain.setTargetAtTime(0,t,.025);src.stop(t+.14);
+        }
+        beds.clear();
+      }
+
       let callAt=ctx.currentTime+3,dropAt=0;
       function thunder(t,inside){
+        if(playField('thunder',bus,t,inside?.48:1,1,'thunder',calls))return;
         for(let i=0;i<3;i++){
           const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),g=ctx.createGain();
           const start=t+i*.31+rand()*.07,end=start+1.6+i*.49;
@@ -340,6 +441,7 @@
         }
       }
       function birds(t,night){
+        if(playField(night?'owl':'birds',bus,t,1,1,night?'owl':'birds',calls))return;
         const f=night?398:1700+rand()*1200;
         for(let i=0;i<(night?2:3);i++){
           const start=t+i*(night?.47:.19),end=start+(night?.31:.127);
@@ -356,14 +458,16 @@
         const inside=w.indoor||w.underwater;
         bus.gain.setTargetAtTime(volume,t,.075);
         const shore=w.surf||0,swell=w.swell||0;
-        surf.gain.setTargetAtTime(shore*(.14+.15*swell),t,.33);
+        const waves=bed('sea',w.underwater?0:shore*(.63+.29*swell),t);
+        const shower=bed('rain',w.rain*(w.underwater?0:w.indoor?.13:.85),t);
+        surf.gain.setTargetAtTime(shore*(.14+.15*swell)*(waves&&!w.underwater?.28:1),t,.33);
         surf.filter.frequency.setTargetAtTime(w.underwater?158:480+730*swell,t,.28);
-        foam.gain.setTargetAtTime(w.underwater?0:shore*(.009+.033*swell*swell),t,.21);
+        foam.gain.setTargetAtTime(w.underwater?0:shore*(.009+.033*swell*swell)*(waves?.22:1),t,.21);
         gust.gain.setTargetAtTime((.029+.16*w.wind)*(inside?.14:1),t,.24);
         gust.filter.frequency.setTargetAtTime(235+465*w.wind,t,.25);
-        rain.gain.setTargetAtTime(w.rain*(inside?.012:.059),t,.19);
+        rain.gain.setTargetAtTime(w.rain*(inside?.012:shower?.012:.059),t,.19);
         shelter.gain.setTargetAtTime(w.indoor?w.rain*.112:0,t,.17);
-        if(t>=dropAt&&w.rain>.04&&!w.underwater){
+        if(t>=dropAt&&w.rain>.04&&!w.underwater&&(!shower||inside)){
           dropAt=t+.055+rand()*.22/(w.rain+.25);
           playWeaponCue({length:.078,cutoff:inside?1640:4420,endCutoff:612,noise:.027*w.rain,
             pitch:inside?635:1220,endPitch:240,body:inside?.015:.004,attack:.002},bus,t);
@@ -374,7 +478,7 @@
         }
         if(w.thunder!==lastThunder){lastThunder=w.thunder;thunder(t,inside);}
       }
-      return {bus,mix};
+      return {bus,mix,quiet};
     }
     function updateNature(state,volume,active){
       natureState=active?state:null;
@@ -382,7 +486,7 @@
       const t=audioCtx.currentTime;
       if(!active||!volume||audioCtx.state!=='running'){
         if(state)lastThunder=state.thunder;
-        if(nature&&nextMix!==0){nature.bus.gain.setTargetAtTime(0,t,.025);nextMix=0;}
+        if(nature&&nextMix!==0){nature.quiet(t);nextMix=0;}
         return;
       }
       if(t<nextMix)return;
