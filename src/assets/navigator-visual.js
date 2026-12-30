@@ -125,7 +125,7 @@
       ctx.fillStyle=color;ctx.fill();ctx.strokeStyle='#122432';ctx.lineWidth=3;ctx.stroke();ctx.restore();
     };
     function survey(height,size,sea,winter,land,trees){
-      const n=512;half=size*.625;scale=n/(half*2);
+      const n=768;half=size/2+50;scale=n/(half*2);
       map=document.createElement('canvas');map.width=map.height=n;
       const mc=map.getContext('2d'),img=mc.createImageData(n,n),last=new Float32Array(n);
       for(let j=0;j<n;j++){
@@ -156,9 +156,13 @@
     }
     function drawMap(d){
       // Frame the player and destination, keeping local detail at short range.
-      const goal=d.markers.find(m=>m.id===d.selected),dx=goal.x-d.x,dz=goal.z-d.z;
-      const zoom=Math.min(2.4,302/Math.max(1,Math.abs(dx)),260/Math.max(1,Math.abs(dz)));
-      const cx=(d.x+goal.x)/2,cz=(d.z+goal.z)/2;
+      const goal=d.markers.find(m=>m.id===d.selected);
+      let x0=Math.min(d.x,goal.x),x1=Math.max(d.x,goal.x),z0=Math.min(d.z,goal.z),z1=Math.max(d.z,goal.z);
+      for(const m of d.markers)if(m.stash){
+        x0=Math.min(x0,m.x);x1=Math.max(x1,m.x);z0=Math.min(z0,m.z);z1=Math.max(z1,m.z);
+      }
+      const zoom=Math.min(2.4,302/Math.max(1,x1-x0),260/Math.max(1,z1-z0));
+      const cx=(x0+x1)/2,cz=(z0+z1)/2;
       const X=x=>192+(x-cx)*zoom,Y=z=>215+(z-cz)*zoom;
       ctx.save();ctx.beginPath();ctx.rect(0,55,384,324);ctx.clip();
       ctx.fillStyle=d.winter?'#a4ccd9':'#347a9e';ctx.fillRect(0,55,384,324);
@@ -167,8 +171,23 @@
       ctx.setLineDash([9,6]);line(X(d.x),Y(d.z),X(goal.x),Y(goal.z),'#f8d15b',4);ctx.setLineDash([]);
       for(const m of d.markers){
         const x=X(m.x),y=Y(m.z),selected=m===goal;
+        if(m.stash){
+          const ink=m.color||(m.marked?'#ffe272':'#ff9956');
+          const vx=x-X(d.x),vy=y-Y(d.z),len=Math.hypot(vx,vy);
+          const mx=len>0&&len<39?X(d.x)+vx*39/len:x,my=len>0&&len<39?Y(d.z)+vy*39/len:y;
+          if(selected)circle(mx,my,21,'#fffada');
+          circle(mx,my,17,'#162a23');
+          ctx.fillStyle=ink;ctx.fillRect(mx-10,my-8,20,16);
+          line(mx-10,my-2,mx+10,my-2,'#192e29',3);line(mx,my-2,mx,my+3,'#192e29',4);
+          continue;
+        }
+        // Keep the destination legible when the shop and central camps overlap.
+        if(!selected&&zoom<1&&Math.hypot(x-X(goal.x),y-Y(goal.z))<36)continue;
         circle(x,y,selected?22:14,'#182927');circle(x,y,selected?18:11,selected?'#ffbf3b':'#f3edc9');
-        if(typeof m.id==='number'){
+        if(m.trap){
+          ctx.fillStyle=m.caught?'#e6412a':'#276da3';
+          ctx.beginPath();ctx.moveTo(x,y-11);ctx.lineTo(x+10,y);ctx.lineTo(x,y+11);ctx.lineTo(x-10,y);ctx.fill();
+        }else if(typeof m.id==='number'){
           ctx.fillStyle='#244337';ctx.fillRect(x-7,y-3,14,11);line(x-9,y-1,x,y-10,'#244337',4);line(x,y-10,x+9,y-1,'#244337',4);
         }else{
           ctx.fillStyle='#173828';ctx.beginPath();ctx.moveTo(x,y-9);ctx.lineTo(x+9,y+6);ctx.lineTo(x-9,y+6);ctx.fill();
@@ -180,7 +199,7 @@
       ctx.fillStyle='rgba(4,119,255,.25)';ctx.fill();
       circle(px,py,25,'#173945');circle(px,py,22,'#ecffff');pointer(px,py,d.heading,20,'#1685fa');
       circle(30,89,22,'#142d29');text('N',30,98,26);
-      const metres=zoom>1.8?25:50;
+      const metres=zoom>1.8?25:zoom>.85?50:zoom>.48?100:200;
       ctx.fillStyle='#152d29';ctx.fillRect(8,334,metres*zoom+23,39);
       line(19,366,19+metres*zoom,366,'white',4);text(metres+' m',19+metres*zoom/2,360,21);
       ctx.restore();

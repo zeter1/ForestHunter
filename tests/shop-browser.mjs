@@ -188,7 +188,7 @@ window.__shopQA={
  reduced:value=>{menu.prefs.reduced=value;},
  safety:id=>{const s=shops[id-1],hp=P.hp;P.damageGrace=0;playerTakeDmg(10,new THREE.Vector3(s.x,s.base,s.z-5),true);return {hp:P.hp,originalHp:hp};},
  fireInputFixture:id=>{
-    const s=shops[id-1],w=P.weapons[0];switchWeapon(0);
+    const s=shops[id-1],w=P.weapons[1];switchWeapon(1);
     setShopDoorAngle(s.door,0);s.door.target=0;
     playerObj.position.set(s.x,playerFloorHeight(s.x,s.z+2.35),s.z+2.35);P.vel.set(0,0,0);P.onGround=true;
     const b=new Boar(new THREE.Vector3(s.x,0,s.z-.15),1,false,'normal');boars.push(b);
@@ -201,11 +201,11 @@ window.__shopQA={
     window.__shopQA.fireBoar=b;
     return window.__shopQA.fireInputState();
  },
- fireInputState:()=>{playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);const rc=new THREE.Raycaster();rc.setFromCamera(_screenCenter,camera);const trace=traceShot(rc,130);return {hp:window.__shopQA.fireBoar?.hp,ammo:P.weapons[0].curAmmo,shots:P.shotCount,shop:shopOpen,paused:gamePaused,locked:document.pointerLockElement===renderer.domElement,yaw:playerObj.rotation.y,pitch:camera.rotation.x,trace:trace.first.type};},
+ fireInputState:()=>{playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);const rc=new THREE.Raycaster();rc.setFromCamera(_screenCenter,camera);const trace=traceShot(rc,130);return {hp:window.__shopQA.fireBoar?.hp,ammo:P.weapons[1].curAmmo,shots:P.shotCount,shop:shopOpen,paused:gamePaused,locked:document.pointerLockElement===renderer.domElement,yaw:playerObj.rotation.y,pitch:camera.rotation.x,trace:trace.first.type};},
  fireInputCleanup:()=>{const b=window.__shopQA.fireBoar;if(b){b.removed=true;scene.remove(b.mesh);boars=boars.filter(o=>o!==b);_boarMeshes=_boarMeshes.filter(o=>o.userData.boar!==b);window.__shopQA.fireBoar=null;}},
  indoorFire:()=>{
     const out=[];P.xpToNext=1e9;
-    const w=P.weapons[0];switchWeapon(0);setAimState(true);
+    const w=P.weapons[1];switchWeapon(1);setAimState(true);
     for(const s of shops){
       for(const mode of ['inside','closed','glass','open','trade']){
         const glass=mode==='glass',inside=mode==='inside'||mode==='trade',x=s.x+(glass?2.86:0);
@@ -246,7 +246,7 @@ window.__shopQA={
  gpsLow:()=>{setQuality('low');menu.prefs.reduced=false;menu.prefs.language='ru';applyGameLanguage('ru');},
  kill:()=>{const b=new Boar(new THREE.Vector3(30,0,30),1,false,'normal');boars.push(b);b.takeDmg(b.hp,null);b.takeDmg(999999,null);},
  credit:()=>{for(let i=0;i<3;i++)registerKill({variant:ForestHunter.ai.BOAR_VARIANTS.normal,variantKey:'normal'});},
- snapshot:()=>({cash:P.cash,hp:P.hp,kills:P.kills,pickups:pickups.length,weapons:P.weapons.map(w=>w.type),reserve:P.weapons[0].totalAmmo,paused:gamePaused,shop:shopOpen,active:activeShop?.id||0,x:playerObj.position.x,z:playerObj.position.z,blocked:isBlocked(playerObj.position)}),
+ snapshot:()=>({cash:P.cash,hp:P.hp,kills:P.kills,pickups:pickups.length,weapons:P.weapons.map(w=>w.type),reserve:P.weapons[1].totalAmmo,paused:gamePaused,shop:shopOpen,active:activeShop?.id||0,x:playerObj.position.x,z:playerObj.position.z,blocked:isBlocked(playerObj.position)}),
  keeperView:(id,offset=0,depth=-3.43)=>{const s=shops[id-1],m=s.keeper,x=s.x+offset,z=s.z+depth;playerObj.position.set(x,environment.groundHeight(x,z)+CFG.playerHeight,z);const target=new THREE.Vector3(s.x,s.base+m.root.position.y+1.55,s.z+m.root.position.z),d=target.sub(playerObj.position);playerObj.rotation.y=Math.atan2(-d.x,-d.z);camera.rotation.x=Math.atan2(d.y,Math.hypot(d.x,d.z));P.onGround=true;P.vel.set(0,0,0);updateShopInteraction();},
  keeperClearance:(id)=>{const s=shops[id-1],m=s.keeper;let counterVertices=0,wallVertices=0,support=0,vertices=0;const v=new THREE.Vector3();m.root.updateWorldMatrix(true,true);
   m.root.traverse(o=>{if(!o.isMesh)return;const attr=o.geometry.attributes.position;for(let i=0;i<attr.count;i++){v.fromBufferAttribute(attr,i).applyMatrix4(o.matrixWorld);vertices++;const x=v.x-s.x,y=v.y-s.base,z=v.z-s.z;
@@ -385,10 +385,10 @@ window.__shopQA={
       stowGps(true);menu.prefs.reduced=false;
     }
   }
-  switchWeapon(0);setAimState(false);return results;
+  switchWeapon(1);setAimState(false);return results;
  },
  viewClearanceShot:(name,id=1)=>{
-  const s=shops[id-1];switchWeapon(0);setAimState(false);setQuality('low');
+  const s=shops[id-1];switchWeapon(1);setAimState(false);setQuality('low');
   const [x,z,yaw,pitch]=name==='register'?[1.54,-3.99,0,-.55]:name==='shelf'?[5.65,-1.05,-Math.PI/2,.60]:[0,1,0,0];
   playerObj.position.set(s.x+x,playerFloorHeight(s.x+x,s.z+z),s.z+z);playerObj.rotation.y=yaw;camera.rotation.x=pitch;
   P.onGround=true;P.vel.set(0,0,0);updateViewMotion(.1);sceneDirty=true;
@@ -687,7 +687,7 @@ window.__shopQA={
   assert.equal(await page.locator('[data-item="sell:ammo:smg"]').getAttribute('data-unavailable'),'shopSaleAssistance');
   assert.equal(await qa('economySale','weapon:smg',1),false);
   assert.equal(await qa('economySale','ammo:smg',1),false);await close();
-  await qa('economyArsenal',false);assert.equal((await state()).weapons.length,2);
+  await qa('economyArsenal',false);assert.equal((await state()).weapons.length,3);
   assert.equal((await state()).weapons.find(w=>w.type==='smg').reserve,180);
   await open(1,'ammo:smg');await saleTab();
   if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'economy-owned-ru.png'),timeout:60000,animations:'disabled'});
@@ -705,7 +705,7 @@ window.__shopQA={
   await page.locator('[data-sale-kind=weapon][data-sale-type=smg]').click();
   const soldWeapon=await state();await page.keyboard.press('Enter');assert.deepEqual(await state(),soldWeapon,'Enter must not sell another item');
   after=await state();assert.equal(after.cash,before.cash+120);assert.equal(after.selected,'pistol');
-  assert.equal(after.weapons.length,1);assert.ok(after.weapons.every(w=>w.attached));
+  assert.equal(after.weapons.length,2);assert.ok(after.weapons.every(w=>w.attached));
   assert.equal(after.stocks[0]['weapon:smg'],3);assert.equal(await qa('economySale','weapon:smg',1),false);
   assert.equal(await qa('economySale','weapon:pistol',1),false);
   assert.equal(await qa('economySale','ammo:smg',1),false);
@@ -861,7 +861,7 @@ window.__shopQA={
   const initial=await qa('products');assert.equal(initial.length,1);assert.equal(initial[0].catalog.length,18);
   // The workshop shares stock and has no physical shelf labels.
   const workshop=await page.evaluate(()=>Object.keys(ForestHunter.game.GEAR).map(t=>'gear:'+t));
-  assert.equal(workshop.length,36);assert.deepEqual(Object.keys(initial[0].stock).sort(),[...initial[0].catalog,...workshop].sort());
+  assert.equal(workshop.length,77);assert.deepEqual(Object.keys(initial[0].stock).sort(),[...initial[0].catalog,...workshop].sort());
    const labels=await qa('islandLabelClearance');assert.equal(labels.length,3);
    for(const l of labels){assert.ok(l.clearance>.04,JSON.stringify(l));assert.ok(l.hits.every(Boolean),JSON.stringify(l));}
    console.log('Island label clearance PASS',JSON.stringify(labels));
@@ -998,7 +998,7 @@ window.__shopQA={
   const results=await page.evaluate(()=>{window.__shopQA.setup();return window.__shopQA.viewClearanceProbe();});
   const counts={cases:results.length,initialCollision:results.filter(r=>!r.before).length,visible:results.filter(r=>r.visible).length,retracted:results.filter(r=>r.visible&&r.shifted).length,stowed:results.filter(r=>!r.visible).length};
   console.log('Shop first-person clearance',JSON.stringify(counts));
-  assert.equal(results.length,152);assert.ok(counts.initialCollision>0&&counts.visible>0&&counts.retracted>0);
+  assert.equal(results.length,168);assert.ok(counts.initialCollision>0&&counts.visible>0&&counts.retracted>0);
   assert.ok(results.every(r=>r.clear&&r.restored),JSON.stringify(results.filter(r=>!r.clear||!r.restored)));
   assert.ok(results.filter(r=>r.name==='center'&&r.type==='pistol'&&!r.aim).every(r=>r.visible));
   for(const name of ['register','shelf','center']){
@@ -1311,7 +1311,9 @@ window.__shopQA={
  }else{
  assert.equal(await page.evaluate(()=>window.__shopQA.blocked()),false);
  await page.evaluate(()=>window.__shopQA.kill());
- let s=await q();assert.equal(s.cash,100);assert.equal(s.kills,1);assert.equal(s.pickups,0);
+ let s=await q();assert.equal(s.cash,50);assert.equal(s.kills,1);assert.equal(s.pickups,0);
+ await page.evaluate(()=>window.__shopQA.kill());
+ s=await q();assert.equal(s.cash,100);assert.equal(s.kills,2);
  const reserve=s.reserve;
  if(!process.env.SHOP_SKIP_SCREENSHOTS){
  await page.evaluate(()=>{window.__shopQA.view('exterior');return new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));});
@@ -1358,7 +1360,7 @@ window.__shopQA={
  assert.equal((await q()).active,1);
  await page.locator('[data-item="weapon:smg"]').click();
  await page.locator('[data-kind=weapon][data-type=smg]').click();
- s=await q();assert.equal(s.cash,35);assert.deepEqual(s.weapons,['pistol','smg']);
+ s=await q();assert.equal(s.cash,35);assert.deepEqual(s.weapons,['sword','pistol','smg']);
  assert.equal(await page.locator('[data-item="weapon:smg"]').getAttribute('data-unavailable'),'shopOwned');assert.equal(await page.locator('#shop-detail [data-go=buy]').count(),0);
  assert.equal(await page.locator('[data-item="ammo:smg"]').isVisible(),true);
  if(!process.env.SHOP_SKIP_SCREENSHOTS)await page.screenshot({path:join(out,'shop.png'),timeout:60000});
@@ -1374,7 +1376,7 @@ window.__shopQA={
   for(const {id} of sites){
    for(const type of ['trap','mine']){
     await page.evaluate(id=>window.__shopQA.deployFacingOut(id),id);
-    await page.keyboard.press('Digit'+(weapons.indexOf(type)+1));
+    await page.keyboard.press('Digit'+((weapons.indexOf(type)+1)%10));
     const before=await page.evaluate(()=>window.__shopQA.deployState());
     assert.equal(before.type,type);assert.ok(before.ammo>0);
     await page.mouse.click(640,360);
@@ -1386,7 +1388,7 @@ window.__shopQA={
   await page.evaluate(()=>{window.__shopQA.move(1,'outside');window.__shopQA.turn(Math.PI);});
   for(const type of ['trap','mine']){
    if(type==='mine')await page.evaluate(()=>{window.__shopQA.move(1,'back');});
-   await page.keyboard.press('Digit'+(weapons.indexOf(type)+1));
+   await page.keyboard.press('Digit'+((weapons.indexOf(type)+1)%10));
    const before=await page.evaluate(()=>window.__shopQA.deployState());
    await page.mouse.click(640,360);
    const after=await page.evaluate(()=>window.__shopQA.deployState());

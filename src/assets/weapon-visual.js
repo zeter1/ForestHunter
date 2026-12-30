@@ -605,8 +605,7 @@
     art.add(rangerArt(T,firstPerson?'Body':'World',paint,ns.bizon));
     if(!firstPerson)return;
     magazine.add(rangerArt(T,'Roll',paint,ns.bizon));
-    const press=taigaGloves(T,p.trim,'smg',ns.bizon);
-    kick.add(press);
+    if(kick)kick.add(taigaGloves(T,p.trim,'smg',ns.bizon));
   }
   // Raven X1. Only the visible shell is modelled. Moving artwork is batched separately.
   function ravenFinish(T,mark){
@@ -1041,7 +1040,8 @@
       return caches.get('krot:pickup');
     }
     if(type==='trap')return firstPerson||variant==='display'?sledArt(T):sledPickupArt(T);
-    const cacheKey=type+(firstPerson?':view':':pickup');
+    const guard=variant==='guard'&&(type==='smg'||type==='rifle');
+    const cacheKey=type+(guard?':guard':firstPerson?':view':':pickup');
     if(caches.has(cacheKey))return caches.get(cacheKey);
     const fieldView=type==='pistol';
     const bizon=type==='smg';
@@ -1101,7 +1101,8 @@
         p.glass=ns.taigaGlass(T);
         for(const m of [p.leather,p.thread,p.leaf])m.userData.ownFinish=true;
       }
-      detailGroup.add(rangerArt(T,firstPerson?'Body':'World',p,artwork));
+      detailGroup.add(rangerArt(T,firstPerson||guard?'Body':'World',p,artwork));
+      if(guard)reloadGroup.add(rangerArt(T,'Curve',p,artwork));
       if(firstPerson){
         reloadGroup.add(rangerArt(T,'Curve',p,artwork));
         if(taiga){
@@ -1125,7 +1126,7 @@
       }
     }
     if(fieldView)sobolArt(T,p,detailGroup,kickGroup,reloadGroup,firstPerson);
-    if(bizon)fieldBizon(T,p,detailGroup,reloadGroup,kickGroup,firstPerson);
+    if(bizon)fieldBizon(T,p,detailGroup,reloadGroup,guard?null:kickGroup,firstPerson||guard);
     if(firstPerson){
       // Isolated cosmetic moving parts; the fixed body and world pickup never follow them.
       const box=(parent,material,size,at,style='panel',rot)=>parent.add(mesh(T,profileBox(T,...size,style),material,at,rot));
@@ -1183,7 +1184,22 @@
     pistol:[.05,.035,.01],smg:[.057,.049,.015],shotgun:[.07,.04,.05],
     rifle:[.056,.045,.06],sniper:[.05,.043,.06]
   };
+  function prepareHands(T){
+    const field=rangerPalette(T);
+    if(!hands.has('sleeve')){
+      hands.set('sleeve',sleeve(T,field));
+      hands.set('right',glove(T,1,field,{field:true}));
+      hands.set('left',glove(T,-1,field,{field:true}));
+      hands.set('pistol-right',batch(T,rangerArt(T,'Right',field,ns.sobol)));
+      hands.set('pistol-left',batch(T,rangerArt(T,'Left',field,ns.sobol)));
+    }
+    return field;
+  }
   ns.createWeaponVisual=(T,legacy,type,firstPerson=true,variant)=>{
+    if(type==='sword'){
+      const field=prepareHands(T);
+      return ns.createSekach(T,{field,arm:hands.get('sleeve').clone(),batch,firstPerson});
+    }
     const root=new T.Group();root.position.copy(legacy.position);
     const rig=new T.Group(),body=art(T,legacy,type,firstPerson,variant).clone(true);rig.add(body);root.add(rig);
     if(type==='mine'){
@@ -1203,14 +1219,7 @@
     }
     if(firstPerson){
       const raven=type==='crossbow',eger=type==='shotgun',taiga=type==='sniper',rifle=type==='rifle'||taiga;
-      const field=rangerPalette(T);
-      if(!hands.has('sleeve')){
-        hands.set('sleeve',sleeve(T,field));
-        hands.set('right',glove(T,1,field,{field:true}));
-        hands.set('left',glove(T,-1,field,{field:true}));
-        hands.set('pistol-right',batch(T,rangerArt(T,'Right',field,ns.sobol)));
-        hands.set('pistol-left',batch(T,rangerArt(T,'Left',field,ns.sobol)));
-      }
+      const field=prepareHands(T);
       if(raven&&!hands.has('crossbow-left')){
         hands.set('crossbow-left',ravenGlove(T,field));
         hands.set('crossbow-right',ravenGripGlove(T,field));

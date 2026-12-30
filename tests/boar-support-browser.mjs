@@ -30,8 +30,8 @@ const sites=[[87,-54],[-87,54]];
 function cleanup(){if(!enemy)return;enemy.removed=true;boars=boars.filter(b=>b!==enemy);scene.remove(enemy.mesh);_boarMeshes=_boarMeshes.filter(m=>m.userData.boar!==enemy);disposeObject3D(enemy.mesh,true);enemy=null;}
 window.__boarSupportQA={
  contract(){
-  const errors=[];const size=CFG.worldSize,step=size/28;
-  for(let j=0;j<=28;j++)for(let i=0;i<=28;i++)for(const [a,b] of [[0,0],[.2,.3],[.8,.7],[.4,.6]]){if(i+a>28||j+b>28)continue;const x=Math.max(-size/2+.00001,Math.min(size/2-.00001,-size/2+(i+a)*step)),z=Math.max(-size/2+.00001,Math.min(size/2-.00001,-size/2+(j+b)*step));const y=terrainY(x,z);errors.push(Math.abs(y-environment.groundHeight(x,z)));}
+  const errors=[];const size=CFG.worldSize,cells=CFG.groundCells,step=size/cells;
+  for(let j=0;j<=cells;j++)for(let i=0;i<=cells;i++)for(const [a,b] of [[0,0],[.2,.3],[.8,.7],[.4,.6]]){if(i+a>cells||j+b>cells)continue;const x=Math.max(-size/2+.00001,Math.min(size/2-.00001,-size/2+(i+a)*step)),z=Math.max(-size/2+.00001,Math.min(size/2-.00001,-size/2+(j+b)*step));const y=terrainY(x,z);errors.push(Math.abs(y-environment.groundHeight(x,z)));}
   const cases=[];for(const [x,z] of sites){const y=terrainY(x,z);playerObj.position.set(x,CFG.playerHeight,z);P.vel.y=0;P.onGround=true;keys={};playerStep(.1);const playerError=playerObj.position.y-y-CFG.playerHeight;const ray=new THREE.Ray(new THREE.Vector3(x,10,z),new THREE.Vector3(0,-1,0));const hit=firstObstacleHit(ray,20);playerObj.rotation.set(0,0,0);camera.rotation.set(0,0,0);playerObj.updateMatrixWorld(true);const placed=placeDeployable('trap');const d=deployables.at(-1);const deployError=placed?d.mesh.position.y-terrainY(d.mesh.position.x,d.mesh.position.z)-.012:null;if(placed)removeDeployable(d);cases.push({x,z,y,playerError,groundError:hit?.kind==='ground'?hit.point.y-y:null,deployError});}
   return {oracleSamples:errors.length,oracleMax:Math.max(...errors),cases};
  },
@@ -108,14 +108,14 @@ window.__boarSupportQA={
   cleanup();const [x,z]=sites[index],y=terrainY(x,z),p=playerObj.position,eye=CFG.playerHeight;
   // Ray oracle covers downward, shallow, horizontal, out-of-map and range-limited queries.
   const cases=[];
-  for(const [ox,oz] of [[x,z],[198,198],[-198,-198]])for(const [dx,dy,dz] of [[0,-1,0],[1,-.02,1],[-1,-.05,-1],[1,0,1],[-1,0,-1]])for(const range of [3,130]){
+  for(const [ox,oz] of [[x,z],[398,398],[-398,-398]])for(const [dx,dy,dz] of [[0,-1,0],[1,-.02,1],[-1,-.05,-1],[1,0,1],[-1,0,-1]])for(const range of [3,130]){
    const origin=new THREE.Vector3(ox,terrainY(ox,oz)+.25,oz),direction=new THREE.Vector3(dx,dy,dz).normalize();
    const surfaces=[ground,scene.getObjectByName('shore-bed')];
    if(environment.weather().winter)surfaces.push(scene.getObjectByName('frozen-sea'));
    const oracle=new THREE.Raycaster(origin,direction,0,range),hit=oracle.intersectObjects(surfaces,true).find(h=>h.distance>0);
    const actual=environment.groundHitDistance(oracle.ray,range);cases.push({origin:origin.toArray(),direction:direction.toArray(),range,expected:hit?.distance??null,actual});
   }
-  p.set(198.5,0,z);p.y=terrainY(198.5,z)+eye;P.onGround=true;P.vel.y=0;keys={};playerStep(.1);
+  p.set(398.5,0,z);p.y=terrainY(398.5,z)+eye;P.onGround=true;P.vel.y=0;keys={};playerStep(.1);
   const boundary={x:p.x,clearance:p.y-terrainY(p.x,p.z)-eye,grounded:P.onGround};
   // Actual normal/boss spawn calls, not constructor alone.
   p.set(x,y+eye,z);P.vel.y=0;P.onGround=true;
@@ -194,7 +194,7 @@ window.__boarSupportQA={
   }
   if(!unblocked)throw Error('No cleared rock site');
   // Exercise an actual terrain junction. Probe the underside independently of the fitting code.
-  const x=-CFG.worldSize/28,z=0;
+  const x=-CFG.worldSize/CFG.groundCells,z=0;
   aim(x,z,.7);
   if(!placeDeployable('mine'))throw Error('Crease site unavailable');
   const d=deployables.at(-1),body=d.mesh.children[0];
@@ -257,7 +257,7 @@ window.__boarSupportQA={
  }
  for(const b of boundaries){
   for(const ray of b.cases)assert.ok(ray.expected===null?ray.actual===null:Number.isFinite(ray.actual)&&Math.abs(ray.actual-ray.expected)<=supportTolerance,JSON.stringify(ray));
-  assert.ok(b.boundary.x===198.5&&b.boundary.grounded&&Math.abs(b.boundary.clearance)<=supportTolerance,JSON.stringify(b.boundary));
+  assert.ok(b.boundary.x===398.5&&b.boundary.grounded&&Math.abs(b.boundary.clearance)<=supportTolerance,JSON.stringify(b.boundary));
   assert.ok(b.spawn.length===2&&b.spawn[1].key==='boss'&&b.spawn.every(x=>Math.abs(x.error)<=supportTolerance),JSON.stringify(b.spawn));
   assert.ok(b.separation.displacement>0&&Math.abs(b.separation.error)<=supportTolerance,JSON.stringify(b.separation));
   assert.ok(b.charge.damage>0&&b.charge.airborne&&b.charge.velocity>0&&Math.abs(b.charge.error)<=supportTolerance,JSON.stringify(b.charge));

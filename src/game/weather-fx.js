@@ -146,33 +146,41 @@
       uniforms.shopEntrance.value=section(entrance);
       uniforms.entranceBack.value=entrance.back;
     }
+    const roofs=[null,null];
+    let canvas=0;
     function shelterAt(p){
+      canvas=0;
       if(shopRoof)uniforms.shopMain.value.x=shop()?shopRoof.main.half:0;
       let closest=null,next=null,first=24*24,second=first;
       for(const g of shelters){
         if(!g.parent||!g.visible)continue;
         const q=g.position,r=(p.x-q.x)**2+(p.z-q.z)**2;
+        if(r<64&&(g.userData.field==='tent'||g.userData.field==='hide'))
+          canvas=Math.max(canvas,1-Math.sqrt(r)/8);
         if(r>=second)continue;
         if(r<first){next=closest;second=first;closest=g;first=r;}
         else{next=g;second=r;}
       }
       for(let i=0;i<2;i++){
         const g=i?next:closest,e=uniforms.fieldExtent.value[i];
+        roofs[i]=g?.userData.field;
         if(!g){e.set(1,0,-1e3,0);continue;}
         const [w,d,y,rise]=g.userData.rainRoof;
         uniforms.fieldRoof.value[i].set(g.position.x,g.position.z,Math.cos(g.rotation.y),Math.sin(g.rotation.y));
         e.set(w,d,g.position.y+y,rise);
       }
     }
-    function covered(x,z){
+    function covered(x,z){return Boolean(roofAt(x,z));}
+    function roofAt(x,z){
       if(uniforms.shopMain.value.x>0){
         const {back,main,awning,entrance}=shopRoof;
         const dx=Math.abs(x-station.x),dz=z-station.z;
-        if(dz>back&&dx<main.half&&dz<(dx<entrance.half?entrance.front:dx<awning.half?awning.front:main.front))return true;
+        if(dz>back&&dx<main.half&&dz<(dx<entrance.half?entrance.front:dx<awning.half?awning.front:main.front))return 'shop';
       }
       for(let i=0;i<2;i++){
         const r=uniforms.fieldRoof.value[i],e=uniforms.fieldExtent.value[i],dx=x-r.x,dz=z-r.y;
-        if(Math.abs(dx*r.z-dz*r.w)<e.x&&Math.abs(dx*r.w+dz*r.z)<e.y)return true;
+        if(roofs[i]&&Math.abs(dx*r.z-dz*r.w)<e.x&&Math.abs(dx*r.w+dz*r.z)<e.y)
+          return roofs[i]==='tent'||roofs[i]==='hide'?'canvas':'wood';
       }
       return false;
     }
@@ -610,7 +618,7 @@
       if(dirty){xyz.needsUpdate=attr.needsUpdate=true;dirty=false;}
       draw(events,detail&&clock.value<lastEvent?occupied:0);
     }
-    return {rain,maxDrops,update,dress,powder,covered,snapshot:()=>({
+    return {rain,maxDrops,update,dress,powder,covered,roofAt,canvas:()=>canvas,snapshot:()=>({
       snowCount:flakes.geometry.instanceCount,mistCount:mist.geometry.instanceCount,
       contacts:events.geometry.instanceCount,flow:uniforms.weatherFlow.value.toArray(),
       reflections:!!uniforms.wxReflect.value

@@ -41,7 +41,7 @@ for(const k of Object.keys(defaults.keys)){
 if(new Set(Object.values(prefs.keys)).size!==Object.keys(defaults.keys).length)prefs.keys={...defaults.keys};
 const difficulty={easy:'Лёгкая',normal:'Нормальная',hard:'Тяжёлая'};
 const keyNames={up:'Вперёд',down:'Назад',left:'Влево',right:'Вправо',run:'Бег',jump:'Прыжок',reload:'Перезарядка'};
-const keyText=code=>code.replace(/^Key/,'').replace(/^Digit/,'').replace('ShiftLeft','Shift').replace('ShiftRight','Shift').replace('ControlLeft','Ctrl L').replace('ControlRight','Ctrl R').replace('AltLeft','Alt L').replace('AltRight','Alt R').replace('Space','Пробел');
+const keyText=code=>code.replace(/^Key/,'').replace(/^Digit/,'').replace('ShiftLeft','Shift L').replace('ShiftRight','Shift R').replace('ControlLeft','Ctrl L').replace('ControlRight','Ctrl R').replace('AltLeft','Alt L').replace('AltRight','Alt R').replace('Space','Пробел');
 const btn=(label,action,icon='',kind='')=>'<button type="button" class="menu-btn '+kind+'" data-action="'+action+'">'+(icon?ui.icon(icon):'')+'<span>'+label+'</span><span class="arrow">›</span></button>';
 const checkbox=(key,label,asSwitch=false)=>'<label class="setting check"><input type="checkbox" '+(asSwitch?'role="switch" ':'')+'data-pref="'+key+'" '+(prefs[key]?'checked':'')+'>'+label+'</label>';
 const stat=(label,id)=>'<div class="menu-stat"><span>'+label+'</span><strong id="'+id+'">—</strong></div>';
@@ -79,6 +79,7 @@ dialog.addEventListener('close',()=>{captureKey='';view='';if(settings.parentEle
 dialog.addEventListener('cancel',e=>{if(captureKey){e.preventDefault();captureKey='';renderControls();}});
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action]');if(!target)return;const a=target.dataset.action;if(a==='close'){dialog.close();return;}if(a==='reset'){api.resetSettings();Object.assign(prefs,defaults,{keys:{...defaults.keys}});savePrefs();renderSettings();toast('Настройки сброшены');return;}
 if(a==='confirm-reload'){if(view==='restart'){try{sessionStorage.setItem('forestHunterOpenHunt','1');}catch(e){}}dialog.close();location.reload();return;}
+if(a==='resume-opera'){dialog.close();$('resume-btn').click();return;}
 if(a==='choose-start'){dialog.close();$('start-btn').click();return;}
 if(a==='reset-keys'){prefs.keys={...defaults.keys};savePrefs();renderControls();return;}
 if(a.startsWith('bind:')){captureKey=a.slice(5);text('capture-status','Нажмите новую клавишу; Esc — отмена');target.focus();return;}
@@ -103,33 +104,97 @@ e.preventDefault();e.stopImmediatePropagation();
 if(e.code==='Escape'){captureKey='';renderControls();return;}
 if(!validKey(e.code)||Object.entries(prefs.keys).some(([k,v])=>k!==captureKey&&v===e.code)){text('capture-status','Недоступная или уже занятая клавиша. Попробуйте другую.');return;}
 const assignedKey=captureKey;prefs.keys[assignedKey]=e.code;captureKey='';savePrefs();renderControls();body.querySelector('[data-action="bind:'+assignedKey+'"]')?.focus();return;}
+if(view==='about'&&e.key==='Tab'){
+  const items=[...dialog.querySelectorAll('button,input,select,summary,[tabindex="0"]')].filter(el=>el.getClientRects().length);
+  if(e.shiftKey&&e.target===items[0]){e.preventDefault();items.at(-1)?.focus();}
+  else if(!e.shiftKey&&e.target===items.at(-1)){e.preventDefault();items[0]?.focus();}
+}
 if(e.code==='Escape'){e.preventDefault();e.stopImmediatePropagation();dialog.close();}
 },true);
 document.addEventListener('click',e=>{if(!prefs.uiSound||!e.target.closest('.menu-btn,.dialog-close,.ucard'))return;api.sound?.();});
 applyPrefs();refreshRecords();
 }
+function isOpera(){
+  return /\bOPR\//i.test(navigator.userAgent)||!!navigator.userAgentData?.brands?.some(b=>/^Opera(?: |$)/i.test(b.brand));
+}
+function showOperaNotice(before){
+  if(!isOpera())return;
+  const en=prefs.language==='en';
+  const address='opera://settings/shortcuts';
+  const note=document.createElement('aside');
+  note.className='opera-notice';
+  note.innerHTML='<strong><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 2v9h7" fill="currentColor"/></svg>'+
+    (en?'Opera mouse gestures can close the tab':'Жест мышью в Opera может закрыть вкладку')+'</strong>'+
+    '<p>'+(en?'This can happen when you hold RMB and move down, then right. Press <kbd>Alt + P</kbd>, search for “mouse gestures” and turn them off.':
+      'Так бывает, если зажать ПКМ и провести мышью вниз, затем вправо. Нажмите <kbd>Alt + P</kbd>, найдите «Жесты мышью» и отключите их.')+'</p>'+
+    '<div class="opera-links"><a class="opera-copy" href="'+address+'"><code>'+address+'</code><span>'+
+      (en?'Copy link':'Копировать ссылку')+'</span></a>'+
+      '<a href="https://help.opera.com/'+(en?'en':'ru')+'/latest/shortcuts/" target="_blank" rel="noopener noreferrer">'+
+      (en?'Opera help ↗':'Справка Opera ↗')+'</a></div><div role="status"></div>'+
+    '<details><summary>'+(en?'How to turn gestures off':'Как отключить жесты')+'</summary>'+
+    '<p>'+(en?'In a regular Opera window, search for “gestures” in settings. Turn off the first switch, “Enable mouse gestures”. If pressing both buttons navigates back, turn off “Enable rocker gestures” too.':
+      'В обычном окне Opera введите «жесты» в поиске настроек. Переведите первый переключатель «Включить жесты мышью» влево, как на снимке. Если две кнопки мыши вместе возвращают на предыдущую страницу, выключите и второй.')+'</p>'+
+    '<a href="src/assets/opera-gestures.png" target="_blank" rel="noopener noreferrer"><img width="950" height="423" alt="'+
+      (en?'Enlarge the Opera settings screenshot. The first switch is off.':'Увеличить снимок настроек Opera. Первый переключатель выключен.')+'"></a></details>';
+  const link=note.querySelector('.opera-copy'),status=note.querySelector('[role=status]');
+  const details=note.querySelector('details');
+  details.addEventListener('toggle',()=>{
+    if(!details.open)return;
+    // Opera can discard image loads started during beforeunload. The user
+    // opens this section after dismissing the browser prompt.
+    const image=details.querySelector('img');
+    if(!image.hasAttribute('src'))image.src=image.parentElement.href;
+    details.scrollIntoView({block:'nearest'});
+  });
+  // Opera blocks page navigation to internal settings. Copy only on explicit click.
+  link.addEventListener('click',async event=>{
+    event.preventDefault();
+    if(captureKey){captureKey='';text('capture-status','');}
+    try{
+      await navigator.clipboard.writeText(address);
+      status.textContent=en?'Copied. Paste into the address bar of a new tab and press Enter.':
+        'Ссылка скопирована. Вставьте её в адресную строку новой вкладки и нажмите Enter.';
+    }catch{
+      const range=document.createRange(),selection=window.getSelection();
+      range.selectNodeContents(link.querySelector('code'));
+      selection.removeAllRanges();selection.addRange(range);
+      status.textContent=en?'Press Ctrl+C and paste the address into a new tab.':
+        'Нажмите Ctrl+C и вставьте адрес в адресную строку новой вкладки.';
+    }
+  });
+  before.before(note);
+}
 function open(name,trigger){
 if(!dialog.open)returnFocus=trigger||document.activeElement;
 if(settings.parentElement===body)$('settings-storage').append(settings);
 view=name;body.replaceChildren();
-const names={hunt:'Новая охота',settings:'Настройки',controls:'Управление',records:'Журнал охот',about:'Об игре',contacts:'Контакты разработчика',restart:'Начать охоту заново?',home:'Завершить текущую охоту?'};
-title.textContent=names[name];
+const names={hunt:'Новая охота',settings:'Настройки',controls:'Управление',records:'Журнал охот',about:'Об игре и обучение',contacts:'Контакты разработчика',restart:'Начать охоту заново?',home:'Завершить текущую охоту?'};
+title.textContent=names[name]||'';
+if(name==='opera'){
+  const en=prefs.language==='en';
+  title.textContent=en?'Hunt paused':'Охота приостановлена';
+  body.innerHTML='<p>'+(en?'Opera may have intercepted your mouse input. Turn off mouse gestures before continuing.':
+    'Похоже, Opera перехватила движение мыши. Курсор свободен. Отключите жесты и вернитесь к охоте.')+'</p>'+
+    btn(en?'Resume hunt':'Продолжить охоту','resume-opera','play','primary');
+  showOperaNotice(body.lastElementChild);
+}
 if(name==='hunt'){
 const selected=$('start-settings').querySelector('.difficulty-select').value;
 const desc={easy:'Меньше урона и здоровья противников · очки ×0,85',normal:'Сбалансированная охота · очки ×1,00',hard:'Больше противников и выше их урон · очки ×1,25'};
 body.innerHTML='<p>Выберите сложность. Она останется неизменной до конца охоты.</p><div class="difficulty-choice">'+Object.keys(difficulty).map(id=>'<label><input type="radio" name="hunt-difficulty" value="'+id+'" '+(selected===id?'checked':'')+'><span><strong>'+difficulty[id]+'</strong><small>'+desc[id]+'</small></span></label>').join('')+'</div>'+btn('Выйти на охоту','choose-start','play','primary');
+showOperaNotice(body.lastElementChild);
 }
 if(name==='settings')renderSettings();
 if(name==='controls')renderControls();
 if(name==='records')renderRecords();
 if(name==='about'){
-  ui.fieldGuide(body);
-  body.insertAdjacentHTML('beforeend',btn('Контакты разработчика','contacts','mail'));
+  ui.fieldGuide(body,Boolean(trigger?.closest('#start-screen')));
 }
 if(name==='contacts')body.innerHTML='<p>Автор проекта — Дмитрий Колесниченко (zeter1). Связь, обратная связь и исходный код.</p><div class="contact-grid">'+contacts.map(([label,href])=>'<a href="'+href+'" target="_blank" rel="noopener noreferrer">'+label+'</a>').join('')+'</div>';
 if(name==='restart'||name==='home')body.innerHTML='<p>Прогресс текущей охоты будет потерян. Сохранённые рекорды и настройки останутся.</p><div class="dialog-actions">'+btn('Отмена','close','','primary')+btn(name==='home'?'В главное меню':'Начать заново','confirm-reload',name==='home'?'home':'restart','danger')+'</div>';
 if(!dialog.open)dialog.showModal();
 dialog.scrollTop=0;
+if(name==='about'){dialog.querySelector('.dialog-close').focus();return;}
 const first=body.querySelector('input:checked,button,input,select,a,summary');(name==='restart'||name==='home'?body.querySelector('[data-action="close"]'):first||dialog.querySelector('.dialog-close'))?.focus();
 }
 function updateRangeFill(input){
@@ -172,11 +237,48 @@ body.querySelector('.fullscreen-btn').addEventListener('click',api.fullscreen);
 api.updateFullscreen();
 }
 function renderControls(){
-body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9 / колесо'],['Дверь / торговля',keyAction('KeyE')?'F4':'E'],['Купленный GPS','Колесо'],['GPS · карта / компас','ЛКМ'],['GPS · сменить цель','ПКМ'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–3 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
+body.innerHTML='<p>Нажмите на клавишу, чтобы назначить новую. Стрелки остаются дополнительным управлением.</p><div id="capture-status" role="status"></div>'+Object.entries(keyNames).map(([k,label])=>'<div class="control-row"><span>'+label+'</span><button type="button" class="menu-btn" style="width:auto;min-width:110px" data-action="bind:'+k+'">'+keyText(prefs.keys[k])+'</button></div>').join('')+[['Стрельба','ЛКМ'],['Прицеливание','Удерживать ПКМ'],['Смена оружия','1–9, 0 / колесо'],['Меч · быстрый удар','ЛКМ'],['Меч · тяжёлый удар','ПКМ'],['Дверь / торговля',keyAction('KeyE')?'F4':'E'],['Купленный GPS','Колесо'],['GPS · карта / компас','ЛКМ'],['GPS · сменить цель','ПКМ'],['Пауза','Esc'],['Продолжить охоту','Esc / Enter'],['Выбор улучшения','1–3 / Enter']].map(([k,v])=>'<div class="control-row"><span>'+k+'</span><kbd>'+v+'</kbd></div>').join('')+btn('Сбросить клавиши','reset-keys');
+showOperaNotice(body.firstElementChild);
 }
 function history(){const h=readJson('forestHunterHistoryV2',[]);return Array.isArray(h)?h.filter(x=>x&&Number.isFinite(x.score)).slice(0,10):[];}
 function records(){const r=readJson('forestHunterDifficultyRecordsV2',{});return r&&typeof r==='object'?r:{};}
-function saveRun(run){const previous=records();const old=previous[run.difficulty]?.score||0;const globalOld=readJson('forestHunterBest',null)?.score||0;if(!previous[run.difficulty]||run.score>old)previous[run.difficulty]=run;writeJson('forestHunterDifficultyRecordsV2',previous);writeJson('forestHunterHistoryV2',[run,...history()].slice(0,10));return {newRecord:run.score>globalOld,newDifficultyRecord:run.score>old};}
+function saveRun(run,retry=null){
+  const bestKey='forestHunterBest',difficultyKey='forestHunterDifficultyRecordsV2',historyKey='forestHunterHistoryV2';
+  // A retry must not append the same hunt twice or overwrite a better score saved meanwhile.
+  const failed=[],pending=key=>!retry||retry.failed.includes(key);
+  let {best=null,newRecord=false,newDifficultyRecord=false}=retry||{};
+  if(pending(bestKey)){
+    const old=readJson(bestKey,{score:0,kills:0,level:1},null);
+    if(!Number.isFinite(old?.score))failed.push(bestKey);
+    else{
+      best=old;
+      if(run.score>old.score){
+        const {score,kills,level}=run;
+        const next={score,kills,level};
+        if(writeJson(bestKey,next)){best=next;newRecord=true;}
+        else failed.push(bestKey);
+      }
+    }
+  }
+  if(pending(difficultyKey)){
+    const previous=readJson(difficultyKey,{},null);
+    if(!previous||typeof previous!=='object'||Array.isArray(previous))failed.push(difficultyKey);
+    else{
+      const old=previous[run.difficulty];
+      if(old!=null&&!Number.isFinite(old.score))failed.push(difficultyKey);
+      else if(!old||run.score>old.score){
+        previous[run.difficulty]=run;
+        if(writeJson(difficultyKey,previous))newDifficultyRecord=run.score>(old?.score||0);
+        else failed.push(difficultyKey);
+      }
+    }
+  }
+  if(pending(historyKey)){
+    const entries=readJson(historyKey,[],null);
+    if(!Array.isArray(entries)||!writeJson(historyKey,[run,...entries.filter(x=>Number.isFinite(x?.score)).slice(0,9)]))failed.push(historyKey);
+  }
+  return {best,newRecord,newDifficultyRecord,failed};
+}
 function refreshRecords(){
 const best=readJson('forestHunterBest',null)||{};
 text('start-record',best.score>0?fmt(best.score):'—');
@@ -190,5 +292,5 @@ function pauseStats(p,diff,elapsed,contracts){text('pause-score',fmt(p.score));t
 function duration(s){return String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0');}
 function focus(id){requestAnimationFrame(()=>$(id)?.focus({preventScroll:true}));}
 function keyAction(code){const entry=Object.entries(prefs.keys).find(([,v])=>v===code);return entry?.[0]||null;}
-ui.menu={init,open,toast,refreshRecords,saveRun,pauseStats,duration,focus,keyAction,keyText,prefs,dialogOpen:()=>Boolean(dialog?.open),close:()=>dialog?.open&&dialog.close()};
+ui.menu={init,open,isOpera,toast,refreshRecords,saveRun,pauseStats,duration,focus,keyAction,keyText,prefs,dialogOpen:()=>Boolean(dialog?.open),close:()=>dialog?.open&&dialog.close()};
 })();

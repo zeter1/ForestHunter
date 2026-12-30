@@ -168,7 +168,7 @@ assert.equal(ai.chargeSpeed(5,'normal'),16);
   if(expire)updateCombo(timer);
   const effectiveCombo=expire||timer<=0?1:combo+1;
   const points=Math.round((b.isBoss?800:b.variant?b.variant.score:100)*(1+Math.min(9,effectiveCombo-1)*.12)*DIFFICULTIES[difficulty].scoreMult);
-  const cash=Math.round((b.isBoss?800:b.variant?.score||100)*1.5);
+  const cash=Math.round((b.isBoss?800:b.variant?.score||100)*.75);
   assert.equal(registerKill(b),points);
   const finalCombo=mutate?10:effectiveCombo;
   const hasStreak=finalCombo>0&&finalCombo%5===0;
@@ -309,6 +309,11 @@ assert.equal(combat.blastFalloff(100,11,10),0);
 
 assert.equal(geometry.rayCircleDistanceXZ({origin:{x:0,y:1,z:0},direction:{x:1,y:0,z:0}},{x:5,z:0},1,20,3),4);
 assert.equal(geometry.rayCircleDistanceXZ({origin:{x:0,y:4,z:0},direction:{x:1,y:0,z:0}},{x:5,z:0},1,20,3),null);
+for(const baseY of [-1.25,7.18]){
+  const cast=y=>geometry.rayCircleDistanceXZ({origin:{x:0,y:baseY+y,z:0},direction:{x:1,y:0,z:0}},{x:5,z:0,baseY},1,20,baseY+8);
+  assert.equal(cast(.45),4);assert.equal(cast(1.72),4);
+  assert.equal(cast(-.1),null);assert.equal(cast(8.1),null);
+}
 
 
  // RF06.b: actual runtime geometry before extraction; explicit numeric owners afterwards.
@@ -386,17 +391,26 @@ assert.equal(geometry.rayCircleDistanceXZ({origin:{x:0,y:4,z:0},direction:{x:1,y
   console.log('RF06 player rules characterization PASS',trace.speed.length,trace.lock.length);
 }
 
-const xp=progression.advanceXpState({level:1,xp:0,xpToNext:100,levelStreak:0},700,{canTriggerBoss:true,bossActive:false,bossSpawnPending:false});
-assert.equal(xp.gained,3);assert.equal(xp.shouldScheduleBoss,true);assert.equal(xp.upgradeQueueDelta,3);
-const threshold={level:3,xp:320,xpToNext:330,levelStreak:2};
-const eligible=progression.advanceXpState(threshold,110,{canTriggerBoss:true});
-assert.equal(eligible.level,4);assert.equal(eligible.levelStreak,0);assert.equal(eligible.shouldScheduleBoss,true);
-for(const guard of ['bossActive','bossSpawnPending']){
-  const blocked=progression.advanceXpState(threshold,110,{canTriggerBoss:true,[guard]:true});
-  assert.equal(blocked.level,4);assert.equal(blocked.levelStreak,3);assert.equal(blocked.shouldScheduleBoss,false);
+const xp=progression.advanceXpState({level:1,xp:0,xpToNext:100},700);
+assert.equal(xp.gained,3);assert.equal(xp.bossesEarned,0);assert.equal(xp.upgradeQueueDelta,3);
+{
+  const variants=globalThis.ForestHunter.ai.BOAR_VARIANTS;
+  const rewards=['normal','runner','armored','rabid'].map(key=>progression.killXpReward({variant:variants[key]}));
+  assert.deepEqual(rewards,[80,95,125,145].map(xp=>Math.round(xp*.35)));
+  assert.equal(progression.killXpReward({isBoss:true}),500);
+  let state={level:1,xp:0,xpToNext:100};
+  const bosses=[];
+  for(let level=2;level<=31;level++){
+    state=progression.advanceXpState(state,state.xpToNext-1);
+    assert.equal(state.bossesEarned,0);
+    state=progression.advanceXpState(state,1);
+    assert.equal(state.level,level);
+    for(let i=0;i<state.bossesEarned;i++)bosses.push(level);
+  }
+  assert.deepEqual(bosses,[10,20,30]);
+  const jump=progression.advanceXpState({level:9,xp:980,xpToNext:990},15960);
+  assert.deepEqual([jump.level,jump.xp,jump.upgradeQueueDelta,jump.bossesEarned],[20,0,11,2]);
 }
-assert.equal(progression.advanceXpState(threshold,5,{canTriggerBoss:true}).shouldScheduleBoss,false);
-assert.equal(progression.advanceXpState(threshold,110,{canTriggerBoss:false}).shouldScheduleBoss,false);
 {
   const rules=require('../src/game/mastery.js'),hunt=rules.create();
   const hunter={curWeapon:0,weapons:[{type:'smg'}],hp:100,maxHp:100};
@@ -478,6 +492,16 @@ const locale=require('../src/ui/game-locale.js');
 assert.equal(hud.buildPlayerHud({hp:50,maxHp:100,armor:.18},'en').hpLabel,'HEALTH 50 / 100');
 assert.equal(hud.buildPlayerHud({hp:50,maxHp:100,armor:.18},'en').armorLabel,'🛡 ARMOR −18%');
 assert.equal(hud.buildPlayerHud({hp:50,maxHp:100},'unknown').hpLabel,'ЗДОРОВЬЕ 50 / 100');
+for(const [action,pellets,damage,expected,canRepel] of [
+  [null,8,28,'28 × 8',true],['buck',10,28,'Buckshot · Damage 28 × 10',true],
+  ['slug',8,210,'Bear slug · Damage 210',false],['flame',8,140,'Dragon breath · Damage 140',false]
+]){
+  const w={type:'shotgun',action,pellets,dmg:28};
+  const view=hud.buildWeaponHud(w,1,0,{},{},'en');
+  assert.equal(view.damage,damage);
+  assert.ok(view.stats.endsWith(expected),view.stats);
+  assert.equal(require('../src/game/mastery.js').active('stop',{weapons:[w]},{}),canRepel);
+}
 assert.equal(hud.buildWeaponHud({type:'trap',dmg:320,deployable:true},1,17,{maxMines:4},{},'en',5).stats,'Placed 17 · Occupied 5');
 assert.equal(locale.render(locale.message('weaponCollected',{weapon:locale.message('weapon.smg')}),'en'),'✅ Collected: Bizon SMG!');
 assert.equal(locale.render(locale.message('weaponCollected',{weapon:locale.message('weapon.smg')}),'ru'),'✅ Подобрано: ПП «Бизон»!');
@@ -638,9 +662,10 @@ for(const unlimitedAmmo of [false,true]){
  assert.equal(combat.weaponFireGate(grom,click),'aimRequired');
  const aimed={...click,aiming:true};
  const pistol=combat.createWeapon(globalThis.ForestHunter.weapons.WDEFS.pistol);
- assert.equal(combat.weaponFireGate(pistol,click),'aimRequired');
+ assert.equal(combat.weaponFireGate(pistol,click),'ready');
+ assert.equal(combat.weaponFireGate(pistol,{...click,shootOnce:false}),'blocked');
  assert.equal(combat.weaponFireGate(pistol,aimed),'ready');
- assert.equal(combat.weaponFireGate({...pistol,curAmmo:0},click),'aimRequired');
+ assert.equal(combat.weaponFireGate({...pistol,curAmmo:0},click),unlimitedAmmo?'ready':'empty');
  assert.equal(combat.weaponFireGate({...pistol,curAmmo:0},aimed),unlimitedAmmo?'ready':'empty');
  assert.equal(combat.weaponFireGate(pistol,{...aimed,shootOnce:false}),'blocked');
  assert.equal(combat.weaponFireGate(grom,aimed),'ready');
@@ -649,9 +674,14 @@ for(const unlimitedAmmo of [false,true]){
  assert.equal(combat.weaponFireGate({...grom,curAmmo:0},aimed),unlimitedAmmo?'ready':'empty');
  for(const state of [{reloading:true},{lastShot:4100},{visualReloadLeft:.4}])
   assert.equal(combat.weaponFireGate({...grom,...state},aimed),'blocked');
- assert.equal(combat.weaponFireGate(rifle,click),'aimRequired');
- assert.equal(combat.weaponFireGate({...rifle,curAmmo:0},click),'aimRequired');
- assert.equal(combat.weaponFireGate(rifle,{...click,shootOnce:false}),'blocked');
+ for(const w of [pistol,rifle]){
+  assert.equal(combat.weaponFireGate({...w,reloading:true},click),'blocked');
+  assert.equal(combat.weaponFireGate({...w,lastShot:4999},click),'blocked');
+  assert.ok(combat.shotSpread(w.spread,true)<combat.shotSpread(w.spread,false));
+ }
+ assert.equal(combat.weaponFireGate(rifle,click),'ready');
+ assert.equal(combat.weaponFireGate({...rifle,curAmmo:0},click),unlimitedAmmo?'ready':'empty');
+ assert.equal(combat.weaponFireGate(rifle,{...click,shootOnce:false}),'ready');
  assert.equal(combat.weaponFireGate(rifle,{...click,aiming:true}),'ready');
  assert.equal(combat.weaponFireGate(rifle,{...click,shootOnce:false,aiming:true}),'ready');
  assert.equal(combat.weaponFireGate({...rifle,reloading:true},{...click,aiming:true}),'blocked');
@@ -662,8 +692,11 @@ for(const unlimitedAmmo of [false,true]){
   assert.equal(combat.weaponFireGate(scoped,{...click,aiming:true,shootOnce:false}),'blocked');
   assert.equal(combat.weaponFireGate({...scoped,reloading:true},{...click,aiming:true}),'blocked');
  }
- assert.equal(combat.weaponFireGate(shotgun,click),'aimRequired');
- assert.equal(combat.weaponFireGate({...shotgun,curAmmo:0},click),'aimRequired');
+ assert.equal(combat.weaponFireGate(shotgun,click),'ready');
+ assert.equal(combat.weaponFireGate(shotgun,{...click,shootOnce:false}),'blocked');
+ assert.equal(combat.weaponFireGate({...shotgun,reloading:true},click),'blocked');
+ assert.equal(combat.weaponFireGate({...shotgun,lastShot:4999},click),'blocked');
+ assert.equal(combat.weaponFireGate({...shotgun,curAmmo:0},click),unlimitedAmmo?'ready':'empty');
  assert.equal(combat.weaponFireGate(shotgun,{...click,aiming:true}),'ready');
  assert.equal(combat.weaponFireGate(shotgun,{...click,aiming:true,shootOnce:false}),'blocked');
  assert.equal(combat.weaponFireGate({...shotgun,reloading:true},{...click,aiming:true}),'blocked');
@@ -676,7 +709,7 @@ for(const unlimitedAmmo of [false,true]){
 }
 const liquidation=[];
 for(const [type,def] of Object.entries(globalThis.ForestHunter.weapons.WDEFS)){
- if(type==='pistol')continue;
+ if(type==='pistol'||def.melee)continue;
  const player={...customerE,weapons:[combat.createWeapon(def)]};
  const buyer={...player,weapons:[]};
  const buy=Math.min(...shopsE.map(s=>progression.stockOffer(buyer,s,'weapon',type).price));

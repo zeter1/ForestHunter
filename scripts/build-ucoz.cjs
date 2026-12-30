@@ -14,7 +14,7 @@ const scripts = [...html.matchAll(tag)].map(m => m[1]);
 if (!revision || !scripts.length || new Set(scripts).size !== scripts.length)
   throw Error('Check game-version and script tags');
 
-const assets = ['src/styles/menu.css', 'src/styles/hud.css', 'src/styles/shop.css', 'src/assets/forest.svg', 'src/assets/forest-mark.svg',
+const assets = ['src/styles/menu.css', 'src/styles/hud.css', 'src/styles/shop.css', 'src/assets/forest.svg', 'src/assets/forest-mark.svg','src/assets/guard-post.webp', 'src/assets/opera-gestures.png',
   'src/assets/surface-impact-atlas.png', 'src/assets/surface-impact-atlas-local.js'];
 const iconDirs = ['src/assets/upgrade-icons/', 'src/assets/hud-icons/'];
 for (const icons of iconDirs) {
@@ -66,7 +66,12 @@ function checkVersion() {
 const output = {};
 for (const file of assets) {
   const data = files.get(file);
-  output[map[file]] = file.endsWith('.css') ? data.toString().replaceAll('../assets/forest.svg', 'forest.svg') : data;
+  // CSS and its images share one directory in the published package.
+  output[map[file]] = file.endsWith('.css') ? data.toString().replace(/\.\.\/assets\/([\w./-]+)/g, (_, name) => {
+    const target = map['src/assets/' + name];
+    if (!target || target === bundle) throw Error('Unmapped CSS asset in ' + file + ': ' + name);
+    return path.basename(target);
+  }) : data;
 }
 output[bundle] = patch(scripts.map(file => files.get(file).toString()).join('\n;\n'));
 new vm.Script(output[bundle]);

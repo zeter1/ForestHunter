@@ -323,7 +323,12 @@
       fx.update({dt,p:position,actors,yaw,rank,motion:reducedMotion,rainAmount:rain,snow,cover:snowCover,water:wetness,tint,
         haze:Math.max(current[11],wetness*.29),fall:season==='autumn'?1:0,reflection:reflections,windX:u.breeze.value.x,windZ:u.breeze.value.y});
       sound.rain=rain;sound.wind=breeze*gust;sound.night=night;sound.snow=snowCover;sound.wet=wetness;sound.thunder=thunderId;
-      sound.indoor=fx.covered(position.x,position.z);
+      sound.snowfall=snow;
+      sound.roof=fx.roofAt(position.x,position.z);
+      sound.indoor=Boolean(sound.roof);sound.canvas=fx.canvas();sound.season=season;
+      sound.forecast=(!manual&&front.next==='storm'&&duration+front.stay-held<6)||
+        (target==='storm'&&transition<.35);
+      sound.drips=season==='winter'?0:rain>.12?1:Math.max(0,(sound.drips||0)-dt/22);
     }
     function snapshot(){
       return {target,elapsed,transition,manual,...Object.fromEntries(keys.map((k,i)=>[k,current[i]])),

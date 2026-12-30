@@ -96,9 +96,9 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
         },
         stormDive(){
           const rain=scene.getObjectByName('forest-weather-rain');
-          this.view(214,0,-1.4,-.14,'day','storm',8);const before=rain.visible;
-          this.view(227,0,-1.4,.15,'day','storm',8);const inside=rain.visible;
-          this.view(214,0,-1.4,-.14,'day','storm',8);return [before,inside,rain.visible];
+          this.view(414,0,-1.4,-.14,'day','storm',8);const before=rain.visible;
+          this.view(427,0,-1.4,.15,'day','storm',8);const inside=rain.visible;
+          this.view(414,0,-1.4,-.14,'day','storm',8);return [before,inside,rain.visible];
         },
         underwaterEffects(){
           const sea=scene.getObjectByName('open-sea'),uniforms=sea.children[0].material.uniforms;
@@ -111,13 +111,13 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
           const checks=[];
           const mesh=scene.getObjectByName('shore-bed'),rc=new THREE.Raycaster();
           for(const [a,b] of [[1,0],[0,-1],[-1,0],[0,1],[1,1],[-1,1],[-1,-1],[1,-1]]){
-            this.reset();place(a*197,b*197,Math.atan2(-a,-b),0);
+            this.reset();place(a*397,b*397,Math.atan2(-a,-b),0);
             let shallow=false,worst=0,hits=0;
             keys.KeyW=true;
             for(let i=0;i<320&&seaDepth(p)<2.4;i++){
               updatePlayer(.05);
               const radius=Math.max(Math.abs(p.x),Math.abs(p.z));
-              if(radius<=200)continue;
+              if(radius<=400)continue;
               if(i%5===0){
                 rc.set(new THREE.Vector3(p.x,12,p.z),new THREE.Vector3(0,-1,0));
                 const h=rc.intersectObject(mesh,true)[0];
@@ -131,32 +131,32 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
             }
             keys={};const deep=this.tick(32);
             keys.KeyS=true;
-            for(let i=0;i<340&&Math.max(Math.abs(p.x),Math.abs(p.z))>=197;i++)updatePlayer(.05);
+            for(let i=0;i<340&&Math.max(Math.abs(p.x),Math.abs(p.z))>=397;i++)updatePlayer(.05);
             keys={};const back=this.tick(60);
             checks.push({a,b,shallow,deep,back,worst,hits});
           }
           this.reset();
           const limit=[];
-          for(const x of [197,239]){
+          for(const x of [397,439]){
             place(x,0,0,0);playerKnockback(new THREE.Vector3(x-2,p.y,0),9,17);
             const before=p.x;this.tick(25,.016);
             limit.push([before,p.x]);this.reset();
           }
-          return {checks,limit,animal:solidSweepFraction(197,0,9,0)};
+          return {checks,limit,animal:solidSweepFraction(397,0,9,0)};
         },
         protect(v){menu.prefs.invulnerable=v;},
         winterTest(){
           const weather=environment.weather(),sea=scene.getObjectByName('open-sea'),ice=scene.getObjectByName('frozen-sea');
           const season=weatherSeason=>applyWeatherSettings({weatherSeason,weatherType:'clear',weatherTime:'day'});
           this.reset();
-          this.view(230,0,-Math.PI/2,-.26,'day','clear',4);
+          this.view(430,0,-Math.PI/2,-.26,'day','clear',4);
           const before=this.tick(42);
           season('winter');
           const frozen=state(),checks=[];
           if(!weather.winter||!ice.visible||sea.visible||weather.sound.surf||weather.sound.underwater)throw Error('Missing ice');
           const ray=new THREE.Ray(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
           for(const [a,b] of [[1,0],[0,-1],[-1,0],[0,1],[1,1],[-1,1],[-1,-1],[1,-1]]){
-            place(a*198,b*198,Math.atan2(-a,-b),-.25);
+            place(a*398,b*398,Math.atan2(-a,-b),-.25);
             keys.KeyW=true;this.tick(260);keys={};
             const s=state();ray.origin.set(p.x,12,p.z);
             const hit=environment.groundHitDistance(ray,30,true);
@@ -191,9 +191,9 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
     const bootMs=Date.now()-start;
     await hunt();const info=await call('start');
     console.log({browser:browser.version(),bootMs,...info});
-    assert.ok(!info.pyramids&&info.water&&info.bed);assert.equal(info.trees,440);
+    assert.ok(!info.pyramids&&info.water&&info.bed);assert.equal(info.trees,1640);
     await page.waitForFunction(()=>coastQA.ready(),null,{timeout:55000});
-    assert.deepEqual(await call('banks'),[36,4*8*49]);
+    assert.deepEqual(await call('banks'),[68,4*16*49]);
     const snap=async(name,...args)=>{
       if(args.length)await call('view',...args);
       await page.waitForFunction(n=>coastQA.frame()>=n+3,await call('frame'));
@@ -203,42 +203,42 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
       await scenario.check({page,call,snap,info,out});
       assert.deepEqual(errors,[]);assert.deepEqual(missing,[]);return;
     }
-    const firstView=await call('view',197,0,-1.05,-.16,'day','cloudy');
+    const firstView=await call('view',397,0,-1.05,-.16,'day','cloudy');
     const cold=await call('frames',20);
     console.log('Initial coast, max frame ms',Math.max(...cold.times));
     await snap('comparison');
-    await snap('fall-edge',200.5,-11,-.11,-.23,'day','rain',16,'autumn');
-    await snap('fall-grass',199.6,-11,-.58,-.8,'day','overcast',12,'autumn');
-    await snap('fall-bank',199.4,32,-.29,-.23,'day','overcast',14,'autumn');
-    await snap('winter-bank',-201,-15,.37,-.31,'morning','clear',6,'winter');
-    await snap('summer-bank',-201,-15,.37,-.31,'day','clear',6,'summer');
+    await snap('fall-edge',400.5,-11,-.11,-.23,'day','rain',16,'autumn');
+    await snap('fall-grass',399.6,-11,-.58,-.8,'day','overcast',12,'autumn');
+    await snap('fall-bank',399.4,32,-.29,-.23,'day','overcast',14,'autumn');
+    await snap('winter-bank',-401,-15,.37,-.31,'morning','clear',6,'winter');
+    await snap('summer-bank',-401,-15,.37,-.31,'day','clear',6,'summer');
     if(!full){
       await call('quality','low');
-      await snap('low-bank',199.4,32,-.29,-.23,'day','overcast',14,'autumn');
+      await snap('low-bank',399.4,32,-.29,-.23,'day','overcast',14,'autumn');
       assert.deepEqual(errors,[]);assert.deepEqual(missing,[]);return;
     }
     await call('quality','ultra');
-    assert.deepEqual(await call('banks'),[36,4*8*49]);
-    await snap('east',205,3,-.56,-.19,'day','clear',15);
-    await snap('shore',210,-28,-1.94,-.21,'day','clear',20);
-    await snap('dusk',-208,6,2.4,-.14,'sunset','clear',7);
-    await snap('dusk-wide',-209,12,2.18,-.15,'sunset','cloudy',28);
-    await snap('corner',205,205,-1.96,-.24,'morning','cloudy',16);
-    await snap('shallow',218,0,-1.83,-.27,'day','clear',22);
-    await snap('dawn',215,-8,-1.17,-.16,'morning','cloudy',22);
-    await snap('wild',220,5,-1.95,-.14,'day','storm',60);
-    await snap('west',-213,22,1.81,-.19,'day','clear',15);
-    await snap('beach',207,188,-2.62,-.13,'morning','clear',12);
-    await snap('shoal',211,207,-2.51,-.22,'morning','cloudy',23);
-    await snap('frost',210,-28,-1.94,-.25,'day','clear',21,'winter');
-    await snap('ice',224,-25,-1.31,-.42,'day','clear',24,'winter');
-    await snap('frozen-bay',-219,12,2.18,-.34,'sunset','clear',28,'winter');
-    await snap('snow',211,207,-2.51,-.25,'morning','snow',32,'winter');
-    await snap('blizzard',225,0,1.67,-.23,'day','blizzard',28,'winter');
+    assert.deepEqual(await call('banks'),[68,4*16*49]);
+    await snap('east',405,3,-.56,-.19,'day','clear',15);
+    await snap('shore',410,-28,-1.94,-.21,'day','clear',20);
+    await snap('dusk',-408,6,2.4,-.14,'sunset','clear',7);
+    await snap('dusk-wide',-409,12,2.18,-.15,'sunset','cloudy',28);
+    await snap('corner',405,405,-1.96,-.24,'morning','cloudy',16);
+    await snap('shallow',418,0,-1.83,-.27,'day','clear',22);
+    await snap('dawn',415,-8,-1.17,-.16,'morning','cloudy',22);
+    await snap('wild',420,5,-1.95,-.14,'day','storm',60);
+    await snap('west',-413,22,1.81,-.19,'day','clear',15);
+    await snap('beach',407,388,-2.62,-.13,'morning','clear',12);
+    await snap('shoal',411,407,-2.51,-.22,'morning','cloudy',23);
+    await snap('frost',410,-28,-1.94,-.25,'day','clear',21,'winter');
+    await snap('ice',424,-25,-1.31,-.42,'day','clear',24,'winter');
+    await snap('frozen-bay',-419,12,2.18,-.34,'sunset','clear',28,'winter');
+    await snap('snow',411,407,-2.51,-.25,'morning','snow',32,'winter');
+    await snap('blizzard',425,0,1.67,-.23,'day','blizzard',28,'winter');
     await call('reset');
-    await call('view',227,0,-1.68,.22,'day','clear',20);
+    await call('view',427,0,-1.68,.22,'day','clear',20);
     await call('tick',72);await snap('deep');
-    await snap('toward',225,0,1.67,-.16,'day','clear',25);
+    await snap('toward',425,0,1.67,-.16,'day','clear',25);
     const submerged=await call('underwaterEffects');
     assert.ok(submerged.bubbles&&submerged.surf>.9&&submerged.submerged);
     await call('reset');
@@ -249,24 +249,24 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
       for(const row of checks){
         const {deep,back}=row;
         assert.ok(row.shallow&&row.hits>=6&&row.worst<1e-5&&deep.underwater&&deep.bar&&deep.air<8&&deep.air>0);
-        assert.ok(!back.underwater&&!back.bar&&back.hp===100&&back.air===8&&Math.max(Math.abs(back.x),Math.abs(back.z))<197);
+        assert.ok(!back.underwater&&!back.bar&&back.hp===100&&back.air===8&&Math.max(Math.abs(back.x),Math.abs(back.z))<397);
       }
-      assert.ok(Math.abs(limit[0][1]-206)<1e-5&&Math.abs(limit[1][1]-240)<1e-5&&animal===1);
+      assert.ok(Math.abs(limit[0][1]-406)<1e-5&&Math.abs(limit[1][1]-440)<1e-5&&animal===1);
       const winter=await call('winterTest');
       console.log('Freeze/thaw',winter.before.air,winter.frozen.air,winter.checks.length,winter.shot,winter.thawed.air);
       assert.ok(winter.before.underwater&&winter.before.air<8&&winter.frozen.air===8&&!winter.frozen.bar&&!winter.frozen.underwater);
       assert.equal(winter.checks.length,8);
       for(const row of winter.checks)assert.ok(!row.underwater&&!row.bar&&row.hp===100&&row.depth===0&&row.air===8&&
-        Math.abs(Math.max(Math.abs(row.x),Math.abs(row.z))-240)<1e-5);
+        Math.abs(Math.max(Math.abs(row.x),Math.abs(row.z))-440)<1e-5);
       assert.ok(winter.thawed.air<8&&winter.thawed.underwater&&winter.thawed.bar);
       assert.ok(!winter.shot.spray&&winter.shot.ammoUsed===1);
       assert.deepEqual(await call('stormDive'),[true,false,true]);
-      await call('view',218,0,-Math.PI/2,-.26);
+      await call('view',418,0,-Math.PI/2,-.26);
       const impact=await call('sprayTest');
       console.log('Water impact',impact);
-      assert.ok(impact.spray&&impact.ring[0]>219&&impact.ammoUsed===1);
+      assert.ok(impact.spray&&impact.ring[0]>419&&impact.ammoUsed===1);
       await snap('impact');
-      await call('view',218,0,-Math.PI/2,-.18);
+      await call('view',418,0,-Math.PI/2,-.18);
       const safe=await call('tick',170,.1);
       assert.ok(safe.hp===100&&safe.depth>0&&safe.air===8&&!safe.underwater);
       await page.keyboard.down('w');const under=await call('tick',60);await page.keyboard.up('w');
@@ -280,14 +280,14 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
       await page.keyboard.down('s');const dry=await call('tick',120);await page.keyboard.up('s');
       assert.ok(dry.hp===100&&dry.air===8&&!dry.underwater&&!dry.bar);
       console.log('Keyboard, pause and recovery OK');
-      await call('protect',true);await call('view',236,0,-1.53,.1);
+      await call('protect',true);await call('view',436,0,-1.53,.1);
       const empty=await call('tick',80,.1);
       assert.equal(empty.shown,'0%');assert.equal(empty.hp,95);
       assert.equal((await call('tick',8,.1)).hp,85);
       await call('protect',false);await call('reset');
       const bench={};
       for(const q of ['ultra','medium']){
-        await call('quality',q);await call('view',215,-8,-1.17,-.16,'morning','cloudy');
+        await call('quality',q);await call('view',415,-8,-1.17,-.16,'morning','cloudy');
         await call('live',true);
         const a=await call('underwaterEffects'),frames=await call('frames',132);
         await call('live',false);
@@ -298,10 +298,10 @@ module.exports=async function check({launchBrowser,getContextOptionsWithHeaders}
         bench[q]=frames;
       }
       await page.setViewportSize({width:1024,height:768});await call('quality','low');
-      assert.deepEqual(await call('banks'),[36,4*8*49]);
-      await snap('north',15,-206,.2,-.24,'day','snow',24);
-      await snap('south',-12,211,2.9,-.15,'night','clear',22);
-      await call('reset');await call('view',227,0,-1.68,.22);
+      assert.deepEqual(await call('banks'),[68,4*16*49]);
+      await snap('north',15,-406,.2,-.24,'day','snow',24);
+      await snap('south',-12,411,2.9,-.15,'night','clear',22);
+      await call('reset');await call('view',427,0,-1.68,.22);
       const low=await call('tick',79,.1);
       assert.equal(low.hp,100);assert.ok(low.bar&&low.air<.2);
       await snap('low-air');

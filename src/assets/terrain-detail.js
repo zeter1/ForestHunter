@@ -283,9 +283,10 @@
     const brighter=originalColors.clone();
     // Old dark vertex tints multiplied an already-dark texture. Retain the
     // large-scale variation but avoid crushing the fine albedo detail.
+    const stride=ground.geometry.parameters.widthSegments+1;
     for(let i=0;i<brighter.count;i++){
       const v=originalColors.getY(i);
-      const x=i%29,z=Math.floor(i/29),macro=.91+.13*hash(Math.floor(x/2),Math.floor(z/2),311);
+      const x=i%stride,z=Math.floor(i/stride),macro=.91+.13*hash(Math.floor(x/2),Math.floor(z/2),311);
       brighter.setXYZ(i,(.54+v*1.45)*macro,(.52+v*1.65)*macro,(.52+v*1.05)*macro);
     }
     const mat=ground.material;

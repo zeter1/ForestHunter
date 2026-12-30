@@ -1,4 +1,4 @@
-// A directionally lit spray and soft mist for bullet impacts on living boars.
+// Shared, bounded impact particles for bullets and sword cuts.
 (() => {
   'use strict';
 
@@ -85,6 +85,7 @@
     const restNormal = new T.Vector3(), restDown = new T.Vector3();
     const closestFace = new T.Triangle(a,b,c), proxyPoint = new T.Vector3();
     const corpseBounds = new T.Sphere();
+    const cutRay = new T.Ray(), stroke = new T.Vector3(), bindStroke = new T.Vector3();
     const boneMatrix = new T.Matrix4(), boneLinear = [];
     const skinIndices = new T.Vector4(), skinWeights = new T.Vector4();
     const morphOffset = new T.Vector3(), boneOffset = new T.Vector3();
@@ -145,12 +146,17 @@
       return triangle;
     }
 
-    function readSurface(skin, triangle) {
+    function readSurface(skin, triangle, blade=null) {
       const {index,attributes:{position:positions}}=skin.geometry;
       const indices=index.array;
       const ia = indices[triangle], ib = indices[triangle+1], ic = indices[triangle+2];
       readTriangle(indices,triangle);
       T.Triangle.getBarycoord(closestPoint,a,b,c,weights);
+      if(blade){
+        // Transport the blade tangent through the same triangle into the rest pose.
+        point.copy(blade).transformDirection(inverse).add(closestPoint);
+        T.Triangle.getBarycoord(point,a,b,c,bindStroke).sub(weights);
+      }
       origin.copy(closestPoint).applyMatrix4(skin.matrixWorld);
       normal.subVectors(b,a).cross(c.sub(a)).applyNormalMatrix(normalMatrix.getNormalMatrix(skin.matrixWorld));
       // The material reads unposed coordinates so the mark follows the skin.
@@ -158,7 +164,14 @@
       b.fromBufferAttribute(positions,ib);
       c.fromBufferAttribute(positions,ic);
       restPoint.copy(a).multiplyScalar(weights.x).addScaledVector(b,weights.y).addScaledVector(c,weights.z);
-      restNormal.subVectors(b,a).cross(c.sub(a)).normalize();
+      b.sub(a);c.sub(a);
+      restNormal.crossVectors(b,c).normalize();
+      if(blade){
+        const {y,z}=bindStroke;
+        bindStroke.copy(b).multiplyScalar(y).addScaledVector(c,z);
+        if(bindStroke.lengthSq()<1e-6)bindStroke.crossVectors(restNormal,Math.abs(restNormal.y)>.9?right:up);
+        bindStroke.normalize();
+      }
     }
 
     // Choose the joint with the strongest influence at this particular skin contact.
@@ -180,7 +193,7 @@
       contact.point=origin.clone();
       return contact;
     }
-    function findSurface(boar,hit,ray,attachment=null) {
+    function findSurface(boar,hit,ray,attachment=null,blade=null) {
       origin.copy(hit.point);
       if (hit.face) normal.copy(hit.face.normal).applyNormalMatrix(normalMatrix.getNormalMatrix(hit.object.matrixWorld));
       else normal.copy(ray.direction).negate();
@@ -188,7 +201,9 @@
       const skin=boar.visual?.mesh;
       if (!skin?.visible) return false;
       prepareSkin(skin,ray);
-      proxyPoint.copy(hit.point).applyMatrix4(inverse);
+      if(blade)ray.at(hit.distance+.3,proxyPoint);
+      else proxyPoint.copy(hit.point);
+      proxyPoint.applyMatrix4(inverse);
       const depth=point.subVectors(proxyPoint,localRay.origin).dot(localRay.direction);
       const start=Math.max(0,depth-.65);
       localRay.origin.addScaledVector(localRay.direction,start);
@@ -197,7 +212,7 @@
       // A shot accepted by a larger combat hitbox can graze past the rendered mesh.
       if (triangle<0) triangle=findTriangle(indices,Infinity,proxyPoint);
       if (triangle<0) return false;
-      readSurface(skin,triangle);
+      readSurface(skin,triangle,blade);
       if(attachment)attachment.anchor=contactBone(skin,triangle);
       return true;
     }
@@ -287,6 +302,53 @@
       }
     }
 
+    // Combat tests the full sweep at chest height. Paint only the already
+    // accepted target, near the visible crossing of the blade and the coat.
+    function emitCut(boar,hit,ray,cut,light,eye) {
+      across.crossVectors(ray.direction,up).normalize();
+      cutRay.set(eye,ray.direction);
+      cutRay.direction.applyAxisAngle(across,cut.reverse?.072:.125);
+      stroke.copy(across).multiplyScalar(cut.heavy?-.22:cut.reverse?1:-1)
+        .addScaledVector(up,cut.heavy?-1:cut.reverse?.38:-.52).normalize();
+      const onSkin=findSurface(boar,hit,cutRay,null,stroke);
+      if(onSkin)boar.visual.markSwordCut(restPoint,restNormal,bindStroke,cut.heavy);
+      const contact=origin.clone();
+      if(origin.distanceToSquared(cutRay.origin)<.09)return contact;
+      origin.addScaledVector(normal,.018);
+      // The leading drops follow the edge. Finer droplets fan out and lose
+      // speed under the shared drag/gravity update. No extra scene objects.
+      const count=light?7:cut.heavy?27:19;
+      const speed=cut.heavy?1.18:1;
+      for(let i=0;i<count;i++){
+        const drop=drops[nextDrop];
+        nextDrop=(nextDrop+1)%drops.length;
+        const streak=i<count*.28;
+        drop.position.copy(origin).addScaledVector(stroke,(random()-.5)*.16);
+        drop.velocity.copy(stroke).multiplyScalar((streak?1.6+random()*1.7:random()*1.75-.32)*speed)
+          .addScaledVector(across,(random()-.5)*(cut.heavy?3.7:1.75))
+          .addScaledVector(up,.88+(random()-.5)*2.65);
+        // Preserve the sideways momentum even on the sloping shoulder.
+        const outward=.61+random()*1.08;
+        drop.velocity.addScaledVector(normal,Math.max(0,outward-drop.velocity.dot(normal)));
+        drop.size=(.006+random()*.012)*speed;
+        drop.length=drop.size*(streak?2.45+random()*1.35:1+random()*.87);
+        drop.life=drop.duration=.18+random()*.21;
+        drop.color=colors[Math.floor(random()*colors.length)];
+      }
+      if(!light)for(let i=0;i<(cut.heavy?3:2);i++){
+        const puff=wisps[nextWisp];
+        nextWisp=(nextWisp+1)%wisps.length;
+        puff.sprite.visible=true;
+        puff.sprite.position.copy(origin).addScaledVector(stroke,.08*(i-.5));
+        puff.sprite.material.rotation=(random()-.5)*1.6;
+        puff.sprite.material.opacity=0;
+        puff.velocity.copy(stroke).multiplyScalar(.7+i*.43).addScaledVector(normal,.67).addScaledVector(up,.45);
+        puff.life=puff.duration=.155+i*.026;
+        puff.size=(.36+i*.05)*speed;
+      }
+      return contact;
+    }
+
     function update(dt) {
       let count = 0;
       const drag = Math.exp(-2.4*dt);
@@ -334,7 +396,7 @@
 
     return {
       supports: weaponType => Object.hasOwn(profiles,weaponType),
-      emit, hitCorpse, arrowContact, update
+      emit, emitCut, hitCorpse, arrowContact, update
     };
   }
 

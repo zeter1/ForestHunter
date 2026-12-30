@@ -2,12 +2,12 @@
   'use strict';
   const root=globalThis.ForestHunter??=(Object.create(null));
   const core=root.core??=(Object.create(null));
-  core.readJson=function readJson(key,fallback=null){
+  core.readJson=function readJson(key,fallback=null,onError=fallback){
     try{
       const raw=localStorage.getItem(key);
       return raw===null?fallback:JSON.parse(raw);
     }catch{
-      return fallback;
+      return onError;
     }
   };
   core.writeJson=function writeJson(key,value){

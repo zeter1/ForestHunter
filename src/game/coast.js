@@ -1,4 +1,4 @@
-// The shore is an extension of the forest. The original 28 x 28 grid stays intact.
+// The shore is an extension of the forest. Shore and forest share all edge vertices.
 (function(root,factory){
   'use strict';
   const api=factory();
@@ -19,9 +19,9 @@
   }
 
   function createShore(size,edgeHeight){
-    // Eight tiles across the forest, one extra on every side. The tile
-    // borders coincide with the old perimeter, including all 29 vertices.
-    const half=size/2,tile=size/8,cells=49,step=tile/cells,n=10*cells,outer=5*tile;
+    // One 50 m strip per side. 49 subdivisions align each 100 m with
+    // the seven forest cells there and keep the seabed resolution constant.
+    const half=size/2,tile=50,tiles=size/tile+2,cells=49,step=tile/cells,n=tiles*cells,outer=half+tile;
     const heights=new Float32Array((n+1)*(n+1));
     function shore(x,z){
       const ax=Math.abs(x),az=Math.abs(z),r=Math.max(ax,az)-half;
@@ -58,7 +58,7 @@
       const y=height(x,z);
       return winter?Math.max(y,ICE_LEVEL):y;
     }
-    return {tile,cells,n,heights,height,surface,outer};
+    return {tile,tiles,cells,n,heights,height,surface,outer};
   }
 
   // A periodic height field packed as two slopes, foam filaments and noise.
@@ -498,7 +498,8 @@
         bin.tints.push(color.r,color.g,color.b);
       }
     }
-    rock.boundingSphere=new T.Sphere(new T.Vector3(),34);
+    const binRadius=Math.hypot(half/8+3,16);
+    rock.boundingSphere=new T.Sphere(new T.Vector3(),binRadius);
     for(const {x,z,matrices,tints} of bins){
       if(!matrices.length)continue;
       const mesh=new T.InstancedMesh(rock,stone,matrices.length/16);
@@ -512,7 +513,7 @@
     atlas.magFilter=T.LinearFilter;atlas.minFilter=T.LinearMipmapLinearFilter;
     atlas.generateMipmaps=true;atlas.needsUpdate=true;
     function update(p,haze){
-      const range=34+Math.min(127,2.4/haze);
+      const range=binRadius+Math.min(127,2.4/haze);
       for(const mesh of group.children)mesh.visible=mesh.position.distanceToSquared(p)<range*range;
     }
     return {atlas,update};
@@ -646,7 +647,7 @@
 
   function createCoast(T,scene,size,edgeHeight,sky,ground){
     const half=size/2,shore=createShore(size,edgeHeight);
-    const {tile,cells,n,heights,height,outer}=shore;
+    const {tile,tiles,cells,n,heights,height,outer}=shore;
     const map=i=>{
       const image=globalThis.ForestHunter.assets.soilScans[i],texture=new T.Texture(image);
       texture.wrapS=texture.wrapT=T.RepeatWrapping;texture.anisotropy=8;
@@ -667,8 +668,8 @@
     const bed=new T.Group(),sea=new T.Group(),dunes=new T.Group();
     dunes.name='shore-dunes';
     bed.name='shore-bed';sea.name='open-sea';
-    for(let z=0;z<10;z++)for(let x=0;x<10;x++){
-      if(x>0&&x<9&&z>0&&z<9)continue;
+    for(let z=0;z<tiles;z++)for(let x=0;x<tiles;x++){
+      if(x>0&&x<tiles-1&&z>0&&z<tiles-1)continue;
       const g=new T.PlaneGeometry(tile,tile,cells,cells),p=g.attributes.position;
       for(let j=0,k=0;j<=cells;j++)for(let i=0;i<=cells;i++,k++){
         const cx=x*cells+i,cz=z*cells+j;
@@ -721,6 +722,7 @@
       u.clockSea.value+=dt*(reduced?.16:1);
       const r=Math.max(Math.abs(p.x),Math.abs(p.z))-half;
       sound.surf=winter?0:smooth((r+26)/38);
+      sound.ice=winter?smooth((r+26)/38):0;
       sound.underwater=!winter&&r>0&&p.y<SEA_LEVEL;
       spray.update(reduced||winter);
       bubbles.visible=sound.underwater&&!reduced;

@@ -44,7 +44,12 @@ jobs:
             tests/contracts.mjs \
             tests/scenarios.mjs \
             tests/menu-contracts.mjs \
-            tests/performance-input-contracts.mjs
+            tests/performance-input-contracts.mjs \
+            tests/coast-contracts.mjs \
+            tests/weather-contracts.mjs \
+            tests/mastery.mjs \
+            tests/workshop.mjs \
+            tests/woodland-contracts.mjs
           node -e 'const {total} = require(process.argv[1]); if (!(total.lines.covered > 0)) throw new Error("Missing source coverage");' "$RUNNER_TEMP/zeter-coverage/coverage-summary.json"
           test -s "$RUNNER_TEMP/zeter-coverage/junit.xml"
 
@@ -104,7 +109,7 @@ jobs:
       - name: Install matching Chromium and Linux dependencies
         run: npx --no-install playwright install --with-deps chromium
 
-      - name: Browser regressions (combat, menu, progression, lifecycle, localization, performance)
+      - name: Browser regressions (combat, menu, progression, lifecycle, localization, performance, field)
         env:
           QA_OUTPUT: qa-output/ci
         run: npm run test:browser

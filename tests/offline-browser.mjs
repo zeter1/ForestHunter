@@ -29,7 +29,8 @@ const listing=Object.fromEntries([...upgrade].map(([key,data])=>[key,sha(data)])
 const worker=original.get('fh-sw.js').toString().replace(
   /^const BUILD=.*$/m,"const BUILD='"+next+"', FILES="+JSON.stringify(listing)+";");
 upgrade.set('fh-sw.js',Buffer.from(worker));
-const prefix='/Games/ForestHunter/',types={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',png:'image/png',svg:'image/svg+xml'};
+const prefix='/Games/ForestHunter/',types={html:'text/html; charset=utf-8',js:'application/javascript',css:'text/css',png:'image/png',svg:'image/svg+xml',webp:'image/webp'};
+for(const file of original.keys())assert.ok(types[file.split('.').at(-1)],'Missing test MIME type for '+file);
 let release=original,broken=false,blocked=false,requests=[];
 const server=createServer((req,res)=>{
   const path=new URL(req.url,'http://127.0.0.1').pathname;
@@ -75,6 +76,19 @@ try{
   blocked=true;requests=[];
   await ctx.setOffline(true);
   const hunt=await open(id,'?perf=1');
+  // Opening the guide also loads the emblem used by the heading pseudo-element.
+  await hunt.locator('#start-screen [data-action=about]').click();
+  await hunt.locator('.forest-guide').waitFor({state:'visible'});
+  const emblem=await hunt.locator('#menu-dialog-title').evaluate(async el=>{
+    const src=getComputedStyle(el,'::before').backgroundImage.match(/^url\("([^"]+)"\)$/)?.[1];
+    if(!src)throw Error('Missing guide emblem');
+    const image=new Image();
+    image.src=src;
+    await image.decode();
+    return image.src;
+  });
+  assert.equal(emblem,scope+'v'+id+'/forest-mark.svg');
+  await hunt.keyboard.press('Escape');
   await hunt.locator('#hunt-btn').click();
   await hunt.getByRole('button',{name:'Выйти на охоту'}).click();
   await hunt.waitForFunction(()=>!!document.pointerLockElement);

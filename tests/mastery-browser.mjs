@@ -26,7 +26,7 @@ function installFixture(){
     clean();setQuality('low');menu.prefs.reduced=true;
     for(let i=pickups.length-1;i>=0;i--)removePickupAt(i);
     for(const type of ['smg','trap','mine'])addWeapon(type);
-    switchWeapon(1);P.cash=5000;
+    switchWeapon(2);P.cash=5000;
   }
   function level(){grantXP(P.xpToNext-P.xp,false);processUpgradeQueue();}
   function alpha(){
@@ -73,7 +73,7 @@ function installFixture(){
     return shopOpen;
   }
   function goods(){
-    const w=P.weapons[1],before=w.totalAmmo;
+    const w=P.weapons[2],before=w.totalAmmo;
     const sold=sellShopItem('trophy','boss');P.trophies.runner=1;
     const sold2=sellShopItem('trophy','runner');
     return [w.magazine,w.reload,P.maxHp,P.hp,hunt.shells,sold,sold2,w.totalAmmo-before];
@@ -162,12 +162,20 @@ export async function runMastery(browser,url,out){
       await page.locator('#start-language button[lang="'+lang+'"]').click();
       await page.locator('#start-screen [data-action=about]').click();
       const guide=page.locator('.hunt-guide'),book=page.locator('.forest-guide');
-      assert.equal(await book.locator('.guide-chapter').count(),8);
-      assert.equal(await book.locator('.guide-weapon').count(),9);
+      assert.equal(await book.locator('.guide-chapter').count(),9);
+      assert.match(await book.textContent(),lang==='en'?/Ranger caches/:/Тайники егерей/);
+      assert.equal(await book.locator('.guide-weapon').count(),10);
       assert.equal(await guide.locator('article').count(),20);
       if(lang==='en')assert.doesNotMatch(await book.textContent(),/[А-Яа-яЁё]/u);
       await shot('about-'+lang);
-      await book.locator('.guide-chapter>summary').nth(4).click();
+      assert.ok(await page.locator('#menu-dialog').evaluate(d=>d.clientWidth===innerWidth&&d.clientHeight===innerHeight));
+      assert.equal(await page.locator('#menu-dialog-title').textContent(),lang==='en'?'About & tutorial':'Об игре и обучение');
+      const search=book.locator('.guide-search');
+      await search.fill(lang==='en'?'Alpha boar':'Альфа-вепрь');
+      await book.locator('.guide-result').filter({hasText:'500 XP'}).click();
+      assert.match(await book.locator('.guide-match').textContent(),/10, 20, 30/);
+      if(await book.locator('.guide-picker').isVisible())await book.locator('.guide-picker').selectOption({index:5});
+      else await book.locator('.guide-link').nth(5).click();
       await guide.locator('summary').nth(1).click();
       assert.equal(await guide.locator('article:visible').count(),10);
       await page.keyboard.press('Escape');
@@ -192,7 +200,7 @@ export async function runMastery(browser,url,out){
     await shot('pause');await page.locator('#resume-btn').click();await active();
     assert.equal(await call('store'),true);
     await page.locator('[data-category="gear"]').click();
-    assert.equal(await page.locator('[data-item^="gear:"]').count(),36);
+    assert.equal(await page.locator('[data-item^="gear:"]').count(),77);
     await shot('gear');
     const buy=async type=>{
       await page.locator('[data-item="gear:'+type+'"]').click();

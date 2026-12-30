@@ -3,7 +3,22 @@
 (()=>{
   'use strict';
   const ns=ForestHunter.game;
-  const camps=[[44,28],[-36,52],[70,-44],[-64,-32]];
+  // Position, orientation (radians). Keep existing GPS numbers in the inner forest.
+  const outerCamps=[[258,126,-.82],[-277,194,1.7],[224,-288,.96],[-165,-286,2.4]];
+  const outerLookouts=[[322,-99,-.92],[-321,-114,2.21],[-12,309,-1.7],[75,-330,.63]];
+  const outerCabins=[[-325,28,1.17],[305,277,-2.61],[-185,318,2.85],[344,-254,-1.24]];
+  const logging=[[-241,-240,.3],[247,-37,-2.61],[-73,234,-1.2],[156,338,2.52]];
+  const shore=ns.CFG.worldSize/2;
+  const landings=[[shore-10,63,Math.PI/2],[-shore+10,-86,-Math.PI/2],
+    [-76,shore-10,0],[158,-shore+10,Math.PI]];
+  const outposts=[...outerCamps,...outerLookouts,...outerCabins,...logging,...landings];
+  const camps=[[44,28,0],[-36,52,.78],[70,-44,2.83],[-64,-32,-1.02],...outerCamps];
+  function siteSlope(x,z){
+    let d=Infinity;
+    for(const [a,b] of outposts)d=Math.min(d,Math.max(Math.abs(x-a),Math.abs(z-b)));
+    const t=Math.max(0,Math.min(1,(d-26)/28));
+    return t*t*(3-2*t);
+  }
   const clearings=[[44,26,10],[-36,52,10],[70,-44,10],[-64,-32,10],
     [24,-76,6],[82,12,6],[-83,65,6],[58,-85,6],
     [-29,7,10],[14,56,10],[-87,-8,10],[91,-79,10],
@@ -11,6 +26,7 @@
     [-63,18,8],[66,67,8],[9,96,7],[-102,-63,8],
     [-11,-53,7],[105,-17,7],[-6,37,7],[4,-108,7]];
   function fieldReserved(x,z,extra=0){
+    for(const [a,b] of outposts)if(Math.abs(x-a)<12+extra&&Math.abs(z-b)<12+extra)return true;
     for(const [a,b,r] of clearings)if(Math.abs(x-a)<r+extra&&Math.abs(z-b)<r+extra)return true;
     return false;
   }
@@ -53,7 +69,9 @@
       }
       const kind=g.userData.field;
       if(kind==='well')continue;
-      if(kind==='gazebo'){
+      if(kind==='boat'){
+        mark(0,0,1.08,2.77);mark(0,-.17,.73,2.03);
+      }else if(kind==='gazebo'){
         mark(0,0,3.54,2.77);mark(0,0,2.96,2.25);mark(-1.16,1.83,.77,.71);mark(-1.08,2.19,1.013,.692,2);
         for(const s of [-1,1])for(const t of [-1,1])mark(s*1.87,t*1.34,.66,.68);
       }else if(kind==='bench'){
@@ -276,7 +294,7 @@
       if(reserved(wx,wz,4))throw Error('Field site in protected approach');
       const g=kit.model(kind,v,red),main=g.children[0],box=main.geometry.boundingBox;
       g.name='forest-prop-'+kind;g.rotation.y=angle+yaw;
-      g.position.set(wx,groundHeight(wx,wz),wz);
+      g.position.set(wx,groundHeight(wx,wz)-(kind==='boat'?.048:0),wz);
       scene.add(g);groups.push(g);
       const info=g.userData;
       info.field=kind;
@@ -341,6 +359,10 @@
         case 'well':
           circle(g,0,0,1.049);
           wells.set(g,openShaft(wx,wz));g.add(water());break;
+        case 'boat':
+          row(g,0,-1.28,0,.82,.745,.84);
+          circle(g,0,-1.84,.51,.89);circle(g,0,1.46,.54,.91);circle(g,0,2.01,.31,1.06);
+          break;
         case 'camera':circle(g,0,0,.588);break;
         case 'salt':case 'sign':circle(g,0,0,.371);break;
         case 'logs':case 'tractor':case 'car':row(g,0,-1.03,0,1.03,1.29);break;
@@ -362,10 +384,11 @@
       return new T.CanvasTexture(canvas);
     }
     const fireMaterial=new T.SpriteMaterial({map:flameTexture(),transparent:true,depthWrite:false,blending:T.AdditiveBlending});
-    camps.forEach(([x,z],i)=>{
-      turn(x,z,[0,.78,2.83,-1.02][i]);
+    camps.forEach(([x,z,yaw],i)=>{
+      turn(x,z,yaw);
       const cf=place('campfire',0,0);
       const glow=new T.PointLight(0xff8a38,1.9,9),flame=new T.Sprite(fireMaterial);
+      glow.visible=i<4;
       glow.position.y=.56;flame.position.y=.364;flame.scale.set(.673,.56,1);
       cf.add(glow,flame);campfires.push(cf);flares.push({flame,glow});
       const sign=i%2?-1:1;
@@ -380,13 +403,15 @@
     for(const [i,[x,z]] of clearings.slice(4,8).entries()){
       turn(x,z,i*1.62);place('tent',0,0,-.19,i);place(i%2?'crate':'sign',-2.95,1.14,.6,1);trail(-.5,2.45,1.78);
     }
-    for(const [i,[x,z]] of clearings.slice(8,12).entries()){
-      turn(x,z,[1.34,-2.66,1.8,-1.31][i]);
+    function lookout(x,z,yaw){
+      turn(x,z,yaw);
       place('tower',4.847,-5.867,.061);const feeder=place('feeder',-2.82,1.537,.731);
       place('camera',3.328,4.557,-1.34);place('salt',-5.07,-.22,.18);
       trail(-2.39,2.27,1.984);
       for(let j=0;j<10;j++)marks.push([...local(feeder,0,.92+j*.382),.736,.91]);
     }
+    for(const [i,[x,z]] of clearings.slice(8,12).entries())lookout(x,z,[1.34,-2.66,1.8,-1.31][i]);
+    for(const site of outerLookouts)lookout(...site);
     for(const [i,[x,z]] of clearings.slice(12,16).entries()){
       turn(x,z,[0,.914,-.95,2.937][i]);
       place(i%2?'car':'tractor',-5.17,.183,1.122);place('logs',-2.047,-2.14,1.215);
@@ -407,6 +432,42 @@
       }
       if(name==='cabin')place('bench',3.941,.58,-1.31,2);
       trail(0,2.426,2.363);trail(.327,4.123,1.51,.63);
+    }
+    for(const [x,z,yaw] of outerCabins){
+      turn(x,z,yaw);
+      place('cabin',0,0);place('bench',3.941,.58,-1.31);
+      place('well',-4.432,2.187);place('crate',3.41,-.46,.5);
+      trail(0,2.426,2.363);trail(.327,4.123,1.51,.63);
+    }
+    for(const [i,[x,z,yaw]] of logging.entries()){
+      turn(x,z,yaw);
+      place(['woodshed','ruin','dugout','warehouse'][i],-4,-3,.18);
+      place(i%2?'car':'tractor',4,1,-.38);
+      place('logs',1,-5,1.28);place('tools',2.08,1.23,.84);
+      place('pallet',-4,2);place('crate',-6,2.74,.19);place('sign',4.38,5.22,.3);
+      for(let s=-6;s<=8;s++)trail(-.41+.28*Math.sin(s*.43),s,.95,.8);
+    }
+    // Pull each boat just above the waterline. Pick the flattest length
+    // of sand so the keel rests on the bank in summer and winter alike.
+    for(const [i,[x,z,yaw]] of landings.entries()){
+      turn(x,z,yaw);
+      place('gazebo',0,0);place('crate',3.24,.5,.18,1);
+      place('bench',-3.72,1.5,-.4);place('tools',-2.85,2.36);
+      place('sign',4.51,3.54,.72);place('tent',-5.8,-4.33,.81,i);
+      for(let d=0;d<10;d++)trail(.27*Math.sin(d),d,1.13,.83);
+      for(const [j,along] of [0,-210,218].entries()){
+        let best=Infinity,bx,bz;
+        for(let a=along-8;a<=along+8;a++)for(let d=16;d<=29;d+=.5){
+          const h=groundHeight(...world(a,d));
+          if(h<=ns.SEA_LEVEL+.04)continue;
+          const score=Math.abs(h-ns.SEA_LEVEL-.16)+.005*Math.abs(a-along)+
+            Math.abs(h-groundHeight(...world(a+2,d)))+Math.abs(h-groundHeight(...world(a-2,d)));
+          if(score<best){best=score;bx=a;bz=d;}
+        }
+        if(!Number.isFinite(best))throw Error('Missing boat landing');
+        place('boat',bx,bz,(i%2?-1:1)*Math.PI/2,(i+j)%2);
+        place('crate',bx-2.9,bz-2.42,-.22,1);
+      }
     }
     // Same physical meshes for projectiles at all settings. Skip full triangle
     // tests until the finite ray actually reaches the object's world bounds.
@@ -451,6 +512,13 @@
       return first;
     }
     function detail(x,z,quality,level){
+      // Only four camp lights enter the shader, even on an eight-camp island.
+      // Each pair is hundreds of metres apart, far beyond the glow radius.
+      for(let i=0;i<4;i++){
+        const a=campfires[i].position,b=campfires[i+4].position;
+        const inner=(a.x-x)**2+(a.z-z)**2<=(b.x-x)**2+(b.z-z)**2;
+        flares[i].glow.visible=inner;flares[i+4].glow.visible=!inner;
+      }
       const range=level>1?12:quality==='low'?16:quality==='medium'||level?25:42;
       for(const mesh of wrecks){
         const d=(mesh.position.x-x)**2+(mesh.position.z-z)**2;
@@ -473,14 +541,14 @@
         flame.updateMatrix();
       }
     }
-    return {towers,feeders,hit,detail,fire,ceiling,onBoards,settle:contacts.settle,
+    return {towers,feeders,hit,detail,fire,ceiling,onBoards,atlas:kit.base.map,settle:contacts.settle,
       wind(dt,speed){
         clock.value+=dt;kit.wind(dt,speed);
         for(let i=falling.length-1;i>=0;i--)if(falling[i](dt))falling.splice(i,1);
       },
       remove(g,point,direction,reduced){
         if(wells.has(g)){wells.get(g)();wells.delete(g);}
-        const {mesh,advance}=collapse(T,scene,g,groundHeight,point,direction,kit.base,reduced);
+        const {mesh,advance}=collapse(T,scene,g,groundHeight,point,direction,g.userData.field==='boat'?g.children[0].material:kit.base,reduced);
         wrecks.push(mesh);
         if(!reduced)falling.push(advance);
         contacts.remove(g);
@@ -505,5 +573,7 @@
         }
       }};
   }
-  Object.assign(ns,{fieldReserved,createFieldSites});
+  // Share the placement anchors, including the actual shore and logging sites.
+  ns.stashSites={landings,logging:[...logging,...clearings.slice(12,16)],all:[...outposts,...clearings]};
+  Object.assign(ns,{fieldReserved,siteSlope,createFieldSites});
 })();

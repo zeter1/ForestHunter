@@ -15,7 +15,7 @@
     return mix(mix(hash(i,j,seed),hash(i+1,j,seed),u),mix(hash(i,j+1,seed),hash(i+1,j+1,seed),u),v);
   }
   function specimen(T,name){
-    const [count,encoded]=ns.understory[name],raw=atob(encoded);
+    const [count,encoded]=ns.understory[name]??ns.shore.plants[name],raw=atob(encoded);
     const bytes=Uint8Array.from(raw,c=>c.charCodeAt(0)),data=new DataView(bytes.buffer);
     const xyz=new Float32Array(count*3),rgb=new Float32Array(count*3),idx=new Uint16Array((bytes.length-9*count)/2);
     const linear=n=>n<=10?n/3294.6:Math.pow((n/255+.055)/1.055,2.4);
@@ -34,7 +34,7 @@
   // G = ground cover, B = worn path. A stores contact light (48..255)
   // or burnt earth (0..47). This field lives as long as the hunting ground.
   function habitat(T,size,site,heightAt){
-    const n=1024,step=size/n,half=size*.5,scale=1/step;
+    const n=size>400?2048:1024,step=size/n,half=size*.5,scale=1/step;
     const rgba=new Uint8Array(n*n*4);
     const offset=(x,z)=>4*(Math.min(n-1,Math.max(0,((x+half)*scale)|0))+
         n*Math.min(n-1,Math.max(0,((z+half)*scale)|0)));

@@ -1,10 +1,10 @@
 (function attachMastery(root,factory){
   'use strict';
-  const api=factory();
+  const api=factory(typeof module==='object'&&module.exports?require('./progression.js').shotgunLoad:root.ForestHunter.game.shotgunLoad);
   if(typeof module==='object'&&module.exports)module.exports=api;
   const ns=root.ForestHunter??=Object.create(null);
   (ns.game??=Object.create(null)).mastery=api;
-})(typeof globalThis!=='undefined'?globalThis:this,function(){
+})(typeof globalThis!=='undefined'?globalThis:this,function(shotgunLoad){
   'use strict';
   // Each id has one base and one evolution. A hunt never persists to the next run.
   const roles={
@@ -24,11 +24,12 @@
       guardAt:0,rushAt:0,rushEnd:0,walkEnd:0,counterEnd:0,hipEnd:0,healAt:0,wound:0,
       lureAt:0,streak:0,lastHit:0,target:null,triggerAt:-Infinity,triggerCount:0,
       focus:null,focusAt:0,trail:null,trailEnd:0,senseEnd:0,senseUsed:false,
-      shells:0,vest:false,pack:false};
+      shells:0,vest:false,pack:false,tokens:0};
   }
   function multiplier(level){return (100+12*(Math.max(1,level)-1))/100;}
   function active(id,player,prefs){
     if(required[id]&&!player.weapons.some(w=>required[id].includes(w.type)))return false;
+    if(id==='stop'&&!player.weapons.some(w=>w.type==='shotgun'&&shotgunLoad(w).count>=5))return false;
     if(prefs.unlimitedArsenal&&id==='feed')return false;
     if(prefs.invulnerable&&['wrap','guard','rush'].includes(id))return false;
     return !prefs.stopBoars||!['lure','herd','dodge','stop','quiet','timber'].includes(id);

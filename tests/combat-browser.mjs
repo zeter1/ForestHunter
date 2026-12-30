@@ -480,10 +480,10 @@ window.__combatQA={
  const loaded=await snapshot();assert.equal(loaded.ammo,30);assert.equal(loaded.reserve,autoStart.reserve-30);assert.equal(loaded.shots,autoEnd.shots);
  // Aim must follow the selected weapon, including actual keyboard and wheel input.
  await page.evaluate(()=>window.__combatQA.weapon('sniper'));
- await page.keyboard.press('Digit2');
+ await page.keyboard.press('Digit3');
  await page.mouse.down({button:'right'});
  assert.equal((await snapshot()).fov,65);assert.equal((await snapshot()).aiming,true);
- await page.keyboard.press('Digit3');
+ await page.keyboard.press('Digit4');
  const sniperAim=await snapshot();console.log('Aim after switching',JSON.stringify(sniperAim));
  assert.equal(sniperAim.weapon,'sniper');assert.equal(sniperAim.aiming,true);assert.equal(sniperAim.fov,14);assert.equal(sniperAim.shots,loaded.shots);
  assert.equal(await page.locator('#crosshair').count(),0);
@@ -509,17 +509,19 @@ window.__combatQA={
  await page.waitForFunction(()=>window.__combatQA.lens().live===2.5);
  await page.mouse.up({button:'right'});
  await page.mouse.wheel(0,100);
+ await page.waitForFunction(()=>window.__combatQA.snapshot().weapon==='sword');
+ await page.mouse.wheel(0,100);
  await page.waitForFunction(()=>window.__combatQA.snapshot().weapon==='pistol');
  assert.equal((await snapshot()).fov,75);assert.equal((await snapshot()).aiming,false);
  await page.mouse.down({button:'right'});
- await page.keyboard.press('Digit3');
+ await page.keyboard.press('Digit4');
  assert.equal((await lens()).power,2.5);
- await page.keyboard.press('Digit1');
+ await page.keyboard.press('Digit2');
  assert.equal((await snapshot()).fov,65);assert.equal((await snapshot()).aiming,true);
  await page.mouse.up({button:'right'});
  assert.equal((await snapshot()).fov,75);assert.equal((await snapshot()).aiming,false);
  await page.mouse.down({button:'right'});assert.equal((await snapshot()).fov,65);
- await page.keyboard.press('Digit3');assert.equal((await snapshot()).fov,14);
+ await page.keyboard.press('Digit4');assert.equal((await snapshot()).fov,14);
  console.log('SVD scope 1x to 8x, fixed peripheral view, scoped shot, switching and release PASS');
  await page.evaluate(()=>document.exitPointerLock());await page.locator('#pause-screen').waitFor({state:'visible'});
  assert.equal((await snapshot()).fov,75);assert.equal((await snapshot()).aiming,false);

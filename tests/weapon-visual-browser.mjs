@@ -31,7 +31,7 @@ window.__viewQA={
     if(!key.startsWith('ranger-')||finishes.has(key)&&finishes.get(key)!==finish)throw Error(type+' outfit mismatch: '+key);
     finishes.set(key,finish);
    };
-   for(const side of type==='gps'?['left']:['left','right']){
+   for(const side of type==='gps'?['left']:type==='sword'?['right']:['left','right']){
     const hand=model.getObjectByName('hand-'+side),arm=model.getObjectByName('sleeve-'+side);
     if(type==='gps'&&(!hand.visible||!arm.visible))throw Error('Hidden GPS grip');
     const parts=new Set(),buffers=[];
@@ -610,7 +610,39 @@ window.__viewQA={
  assert.deepEqual(await page.evaluate(()=>__viewQA.movingContact('sniper')),{
   moving:true,frozen:true,struck:true,dodged:true
  });
- for(const type of ['pistol','rifle','shotgun','sniper','bazooka'])for(const unlimited of [false,true]){
+ // Hip fire and aiming share the trigger. Switching aim must not cancel full auto.
+ for(const type of ['pistol','rifle','shotgun'])for(const unlimited of [false,true]){
+  await page.evaluate(t=>__viewQA.select(t),type);
+  const state=()=>page.evaluate(()=>__viewQA.aimInput());
+  const before=await page.evaluate(u=>__viewQA.aimInput(u),unlimited);
+  await page.mouse.down({button:'left'});
+  const first=await state();
+  assert.ok(first.shots>before.shots&&!first.aiming&&first.held&&!first.pending);
+  assert.equal(await page.locator('#msg.aim-hint').count(),0);
+  if(type!=='rifle'){
+   assert.equal(first.shots,before.shots+1);
+   await page.mouse.up({button:'left'});
+   await page.evaluate(u=>__viewQA.aimInput(u),unlimited);
+   await page.mouse.down({button:'right'});
+   await page.mouse.down({button:'left'});
+   const aimed=await state();
+   assert.ok(aimed.aiming&&aimed.shots===first.shots+1);
+   await page.mouse.up({button:'right'});
+  }else{
+   const next=async n=>page.waitForFunction(k=>__viewQA.aimInput().shots>k,n);
+   await next(first.shots);
+   await page.mouse.down({button:'right'});
+   const aimed=await state();assert.ok(aimed.aiming&&aimed.held);
+   await next(aimed.shots);
+   await page.mouse.up({button:'right'});
+   const hip=await state();assert.ok(!hip.aiming&&hip.held);
+   await next(hip.shots);
+  }
+  await page.mouse.up({button:'left'});
+  const end=await state(),fired=end.shots-before.shots;
+  assert.deepEqual(end,{...before,shots:end.shots,ammo:before.ammo-(unlimited?0:fired)});
+ }
+ for(const type of ['sniper','bazooka'])for(const unlimited of [false,true]){
   await page.evaluate(t=>__viewQA.select(t),type);
   const before=await page.evaluate(u=>__viewQA.aimInput(u),unlimited);
   await page.mouse.down({button:'left'});
@@ -621,21 +653,6 @@ window.__viewQA={
   assert.equal(await page.locator('#msg').evaluate(m=>m.style.opacity),'0');
   assert.deepEqual(await page.evaluate(()=>__viewQA.aimInput()),{...before,aiming:true});
   await page.mouse.up({button:'left'});
-  if(type==='rifle'){
-   await page.mouse.down({button:'left'});
-   await page.waitForFunction(n=>__viewQA.aimInput().shots>=n+2,before.shots);
-   await page.mouse.up({button:'right'});
-   const stopped=await page.evaluate(()=>__viewQA.aimInput());
-   const fired=stopped.shots-before.shots;
-   assert.ok(fired>=2);
-   assert.deepEqual(stopped,{...before,shots:before.shots+fired,ammo:before.ammo-(unlimited?0:fired)});
-   // Re-aiming while the left button is still down must not restart the burst.
-   await page.mouse.down({button:'right'});
-   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
-   assert.deepEqual(await page.evaluate(()=>__viewQA.aimInput()),{...stopped,aiming:true});
-   await page.mouse.up({button:'left'});await page.mouse.up({button:'right'});
-   continue;
-  }
   await page.mouse.click(640,360);
   await page.mouse.up({button:'right'});
   const after={...before,shots:before.shots+1,ammo:before.ammo-(unlimited?0:1)};

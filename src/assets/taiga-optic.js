@@ -117,7 +117,7 @@
     root.liveOpticPower=()=>eye.zoom*2;
     let target=null;
     pane.material.addEventListener('dispose',()=>{target?.dispose();target=null;});
-    root.renderOptic=(renderer,scene,camera,quality,adaptive)=>{
+    root.renderOptic=(renderer,scene,camera,quality,adaptive,selectCrowns)=>{
       if(!uniforms.open.value)return;
       const size=adaptive>=2||quality==='low'?256:quality==='medium'?384:quality==='high'?512:768;
       if(!target){
@@ -133,6 +133,7 @@
         renderer.shadowMap.autoUpdate=false;
         if(!renderer.forestOptics)renderer.toneMapping=T.NoToneMapping;
         renderer.setRenderTarget(target);
+        selectCrowns?.(eye);
         renderer.render(scene,eye);
       }finally{
         renderer.setRenderTarget(previous);renderer.toneMapping=mapping;

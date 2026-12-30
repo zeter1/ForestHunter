@@ -26,7 +26,7 @@ function assess(c){
  const points=[c.before,c.hit,...c.steps];
  if(points.slice(1).some((b,i)=>{const a=points[i],dx=b.x-a.x,dz=b.z-a.z,l=dx*dx+dz*dz;
  const t=l?Math.max(0,Math.min(1,((c.obstacle?.x-a.x)*dx+(c.obstacle?.z-a.z)*dz)/l)):0;
- return (c.obstacle&&Math.hypot(a.x+t*dx-c.obstacle.x,a.z+t*dz-c.obstacle.z)<c.obstacle.r-1e-8)||Math.abs(b.x)>240+1e-8||Math.abs(b.z)>240+1e-8;}))failures.push('sweep');
+ return (c.obstacle&&Math.hypot(a.x+t*dx-c.obstacle.x,a.z+t*dz-c.obstacle.z)<c.obstacle.r-1e-8)||Math.abs(b.x)>440+1e-8||Math.abs(b.z)>440+1e-8;}))failures.push('sweep');
  if(c.expected>.001&&points.slice(2).filter((s,i)=>distance(points[i+1],s)>1e-8).length<2)failures.push('multi-step');
  return failures;
 }
@@ -60,7 +60,7 @@ window.__temporalKnockQA=()=>{
   finally{gamePaused=true;}
  };
  const cases=[...[10,15,20,30,120,144].map(hz=>run('free-'+hz,pos(0,0),3.5,3.5,null,hz)),
- run('vertical-fallback',pos(0,0),3.5,3.5,null,60,true),run('free',pos(0,0),3.5,3.5),run('tree-cross',pos(tree.x-4.5,tree.z),9,4.5-tree.r,tree),run('shore',pos(197,0),9,9),run('world-edge',pos(239,0),9,1)];
+ run('vertical-fallback',pos(0,0),3.5,3.5,null,60,true),run('free',pos(0,0),3.5,3.5),run('tree-cross',pos(tree.x-4.5,tree.z),9,4.5-tree.r,tree),run('shore',pos(397,0),9,9),run('world-edge',pos(439,0),9,1)];
  // Exercise the real frame loop at fixed raw gaps. Suppress only its
  // recursive scheduling while a synchronous fixture owns the clock.
  const stalls=[],delta=clock.getDelta,weapon=P.weapons[P.curWeapon];

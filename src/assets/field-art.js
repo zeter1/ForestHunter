@@ -10,6 +10,8 @@
   const tiles=[[0,0,1024],[1024,0,1024],[0,1024,256],[512,1024,512],[1024,1024,512],[1536,1024,512],
     [0,1280,256],[256,1024,256],[0,1536,512],[512,1536,512],[1024,1536,512],[1536,1536,512]];
   const pair=[-1,1];
+  ns.fieldTiles={plank:tiles[plank],bark:tiles[bark],cloth:tiles[cloth],iron:tiles[iron],
+    cut:tiles[cut],stone:tiles[stone],paint:tiles[paint],fly:tiles[fly],slab:tiles[slab]};
   function noise(seed){
     let state=seed;
     return ()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296);
@@ -50,7 +52,13 @@
     const rand=noise(837+variant*141),data=()=>({xyz:[],uv:[],rgb:[],ix:[],wind:[]});
     const body=data(),trim=data(),sections=[];
     // CPU-only tags per vertex. A single batched shell can contain cloth, posts and stone.
-    const impactKinds=[],timbers=[];
+    const impactKinds=[],timbers=[],soundParts=[];
+    // Keep the existing render materials, collision surfaces and penetration rules.
+    function soundPart(cue,draw){
+      const first=body.xyz.length/3;
+      draw();
+      soundParts.push({first,end:body.xyz.length/3,cue});
+    }
     let nextBeam=0,beamId=0;
     // Record contiguous ranges in the shared mesh, without making extra meshes
     // for intact models. Offsets and resting angles are in the object's own frame.
@@ -160,6 +168,7 @@
       if(rainRoof)g.userData.rainRoof=rainRoof;
       if(part===body){
         g.userData.impactKinds=impactKinds;
+        if(soundParts.length)g.userData.soundParts=soundParts;
         g.userData.timbers=Uint32Array.from(timbers);
       }
       if(part===body&&sections.length)g.userData.sections=sections;
@@ -681,13 +690,16 @@
       function hub(radius,width,c,k=iron){
         beam([x-width*.5,y,z],[x+width*.5,y,z],r*radius*2,r*radius*(flat?1.56:2),k,c,22);
       }
-      hub(1,.358,0x474440);hub(.846,.381,0x3e3a34);hub(.629,.395,0x897053);hub(.56,.404,0x4c4940);
+      soundPart('tyreHit',()=>{hub(1,.358,0x474440);hub(.846,.381,0x3e3a34);});
+      hub(.629,.395,0x897053);hub(.56,.404,0x4c4940);
       hub(.486,.419,0x777e56);hub(.319,.436,0x625338);hub(.186,.478,0x554539);
       // Keep the tread when the wheel separates, even at low detail.
       for(let i=0;i<21;i++){
         const a=i/21*TAU;
         const point=(u,t)=>[x+u,y+sin(a+t)*r*(flat?.788:1),z+cos(a+t)*r];
-        for(const s of pair)beam(point(s*.174,-.086),point(0,.079),.094,.088,iron,0x534d46,4);
+        soundPart('tyreHit',()=>{
+          for(const s of pair)beam(point(s*.174,-.086),point(0,.079),.094,.088,iron,0x534d46,4);
+        });
         if(i%3===0)rod([x+side*.212,y+.31*r*sin(a),z+.31*r*cos(a)],[x+side*.235,y+.31*r*sin(a),z+.31*r*cos(a)],.046,iron,steel,6);
       }
     }
@@ -962,17 +974,40 @@
       }
       if(kind==='tools'){
         fracture(.281,.26,.14,1.25);
-        box(0,.294,0,.414,.588,.238,iron,0x64754c);
-        box(0,.66,0,.233,.042,.101,iron,0x4b5839);for(const s of pair){
-          box(s*.091,.625,0,.042,.078,.082,iron);
-          beam([s*.151,.092,.121],[-s*.149,.48,.123],.024,.033,iron);
-        }
+        soundPart('drumHit',()=>{
+          box(0,.294,0,.414,.588,.238,iron,0x64754c);
+          box(0,.66,0,.233,.042,.101,iron,0x4b5839);for(const s of pair){
+            box(s*.091,.625,0,.042,.078,.082,iron);
+            beam([s*.151,.092,.121],[-s*.149,.48,.123],.024,.033,iron);
+          }
+        });
         fracture(.47,-.42,-1.476,.16,.021,'wheel');
-        rod([.274,.336,-.073],[.54,.336,-.073],.649,iron,rubber,19);
+        soundPart('tyreHit',()=>rod([.274,.336,-.073],[.54,.336,-.073],.649,iron,rubber,19));
         rod([.267,.336,-.073],[.548,.336,-.073],.334,iron,steel,18);
       }
     }
+    // Each imported plank is a separate breakable piece with lengthwise UVs.
+    function dinghy(){
+      const {parts,boat}=ns.shore;
+      const bytes=Uint8Array.from(atob(boat),c=>c.charCodeAt(0)),data=new DataView(bytes.buffer);
+      for(let j=0;j<parts.length;j++){
+        const end=parts[j+1]??bytes.length/10;
+        fracture(.64*(rand()-.5),.85*(rand()-.5),1.3*(rand()-.5),.23*(rand()-.5),.07*rand(),'panel');
+        for(let i=parts[j];i<end;i++){
+          const k=10*i,band=bytes[k+8],tint=bytes[k+9]/255;
+          const x=data.getInt16(k,true)*.0001,y=data.getInt16(k+2,true)*.0001,z=data.getInt16(k+4,true)*.0001;
+          body.xyz.push(x,y,z);
+          const paint=band<2&&variant===1?1-band:band;
+          body.uv.push(bytes[k+6]/255,1-(paint+bytes[k+7]/255)*.25);
+          const light=tint*(.48+.52*Math.min(1,Math.max(0,y*2.15)));
+          body.rgb.push(light,light,light);body.wind.push(0,0);
+          timbers.push(j+1);impactKinds.push('wood');
+          if(i%4===0)body.ix.push(i,i+1,i+2,i,i+2,i+3);
+        }
+      }
+    }
     switch(kind){
+      case 'boat':dinghy();break;
       case 'tent':tent();break;
       case 'gazebo':shelter();break;
       case 'campfire':hearth();break;
@@ -1007,12 +1042,18 @@
       return m;
     }
     finish(base);
+    const paint=new T.Texture(ns.shore.paint);
+    paint.forestSharedSurface=true;paint.encoding=T.sRGBEncoding;paint.anisotropy=4;
+    if(paint.image.complete&&paint.image.naturalWidth)paint.needsUpdate=true;
+    else paint.image.addEventListener('load',()=>{paint.needsUpdate=true;},{once:true});
+    const boatMaterial=finish(base.clone());
+    boatMaterial.map=boatMaterial.bumpMap=paint;
     function model(kind,variant=0,own=false){
       const key=kind+'-'+variant;
       if(!models.has(key))models.set(key,build(T,kind,variant));
       const [shell,details]=models.get(key),group=new T.Group();
       group.userData.rainRoof=shell.userData.rainRoof;
-      const mesh=new T.Mesh(shell,own?finish(base.clone()):base);
+      const mesh=new T.Mesh(shell,kind==='boat'?boatMaterial:own?finish(base.clone()):base);
       mesh.flutterShader=flutterShader;
       mesh.receiveShadow=true;mesh.userData.surfaceImpact=['tractor','car','barrel','tools','ammo'].includes(kind)?'metal':
         kind==='tent'?'fabric':kind==='well'?'stone':'wood';

@@ -3,7 +3,7 @@
 'use strict';
 const G=ForestHunter.game;
 const assets={};
-for(const name of Object.keys(G.SHOP_PRICES))assets[name]='src/assets/hud-icons/'+name+'.png';
+for(const name of ['sword','sword-alpha',...Object.keys(G.SHOP_PRICES)])assets[name]='src/assets/hud-icons/'+name+'.png';
 for(const name of ['armor','explode','mag','reload'])assets[name]='src/assets/upgrade-icons/'+name+'.png';
 const icon=(name,cl='')=>'<svg aria-hidden="true" class="i '+cl+'"><use href="#ar-'+name+'"/></svg>';
 const picture=(key,cl='')=>'<img alt="" draggable="false" class="shop-preview product '+key+' '+cl+'" src="'+assets[key]+'">';
@@ -35,7 +35,52 @@ function pack(t,label,trim){
 }
 // Workshop emblems use the same brass finish as ammunition and the counter trim.
 const tools={
+  diamond:'<path d="M-32-10L-17-26H17L32-10L0 29ZM-32-10H32M-17-26L-10-10L0-26L10-10L17-26M-10-10L0 29L10-10"/>',
+  lightGrip:'<path d="M-25 16L10-20L21-9L-14 27ZM-29 12L-10 31M1-29L30 0M-14 5L-11 20M-6-3L-3 12M2-11L5 4"/>',
+  bloodEdge:'<path d="M0-32C-7-16-22-5-22 8A22 22 0 0 0 22 8C22-5 7-16 0-32ZM-13 9Q-11 18-3 20"/>',
+  cleave:'<path d="M-35 15Q-10-32 31-20Q-2-9-24 24ZM25-5L34-21L17-30M-9 22Q9 3 26 1"/>',
+  alphaFang:'<path d="M-29-24L-1-30Q21-6 28 30Q-15 17-29-24ZM-20-10L8-16M-8-4Q1 13 19 24"/>',
+  mag:'<path d="M-23-29H14L23 22L-13 30ZM-9-17L-3 15M3-17L9 13M-13 20L19 13"/>',
+  reload:'<path d="M-27 4A28 28 0 1 1-15 24M-36-5L-26 9L-11 0M0-15V0L12 6"/>',
+  muffler:'<path d="M-30-9H8V9H-30ZM-20-9V9M-9-9V9M17-9Q26 0 17 9M24-18Q40 0 24 18"/>',
+  laser:'<path d="M-30 20L-12 2L-2 12L-20 30ZM-7 7L16-16M23-34V-28M32-20H37M9-20H3M23-10V-4M25-20A4 4 0 1 1 17-20A4 4 0 1 1 25-20"/>',
+  last:'<path d="M-29 13V-13L-20-26L-11-13V13ZM-29 22H-11M2-16Q28-28 25-9Q24 0 10 0Q28-1 26 12Q24 28 1 18"/>',
+  twin:'<path d="M-33-19H11L30-10L11-2H-33ZM-24-19V-2M-33 6H2L21 15L2 23H-33ZM-24 6V23"/>',
+  spin:'<path d="M-28 17A31 31 0 1 1 28 17M-20 8H-15M-16-9L-12-5M0-16V-11M0 10L20-10M-5 10A5 5 0 1 0 5 10A5 5 0 1 0-5 10"/>',
+  incendiary:'<path d="M-5 31Q-36 19-16-14L-11 0Q6-19-1-33Q16-25 16-2L23-10Q34 16 6 31Q15 11 0 5Q-11 16-5 31Z"/>',
+  drum:'<path d="M-13-19V-31H13V-19M24 6A24 24 0 1 1-24 6A24 24 0 1 1 24 6M10 6A10 10 0 1 1-10 6A10 10 0 1 1 10 6M0-18V-4M10 6H24M0 16V30M-10 6H-24"/>',
+  rain:'<path d="M-23-18V13L-16 24L-9 13V-18ZM-16-29V-24M3-6V17L10 28L17 17V-6ZM10-27V-16M28-19V7"/>',
+  volley2:'<path d="M0 0A16 16 0 1 1-32 0A16 16 0 1 1 0 0A16 16 0 1 1 32 0A16 16 0 1 1 0 0M-17 0H-15M15 0H17M-8-26H8M-8 26H8"/>',
+  shock:'<path d="M-32-12L-16 0L-32 12M-14-19Q6 0-14 19M0-26Q27 0 0 26M15-28Q45 0 15 28"/>',
+  slug:'<path d="M-23 23L-31 15L-3-13Q11-27 27-26Q28-10 14 4L-14 32ZM-21 6L-5 22M-12-3L4 13M-3-12L13 4"/>',
+  flame:'<path d="M-34-5H-21Q0-8 21-26L16-14L32-10L21 0L34 12L15 10L18 24Q-2 8-21 5H-34ZM-9 0H9"/>',
+  ap:'<path d="M-6-30L20-21Q25 12-6 31Q-31 17-31-10M-32 9L29-9L18 4M29-9L12-15"/>',
+  grenade:'<path d="M-32-18H19V-7H-32ZM-21-5H12V13H-21ZM-12-4V12M-3-4V12M-22 12L-26 24H-15L-10 13M19-1H29L35 5L29 11H19Z"/>',
+  three:'<path d="M-31-21L-15 0L-31 21M-8-21L8 0L-8 21M14-21L30 0L14 21"/>',
+  bleed:'<path d="M-8-31Q-13-16-26 3A20 20 0 1 0 10 3Q-3-16-8-31ZM-19 9Q-19 17-10 19M13-17H31M20-6H34M23 5H32"/>',
+  thermal:'<path d="M-36 0Q0-39 36 0Q0 39-36 0ZM11 0A11 11 0 1 1-11 0A11 11 0 1 1 11 0M-13-24L-10-30M0-25V-34M13-24L10-30"/>',
+  rangefinder:'<path d="M-32-9V-23H-18M18-23H32V-9M32 9V23H18M-18 23H-32V9M-26 0H-10L-5-10L4 10L10 0H26"/>',
+  pierce:'<path d="M-25-15V21M-6-22V24M13-25V18M-36 8L34-8L21-14M34-8L25 4"/>',
+  focus:'<path d="M-21-29H21M-21 29H21M-16-28Q-16-9-4 0Q-16 10-16 28M16-28Q16-9 4 0Q16 10 16 28M-10-16H10M-9 19L0 10L9 19Z"/>',
+  poison:'<path d="M-12 24V10Q-28 6-24-12Q-22-29 0-29Q22-29 24-12Q28 6 12 10V24ZM-5 23V16M5 23V16M-14-6L-8-4M14-6L8-4M0 4V5"/>',
+  reclaim:'<path d="M-24 9A26 26 0 1 1-2 27M-34-1L-23 13L-10 1M-12 12L14-14M14-14H2M14-14V-2"/>',
+  tether:'<path d="M-33 21H-17M-25 21V-9M-31-9H-19M-24 0C-17 35 17 29 10-2Q4-20-3-7Q-8 7 11 2L31-18M31-18L17-17M31-18L30-4"/>',
+  fan:'<path d="M0 30V-32M-9-21L0-32L9-21M0 30L-30-12L-29 2M-30-12L-16-8M0 30L30-12L29 2M30-12L16-8"/>',
+  homing:'<path d="M26 0A26 26 0 1 1-26 0A26 26 0 1 1 26 0M0-34V-18M0 18V34M-34 0H-18M18 0H34M-10 8L0-11L10 8L0 4Z"/>',
+  cluster:'<path d="M0 31V4L-28-12M0 4L-15-22M0 4V-29M0 4L15-22M0 4L28-12M-30-14V-16M-16-24V-26M0-32V-34M16-24V-26M30-14V-16"/>',
+  napalm:'<path d="M-33 23H33M-24 13Q-35 4-24-10L-17 2Q-22-13-6-29Q-4-10 6-4L13-17Q33 0 22 13M-6 12L0 3L6 12"/>',
+  guided:'<path d="M-14-23Q-14-33 0-33Q14-33 14-23V0Q14 13 0 13Q-14 13-14 0ZM-14-14H14M0-32V-15M0 14V32M-32-3H-21M21-3H32M-7 25L0 32L7 25"/>',
+  remote:'<path d="M-13 30V-3H13V30ZM0-4V-21M-13-14Q-21-23-12-29M13-14Q21-23 12-29M-23-8Q-37-22-23-34M23-8Q37-22 23-34M-4 9H4"/>',
+  smart:'<path d="M-23 2A8 8 0 1 1-7 2A8 8 0 1 1-23 2M7 2A8 8 0 1 1 23 2A8 8 0 1 1 7 2M-8-20A8 8 0 1 1 8-20A8 8 0 1 1-8-20M-31 15Q0 39 31 15"/>',
+  jumpMine:'<path d="M-27 26H27M-21 9V-1Q0-11 21-1V9ZM0-10V-33L-10-22M0-33L10-22M-30-20L-23-13M30-20L23-13"/>',
+  chain:'<path d="M-3-15L6-24Q24-37 30-18Q32-10 22-1L13 8M3 15L-6 24Q-24 37-30 18Q-32 10-22 1L-13-8M-12 12L12-12"/>',
+  bait:'<path d="M-15-10Q6-25 20-10Q35 8 13 17Q-5 26-19 8ZM-17 6L-30 21M-33 14L-25 25M8-21Q-3-26 6-34M-7-21Q-18-26-10-34"/>',
+  teeth:'<path d="M-31-18L-21-4L-11-19L0-5L11-19L21-4L31-18M-31 18L-21 4L-11 19L0 5L11 19L21 4L31 18"/>',
+  reuse:'<path d="M-27-6Q-10-42 21-19L28-11M28-11V-29M28-11H10M27 6Q10 42-21 19L-28 11M-28 11V29M-28 11H-10M-5 0H5"/>',
+  beacon:'<path d="M0 33Q-23 6-23-7A23 23 0 1 1 23-7Q23 6 0 33ZM9-7A9 9 0 1 1-9-7A9 9 0 1 1 9-7"/>',
+
   precision:'<circle r="22"/><path d="M0-32v20M0 12v20M-32 0h20M12 0h20"/><circle r="3" fill="#ffd974"/>',
+  lynx:'<path d="M-26-31L-8-16H8L26-31 22 5 0 29-22 5ZM-16-3L-6 2M16-3L6 2M-4 12H4"/>',
   choke:'<path d="M-30-21h12l30 11h18M-30 21h12L12 10h18M-30 0h60M-30-10l26 5m-26 15 26-5"/>',
   brake:'<path d="M-32-7h14v-7h44v28h-44V7h-14m35-13v12m12-12v12M-8-6v12M-14-23l-8-8M-1-23l-8-8m-5 54-8 8m21-8-8 8"/>',
   rapid:'<path d="M-30-22-9 0l-21 22M-10-22 11 0l-21 22M10-22 31 0 10 22" stroke-width="8"/>',
@@ -54,7 +99,16 @@ function emblem(mark){
  return 'data:image/svg+xml;charset=utf-8,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="-66 -66 132 132">'+body+'</svg>');
 }
 function buildArt(en){
-for(const [mode,mark] of Object.entries(tools))assets[mode]=emblem(mark);
+// The brass stamp identifies the host weapon on interchangeable older designs.
+const stamps={pistol:'P',smg:'SMG',rifle:'AK',sniper:'SVD',shotgun:'12'};
+for(const [id,g] of Object.entries(G.GEAR)){
+  if(!g.weapon)continue;
+  const stamped=['mag','reload','precision','power','rapid','brake'].includes(g.icon);
+  const stamp=stamps[g.weapon];
+  const mark=stamped?'<g transform="translate(0 -8) scale(.8)">'+tools[g.icon]+'</g>'+
+    '<text x="0" y="38" fill="#ffdf92" stroke="none" text-anchor="middle" font-family="Arial" font-weight="bold" font-size="17">'+stamp+'</text>':tools[g.icon];
+  assets['part-'+id]=emblem(mark);
+}
 for (const [t,label,trim] of [['pistol','9 мм','#c9a158'],['smg','9 мм ПП','#69a8a6'],['rifle','7,62 мм','#c7803b'],['shotgun','ДРОБЬ','#a93c26'],['sniper','12,7 мм','#7285a7']])assets['a-'+t]=pack(t,en?({pistol:'9 mm',smg:'9 SMG',rifle:'7.62 mm',shotgun:'SHELLS',sniper:'12.7 mm'})[t]:label,trim);
 assets['a-crossbow']=vector(palette+[0,1,2].map((n)=>'<g transform="translate('+(13+12*n)+' '+(76+n*18)+') rotate(-14)"><path d="M23 0H204" stroke="#3a3933" stroke-width="6"/><path d="M23-1H204" stroke="#bbbdb6" stroke-width="1.5"/><path d="M0 0 30-8 26 0 30 8Z" fill="#898e8c"/><path d="M0 0 30-8 25 0Z" fill="#d6dbd6"/><path d="M158-3 191-12H209L201-3Z" fill="#d96c32"/><path d="M158 3 191 12H209l-8-9Z" fill="#d1c5a6"/><rect x="210" y="-4" height="8" width="4" fill="#e79640"/></g>').join(''));
 assets['a-bazooka']=vector(palette+[0,1].map(n=>'<g transform="translate('+(22+n*10)+' '+(80+n*34)+') rotate(-16)"><path d="M0 0 37-14H95L119-8H194V8H119L95 14H37Z" fill="url(#green)" transform="rotate(0)"/><path d="M2 0 37-11H94L119-6H187" stroke="#c3c4a0" stroke-width="3" opacity=".65" fill="none"/><path d="M155-6 178-17H201L196-5ZM155 6 178 17H201L196 5Z" fill="#565948"/><path d="M42-14v28m49-28v28" stroke="#e9c85d" stroke-width="6"/><rect x="196" y="-8" width="9" height="16" fill="url(#metal)"/></g>').join(''));
@@ -64,7 +118,7 @@ assets.trophy=vector(palette+'<circle cx="130" cy="66" r="59" stroke="url(#brass
 function artwork(item){
  const {kind,type}=item;
  if(kind==='ammo'&&['trap','mine'].includes(type))return '<div class="pair">'+picture(type)+picture(type)+'</div>';
- if(kind==='gear'&&G.GEAR[type].weapon)return '<div class="module">'+picture(G.GEAR[type].weapon)+picture(G.GEAR[type].icon)+'</div>';
+ if(kind==='gear'&&G.GEAR[type].weapon)return '<div class="module">'+picture(type==='alphaFang-sword'?'sword-alpha':G.GEAR[type].weapon)+picture('part-'+type)+'</div>';
  return picture(kind==='trophy'?'trophy':kind==='ammo'?'a-'+type:kind==='gear'&&type!=='gps'?(type==='vest'?'armor':'explode'):type);
 }
 function treeline(){

@@ -78,6 +78,33 @@
 .setting input[role=switch]:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .dialog-actions{display:flex;gap:10px;flex-wrap:wrap}
 .dialog-actions>*{flex:1 1 160px}
+.opera-notice{display:grid;gap:7px;min-width:0;padding:13px 15px;border:1px solid #735e38;border-radius:8px;background:#282719;font-size:14px}
+.opera-notice strong,.opera-links,.opera-copy{display:flex;align-items:center;gap:8px}
+.opera-notice strong,.opera-notice a{color:var(--gold)}
+.opera-notice svg{flex:none}
+.opera-notice details{scroll-margin-bottom:78px}
+.opera-notice summary{cursor:pointer;color:var(--gold);font-weight:600;padding:5px 0}
+.opera-notice details[open] summary{margin-bottom:3px}
+.opera-notice details a{display:block;margin-top:10px;cursor:zoom-in}
+.opera-notice img{display:block;width:100%;height:auto;border-radius:6px}
+.dialog-body .opera-notice p{margin:0;color:#e0e1cf}
+.opera-notice kbd{padding:1px 5px;font:inherit;font-weight:700;white-space:nowrap}
+.opera-links,.opera-copy{flex-wrap:wrap;justify-content:space-between}
+.opera-links{gap:6px 12px;font-size:13px}
+.opera-links a{padding:5px 0;text-underline-offset:3px}
+.opera-links a:hover{color:#fff3ce}
+.opera-links .opera-copy{min-width:0;text-decoration:none}
+.opera-copy code{color:var(--text);user-select:all;overflow-wrap:anywhere}
+.opera-copy span{text-decoration:underline;text-underline-offset:3px}
+.opera-notice [role=status]{font-size:13px;line-height:1.4}
+.opera-notice [role=status]:empty{display:none}
+@media(max-height:680px),(max-width:540px){
+  #menu-dialog:has(.difficulty-choice + .opera-notice){padding:14px}
+  #menu-dialog:has(.difficulty-choice + .opera-notice) .dialog-top{margin-bottom:10px}
+  .difficulty-choice + .opera-notice{padding:10px 12px;gap:4px}
+  .dialog-body:has(.difficulty-choice + .opera-notice){gap:9px}
+  .dialog-body:has(.opera-notice) .difficulty-choice label{padding:8px 12px}
+}
 .difficulty-choice{display:grid;gap:8px}
 .difficulty-choice label{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:12px;padding:14px;border:1px solid var(--line);border-radius:8px;background:#1a2a1e;cursor:pointer}
 .difficulty-choice label:has(input:checked){border-color:var(--gold);background:#303625}
@@ -171,6 +198,7 @@ body.ui-live-background #start-screen{background:linear-gradient(90deg,#08110ce6
 
 /* Pass 3 — keep results actions above the fold at 720p. */
 #death-screen #final-new-record{margin:0 0 8px}
+#death-screen #save-warning p{margin:8px 0 12px;color:var(--gold);font-weight:600}
 #upgrade-screen #upgrade-owned{margin:16px 0 0;line-height:1.55}
 #upgrade-screen .ucard.t2,#upgrade-screen .ucard.t3{border-color:var(--tier)}
 #upgrade-screen .ucard:focus-visible{outline-offset:3px}
@@ -217,51 +245,118 @@ body.ui-live-background #start-screen{background:linear-gradient(90deg,#08110ce6
 #upgrade-screen #upgrade-countdown{position:absolute;inset:auto 0 8px;min-height:0;margin:0;pointer-events:none}
 #upgrade-count-number,#upgrade-count-label{display:none}
 #upgrade-screen #upgrade-count-hint{background:#0c150fef;padding:5px 10px;border-radius:4px}
-/* Field guide in the existing About dialog. The close button stays in reach. */
-#menu-dialog:has(.forest-guide){padding:0;width:min(670px,calc(100% - 24px));overscroll-behavior:contain;scroll-padding-top:74px;scrollbar-color:#50634e #111d15}
-#menu-dialog:has(.forest-guide) .dialog-top{position:sticky;z-index:2;top:0;padding:12px clamp(16px,4vw,28px);margin:0;background:#111d15;border-bottom:1px solid var(--line)}
-#menu-dialog:has(.forest-guide) .dialog-top h2{font-size:23px}
-#menu-dialog:has(.forest-guide) .dialog-body{padding:0 clamp(16px,4vw,28px) 24px;display:block}
-.forest-guide{min-width:0;font:14px/1.5 "Segoe UI",sans-serif;overflow-wrap:anywhere}
-.forest-guide .guide-cover{margin:0 clamp(-28px,-4vw,-16px);padding:20px clamp(16px,4vw,28px);background:linear-gradient(90deg,#0c160ff5,#122016dc 54%,#1424174d),url("../assets/forest.svg") center 66%/cover}
-.guide-cover h3{margin:0 0 8px;font-size:clamp(22px,6vw,32px);line-height:1;font-weight:900;letter-spacing:-.04em;text-transform:uppercase}
-.guide-cover h3 span{color:var(--gold)}
-.forest-guide .guide-cover p{max-width:49ch;margin:0;color:#e3e9de;text-shadow:0 1px 5px #0e170e}
-.guide-first{display:grid;gap:8px;margin:18px 0;list-style:none;padding:0;counter-reset:guide-step}
-.guide-first li{display:grid;grid-template-columns:24px minmax(0,1fr);align-items:start;gap:10px;color:#d4dfd1;counter-increment:guide-step}
-.guide-first li:before{content:counter(guide-step);color:var(--gold);font-size:12px;font-weight:700;line-height:22px;border:1px solid #665b38;border-radius:6px;text-align:center;background:#252d1f}
-.guide-chapter{border-top:1px solid var(--line)}
-.guide-chapter:last-of-type{border-bottom:1px solid var(--line)}
-.guide-chapter>summary{list-style:none;display:flex;align-items:center;gap:12px;padding:12px 3px;cursor:pointer;font-size:15px;font-weight:600;line-height:1.35}
-.guide-chapter>summary::-webkit-details-marker{display:none}
-.guide-chapter>summary::after{content:"";flex:none;width:7px;height:7px;margin:0 5px 0 2px;transform:rotate(45deg);border-right:2px solid #aebda8;border-bottom:2px solid #aebda8}
-.guide-chapter[open]>summary:after{transform:rotate(225deg)}
-.guide-chapter[open]>summary,.guide-chapter>summary:hover,.guide-chapter>summary .menu-icon{color:var(--gold)}
-.guide-chapter>summary span{flex:1}
-.guide-chapter>summary small{color:#a7bba8;font-size:12px}
-.guide-content{padding:0 6px 12px}
-.guide-content p{margin:4px 0;color:#bfcebf}
-.guide-content .guide-entry,.guide-weapon{padding:9px 0}
-.guide-binding{display:flex;align-items:center;justify-content:space-between;padding:6px 0;gap:12px}
-.guide-binding kbd{text-align:right;white-space:normal;flex:none;max-width:55%}
-.guide-weapon{display:grid;grid-template-columns:82px minmax(0,1fr);gap:10px;border-top:1px solid #ffffff10}
-.guide-weapon img{width:100%;height:64px;object-fit:contain;align-self:start}
-.guide-weapon small{display:block;color:#e6c382;line-height:1.4;margin-top:3px}
-.forest-guide .guide-author{margin:16px 0 12px;font-size:13px}
-@media(max-width:480px){
- .guide-weapon{grid-template-columns:56px minmax(0,1fr)}
- .guide-chapter>summary{gap:9px;font-size:14px}
- .guide-content{padding-inline:1px}
- .guide-binding kbd{font-size:12px}
-}
-.hunt-guide{margin:4px 0}
-.hunt-guide details{border-top:1px solid var(--line);font-size:14px;line-height:1.5}
-.hunt-guide summary{padding:10px 4px;cursor:pointer;color:#f2cc83;font-weight:600}
+/* About uses the full viewport. Keep the chapter list and Close outside the reading pane. */
+#menu-dialog:has(.forest-guide){width:100%;height:100dvh;max-width:none;max-height:none;padding:0;border:0;border-radius:0;overflow:hidden;background:#101b15;color-scheme:dark;--gutter:clamp(20px,3vw,60px)}
+#menu-dialog[open]:has(.forest-guide){display:grid;grid-template-rows:auto minmax(0,1fr)}
+#menu-dialog:has(.forest-guide) .dialog-top{padding:12px var(--gutter);margin:0;background:#101b15;border-bottom:1px solid var(--line)}
+#menu-dialog:has(.forest-guide) h2{display:flex;align-items:center;gap:12px;font-size:23px}
+#menu-dialog:has(.forest-guide) h2:before{content:"";width:34px;height:34px;background:url("../assets/forest-mark.svg") center/contain}
+#menu-dialog:has(.forest-guide) .dialog-close:hover{border-color:var(--gold);color:var(--gold)}
+#menu-dialog:has(.forest-guide) .dialog-body{min-height:0;min-width:0;display:block}
+.forest-guide{height:100%;display:grid;grid-template-columns:clamp(270px,22vw,365px) minmax(0,1fr);grid-template-rows:minmax(0,1fr);font:clamp(16px,1vw,18px)/1.55 "Segoe UI",sans-serif;overflow-wrap:anywhere}
+.guide-side,.guide-reader{overflow:auto;overscroll-behavior:contain;scrollbar-color:#506950 transparent;scrollbar-width:thin}
+.guide-side{background:#121f18;border-right:1px solid var(--line);padding:clamp(16px,2vw,34px) clamp(14px,1.5vw,28px)}
+.guide-search,.guide-picker{display:block;width:100%;min-width:0;padding:10px 14px;background:#0b1610;color:var(--text);border:1px solid #43594a;border-radius:8px;font:inherit;font-size:16px;min-height:46px;color-scheme:dark}
+.guide-search::placeholder{color:#afc0b3}
+.guide-picker{display:none}
+.guide-nav{display:grid;gap:5px;margin-top:22px}
+.forest-guide button{cursor:pointer}
+.guide-link,.guide-result,.guide-next,.guide-more{font:inherit;text-align:left;border:0;background:transparent;color:inherit}
+.guide-link{display:flex;gap:14px;align-items:center;min-height:52px;padding:12px 14px;font-size:clamp(15px,1vw,17px);font-weight:600;line-height:1.35;color:#cedbcd;border-radius:8px}
+.guide-link svg{color:#95ae99}
+.guide-link small{margin-left:auto;font-weight:400;white-space:nowrap;opacity:.82}
+.guide-link:hover,.guide-result:hover,.guide-next:hover{background:#24362a}
+.guide-link[aria-current]{background:#e5b968;color:#151c14}
+.guide-link[aria-current] svg{color:inherit}
+.guide-reader{padding:clamp(18px,2vw,38px) var(--gutter);background:#0b140f;user-select:text;scroll-padding:22px}
+#menu-dialog .guide-reader:focus-visible{outline-offset:-4px;outline:2px solid var(--gold)}
+.guide-reader>section,.guide-results{max-width:1390px;margin:auto}
+.guide-cover{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;min-height:clamp(240px,32vh,380px);padding:clamp(24px,2.4vw,48px);border-radius:14px;overflow:hidden;background:linear-gradient(90deg,#0f2119fa,#10221be6 32%,#0d1b1655 65%,transparent),url("../assets/forest.svg") center 28%/cover;box-shadow:inset 0 0 0 1px #bde0bd32}
+.guide-cover h3{margin:0;font:900 clamp(40px,4.7vw,86px)/1 "Segoe UI",sans-serif;letter-spacing:-.045em;text-transform:uppercase}
+.guide-cover h3 span,.guide-entry strong,.guide-weapon small{color:var(--gold)}
+.forest-guide .guide-cover p{max-width:min(53ch,66%);margin:18px 0 22px;color:#edf4e9;text-shadow:0 1px 5px #0e170e}
+.guide-actions{display:flex;align-items:center;gap:8px 26px;flex-wrap:wrap}
+.guide-actions .menu-btn{width:auto;padding-inline:24px}
+.guide-title{font-size:clamp(24px,2vw,34px);line-height:1.18;margin:0 0 22px;letter-spacing:-.02em}
+.guide-intro .guide-title{margin:clamp(22px,3vh,38px) 0 16px}
+.guide-first{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));list-style:none;background:#14221b;border:1px solid var(--line);border-radius:12px}
+.guide-first li{min-width:0;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto 1fr auto;align-items:center;gap:10px 14px;padding:clamp(18px,1.5vw,28px)}
+.guide-first li+li{border-left:1px solid var(--line)}
+.guide-first .perk-icon{width:44px;height:44px;object-fit:contain}
+.guide-first h4{font-size:1.18em;line-height:1.25}
+.forest-guide p{color:#c4d2c7;line-height:1.55}
+.guide-first p,.guide-first button{grid-column:1/-1;align-self:start;justify-self:start}
+.guide-more{color:#f3c779;display:inline-flex;align-items:center;gap:10px;padding-right:4px;min-height:40px;font-size:.94em;font-weight:650}
+.guide-more:after{content:"";display:inline-block;width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;transform:rotate(45deg);flex:none}
+.guide-more:hover,.guide-next:hover .guide-more{color:#fff1c8;text-decoration:underline}
+.guide-next{display:flex;gap:18px;align-items:center;width:100%;padding:16px 0;color:#cbdbce}
+.guide-next svg{color:var(--gold);margin-left:4px}
+.guide-next .guide-more{margin:auto 6px auto auto;flex:none}
+.guide-author{display:flex;align-items:center;gap:4px 24px;flex-wrap:wrap;padding:16px 0;border-top:1px solid var(--line);color:#abbbad;font-size:15px}
+.guide-author small{margin-left:auto;font-variant-numeric:tabular-nums}
+.guide-chapter .guide-content{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr));gap:16px}
+.guide-content>p,.hunt-guide{grid-column:1/-1}
+.guide-content>p,.hunt-guide details>p{max-width:82ch}
+.guide-entry,.guide-weapon,.hunt-guide article{background:#16251c;border:1px solid var(--line);border-radius:10px;padding:clamp(16px,1.4vw,26px)}
+.guide-entry strong,.guide-weapon strong,.hunt-guide article strong{font-size:1.1em;line-height:1.3}
+.guide-entry p,.guide-weapon p,.hunt-guide p{margin-top:8px}
+.guide-binding{display:flex;align-items:center;justify-content:space-between;padding:8px 0 12px;gap:12px;border-bottom:1px solid var(--line)}
+.guide-binding kbd{text-align:right;white-space:normal;flex:none;max-width:50%;font-size:.92em}
+.guide-weapon{display:grid;grid-template-columns:clamp(80px,7vw,130px) minmax(0,1fr);gap:18px}
+.guide-weapon img{width:100%;height:98px;object-fit:contain;align-self:start}
+.guide-weapon small{display:block;font-size:.9em;line-height:1.45;margin-top:6px}
+.hunt-guide details{border-top:1px solid var(--line);padding:6px 0}
+.hunt-guide details[open]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:14px;padding-bottom:20px}
+.hunt-guide details[open]::details-content{display:contents}
+.hunt-guide summary,.hunt-guide details>p{grid-column:1/-1}
+.hunt-guide summary{padding:10px 4px;cursor:pointer;color:#f2cc83;font-size:1.07em;font-weight:600}
 .hunt-guide summary:hover{color:#fff}
-.hunt-guide article{padding:10px 6px;border-top:1px solid #ffffff14}
-.hunt-guide .perk-icon{width:42px;height:42px;float:left;margin:0 12px 4px 0}
-.hunt-guide p{margin:4px 0 10px;color:#c5d2c4}
+.hunt-guide .perk-icon{width:50px;height:50px;float:left;margin:0 14px 6px 0}
 .hunt-guide article p+p{color:#e7c68c;clear:both}
+.guide-result{display:block;width:100%;padding:16px;border-bottom:1px solid var(--line)}
+.guide-result small{display:block;color:var(--gold);margin-bottom:4px}
+.guide-match{outline:2px solid var(--gold);outline-offset:3px}
+@media(max-height:780px){
+ .guide-link{min-height:44px;padding-block:9px}
+ .guide-nav{gap:3px;margin-top:14px}
+ .guide-cover{padding-block:24px}
+ .forest-guide .guide-cover p{margin:12px 0 16px}
+}
+@media(max-width:1100px){
+ .guide-first{grid-template-columns:1fr}
+ .guide-first li+li{border-left:0;border-top:1px solid var(--line)}
+ .forest-guide .guide-cover p{max-width:55ch}
+ .guide-cover{background-image:linear-gradient(90deg,#0f2119f5,#0d1b168a),url("../assets/forest.svg")}
+}
+@media(max-width:820px),(max-height:470px){
+ .forest-guide{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ .guide-nav{display:none}
+ .guide-side{display:flex;gap:10px;padding:10px var(--gutter);border:0;border-bottom:1px solid var(--line)}
+ .guide-picker{display:block}
+ #menu-dialog:has(.forest-guide) .dialog-top{padding-block:6px}
+ .guide-next{flex-wrap:wrap;gap:6px}
+ .guide-next span{flex:1}
+ .guide-next .guide-more{margin:0 0 0 30px}
+}
+@media(max-width:570px){
+ #menu-dialog:has(.forest-guide) h2{font-size:clamp(16px,4.7vw,21px);gap:6px}
+ #menu-dialog:has(.forest-guide) h2:before{width:24px;height:24px}
+ #menu-dialog:has(.forest-guide) .dialog-close{flex:none}
+ #menu-dialog:has(.forest-guide){--gutter:14px}
+ .guide-side{flex-direction:column}
+ .guide-cover{padding:22px}
+ .guide-weapon{display:block}
+ .guide-weapon img{width:110px;height:72px;display:block;margin-bottom:12px}
+ .guide-author{display:grid}
+ .guide-author small{margin:0}
+ .guide-next{display:grid;grid-template-columns:auto 1fr}
+ .guide-next .guide-more{grid-column:2;margin:0}
+}
+@media(max-height:400px){
+ .guide-side{flex-direction:row}
+ .guide-search,.guide-picker{padding:6px;font-size:14px;min-height:38px}
+}
+
 .hunt-log:empty{display:none}
 .hunt-log{margin:12px 0;min-width:0;text-align:left;border-block:1px solid #435344;color:var(--text);font:14px/1.45 "Segoe UI",sans-serif}
 .hunt-log summary{cursor:pointer;padding:10px 3px;color:#edc584;font-weight:600}

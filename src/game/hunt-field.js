@@ -241,7 +241,7 @@
       else if(s.owned.burst&&w?.type==='smg'&&s.streak&&s.lastType==='smg'&&s.target&&live(s.target))text.push('◆'.repeat(s.streak)+'◇'.repeat(3-s.streak));
       if(s.counterEnd>t)text.push(english()?'Counter':'Контратака');
       if(s.rushEnd>t)text.push(english()?'Rush':'Рывок');
-      if(s.shells&&w&&!w.deployable&&!['crossbow','bazooka'].includes(w.type))text.push((english()?'Explosive ':'Разрывные ')+s.shells);
+      if(s.shells&&w&&!w.melee&&!w.deployable&&!['crossbow','bazooka'].includes(w.type))text.push((english()?'Explosive ':'Разрывные ')+s.shells);
       label(hint,text.join(' · '));
     }
     return {update,resetAim,onStoneOrTree,afterHit,onKill,snare,echo,treeFall};

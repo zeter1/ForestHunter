@@ -18003,8 +18003,10 @@
 			}
 			function submit(recipe, additional) {
 				const m = recipe.m;
-				if (additional > 1 && m.isSpriteMaterial) return;
-				if (additional && m.isShaderMaterial && !m.lights && !recipe.visible && additional!==1 && additional!==7) return;
+				if (additional > 2 && m.isSpriteMaterial) return;
+				// The shop lamp and one shot can coexist on every preset.
+				if (additional && m.isShaderMaterial && !m.lights && !recipe.visible && additional!==1 && additional!==7 &&
+					!(additional===2 && m.userData.forestMuzzle)) return;
 				const p = {...recipe.p, numPointLights:recipe.p.numPointLights + additional};
 				const key = cache.getProgramCacheKey(p);
 				if (seen.has(key)) return;

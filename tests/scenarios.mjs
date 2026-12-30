@@ -143,15 +143,15 @@ for(const sample of fixture.hitSelection){
 
 {
   // RF05.d: score/cash/XP have distinct fallback semantics; streak follows commit.
-  const normal={isBoss:false,variant:{score:100,xp:80}},elite={isBoss:false,variant:{score:195,xp:125}},boss={isBoss:true};
+  const normal={isBoss:false,variant:{score:100,xp:28}},elite={isBoss:false,variant:{score:195,xp:44}},boss={isBoss:true};
   const rewards=require('../src/game/progression.js');
   assert.deepEqual([1,3,5,10,11,15].map(c=>rewards.killPoints(normal,c,1)),[100,124,148,208,208,208]);
   assert.equal(rewards.killPoints(elite,5,1.25),Math.round(195*1.48*1.25));
   assert.equal(rewards.killPoints(boss,10,1),1664);
   assert.equal(rewards.killStreakPoints(10,1.25),313);
-  assert.deepEqual([normal,elite,boss,{}, {variant:{xp:0}}].map(rewards.killXpReward),[80,125,500,80,0]);
+  assert.deepEqual([normal,elite,boss,{}, {variant:{xp:0}}].map(rewards.killXpReward),[28,44,500,28,0]);
   assert.equal(rewards.killPoints({variant:{score:0}},1,1),0);
-  assert.equal(rewards.killCash({variant:{score:0}},1),100);
+  assert.equal(rewards.killCash({variant:{score:0}},1),50);
 }
 
 console.log('Forest Hunter deterministic replay scenarios passed.');

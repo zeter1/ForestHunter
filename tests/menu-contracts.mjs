@@ -3,8 +3,19 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const load=p=>readFileSync(p,'utf8');
 const storage=new Map([['forestHunterBest',{score:500,kills:5,level:2}],['forestHunterUi2',{weatherTime:'invalid',weatherType:'blizzard',weatherSeason:'summer',natureVolume:-10,effectVolume:200,language:'en',liveBackground:false,keys:{up:42,down:'Digit9'}}]]);
-const context=vm.createContext({console,ForestHunter:{ui:{},core:{readJson:(k,f)=>storage.has(k)?structuredClone(storage.get(k)):f,writeJson:(k,v)=>(storage.set(k,structuredClone(v)),true)}}});
-for (const path of ['src/game/progression.js', 'src/game/mastery.js', 'src/ui/menu-icons.js', 'src/ui/mastery.js', 'src/ui/menu-locale.js', 'src/ui/menu-controller.js']) {
+let blockedKey=null,unreadableKey=null;
+const localStorage={
+  getItem(key){
+    if(key===unreadableKey)throw new Error('test read failure');
+    return storage.has(key)?JSON.stringify(storage.get(key)):null;
+  },
+  setItem(key,value){
+    if(key===blockedKey)throw new Error('test write failure');
+    storage.set(key,JSON.parse(value));
+  }
+};
+const context=vm.createContext({console,localStorage,ForestHunter:{ui:{}}});
+for (const path of ['src/core/storage.js','src/game/progression.js', 'src/game/mastery.js', 'src/ui/menu-icons.js', 'src/ui/mastery.js', 'src/ui/menu-locale.js', 'src/ui/menu-controller.js']) {
   const sourceUrl = new URL('../' + path, import.meta.url);
   vm.runInContext(load(sourceUrl), context, {filename: sourceUrl.href});
 }
@@ -53,7 +64,34 @@ for(let i=0;i<15;i++)ui.menu.saveRun(run(i));
 assert.equal(storage.get('forestHunterHistoryV2').length,10);
 assert.equal(storage.get('forestHunterDifficultyRecordsV2').normal.score,600);
 assert.equal(storage.get('forestHunterDifficultyRecordsV2').hard.score,200);
-assert.equal(storage.get('forestHunterBest').score,500);
+assert.equal(storage.get('forestHunterBest').score,600);
+// Partial failures must be retryable without duplicating history or clobbering later scores.
+for(const read of [true,false])for(const blocked of ['forestHunterBest','forestHunterHistoryV2','forestHunterDifficultyRecordsV2']){
+  const current=run(storage.get('forestHunterBest').score+1);
+  if(read)unreadableKey=blocked;else blockedKey=blocked;
+  const original=structuredClone(storage.get(blocked));
+  const result=ui.menu.saveRun(current);
+  blockedKey=unreadableKey=null;
+  assert.deepEqual(storage.get(blocked),original);
+  assert.deepEqual([...result.failed],[blocked]);
+  assert.equal(result.newRecord,blocked!=='forestHunterBest');
+  const retry=ui.menu.saveRun(current,result);
+  assert.equal(retry.failed.length,0);
+  assert.equal(storage.get('forestHunterBest').score,current.score);
+  assert.equal(storage.get('forestHunterDifficultyRecordsV2').normal.score,current.score);
+  assert.equal(storage.get('forestHunterHistoryV2').filter(x=>x.score===current.score).length,1);
+}
+const difficultyKey='forestHunterDifficultyRecordsV2';
+const byLevel=storage.get(difficultyKey);
+storage.set(difficultyKey,{...byLevel,normal:{}});
+const pendingRun=run(782);
+const partial=ui.menu.saveRun(pendingRun);
+assert.deepEqual([...partial.failed],[difficultyKey]);
+assert.deepEqual(storage.get(difficultyKey).normal,{});
+storage.set(difficultyKey,{...byLevel,normal:run(900)});
+assert.equal(ui.menu.saveRun(pendingRun,partial).failed.length,0);
+assert.equal(storage.get(difficultyKey).normal.score,900);
+assert.equal(storage.get('forestHunterHistoryV2').filter(x=>x.score===782).length,1);
 const html=load('index.html');
 const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
 assert.equal(new Set(ids).size,ids.length);

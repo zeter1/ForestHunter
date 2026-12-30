@@ -42,7 +42,7 @@ function choose(v,kind,step){
 function measure(name,b,action,expectMove=true){
  const a=b.mesh.position.clone(),e=extra(b),start=performance.now();action();const ms=performance.now()-start;
  const q=b.mesh.position.clone(),d=Math.hypot(q.x-a.x,q.z-a.z),g=gap(a,q,e),initial=gap(a,a,e);
- return {name,variant:b.variantKey,from:a.toArray(),to:q.toArray(),gap:g,initial,final:gap(q,q,e),d,ms,expectMove,supportError:q.y-environment.groundHeight(q.x,q.z),ok:g>=Math.min(0,initial)-1e-8&&Math.abs(q.x)<=198+1e-8&&Math.abs(q.z)<=198+1e-8&&(!expectMove||d>1e-5)&&Math.abs(q.y-environment.groundHeight(q.x,q.z))<1e-5};
+ return {name,variant:b.variantKey,from:a.toArray(),to:q.toArray(),gap:g,initial,final:gap(q,q,e),d,ms,expectMove,supportError:q.y-environment.groundHeight(q.x,q.z),ok:g>=Math.min(0,initial)-1e-8&&Math.abs(q.x)<=440+1e-8&&Math.abs(q.z)<=440+1e-8&&(!expectMove||d>1e-5)&&Math.abs(q.y-environment.groundHeight(q.x,q.z))<1e-5};
 }
 window.__moveQA={
  setup(){gamePaused=true;removeAll();setQuality('medium',true);environment.weather().setTarget('clear',0);const gl=renderer.getContext(),e=gl.getExtension('WEBGL_debug_renderer_info');return {renderer:gl.getParameter(e?e.UNMASKED_RENDERER_WEBGL:gl.RENDERER),webgl:gl.getParameter(gl.VERSION),colliders:qc().length};},
@@ -63,7 +63,7 @@ window.__moveQA={
  out.push({...measure('small-separation-'+kind,b,()=>{separateBoars(b);b.syncGroundSupport();},false),difficulty,collider:c});near.removed=true;
  set(b,qp(c.x-step/2,c.z+c.r+e+.04));out.push({...measure('clear-tangent-'+kind,b,()=>{moveBoarSafely(b,qp(1,0),step);b.syncGroundSupport();}),difficulty,step});
  }
- let edge;for(let z=-170;z<=170;z+=2){const a=qp(197.9,z);if(gap(a,qp(201,z),e)>.1){edge=a;break;}}
+ let edge;for(let z=-170;z<=170;z+=2){const a=qp(399.9,z);if(gap(a,qp(401,z),e)>.1){edge=a;break;}}
  if(!edge)throw Error('no clear edge');
  set(b,edge);out.push({...measure('world-edge',b,()=>{moveBoarSafely(b,qp(1,0),step);b.syncGroundSupport();}),difficulty});
  let free;for(let x=-80;x<80;x+=3){const a=qp(x,0);if(gap(qp(x-5,0),qp(x+5,0),e)>1){free=a;break;}}
@@ -82,20 +82,20 @@ window.__moveQA={
     for(let i=0;i<80;i++){
      const c=cs[Math.floor(rng()*cs.length)],theta=rng()*Math.PI*2,r=c.r+e+.001+rng()*3;
      const a=qp(c.x+Math.cos(theta)*r,c.z+Math.sin(theta)*r);
-     if(Math.abs(a.x)>198||Math.abs(a.z)>198||gap(a,a,e,cs)<1e-7)continue;
+     if(Math.abs(a.x)>398||Math.abs(a.z)>398||gap(a,a,e,cs)<1e-7)continue;
      const phi=rng()*Math.PI*2,dir=qp(Math.cos(phi),Math.sin(phi)),dt=[.016,.05,.1][i%3];
      const distance=(i%2?chargeSpeed(b.speed,b.variantKey):b.speed)*dt;
      let expect=a.clone(),chosen=-1;
      for(let j=0;j<angles.length;j++){
       const c=Math.cos(angles[j]),s=Math.sin(angles[j]);
       const end=qp(a.x+(dir.x*c-dir.z*s)*distance,a.z+(dir.x*s+dir.z*c)*distance);
-      if(Math.abs(end.x)<=198&&Math.abs(end.z)<=198&&gap(a,end,e,cs)>=-1e-10){expect=end;chosen=j;break;}
+      if(Math.abs(end.x)<=440&&Math.abs(end.z)<=440&&gap(a,end,e,cs)>=-1e-10){expect=end;chosen=j;break;}
      }
      set(b,a);const moved=moveBoarSafely(b,dir,distance);b.syncGroundSupport();
      const q=b.mesh.position,err=Math.hypot(q.x-expect.x,q.z-expect.z),g=gap(a,q,e,cs);
      checked++;maxError=Math.max(maxError,err);minGap=Math.min(minGap,g);
      if(chosen===0)free++;else if(chosen<0)blocked++;else redirected++;
-     if(err>1e-8||g<-1e-8||moved!==(chosen>=0)||Math.abs(q.x)>198+1e-8||Math.abs(q.z)>198+1e-8)failures.push({v,lm,difficulty,dt,chosen,moved,err,g,a:a.toArray(),actual:q.toArray(),expect:expect.toArray()});
+     if(err>1e-8||g<-1e-8||moved!==(chosen>=0)||Math.abs(q.x)>440+1e-8||Math.abs(q.z)>440+1e-8)failures.push({v,lm,difficulty,dt,chosen,moved,err,g,a:a.toArray(),actual:q.toArray(),expect:expect.toArray()});
     }
    }
   }
@@ -114,7 +114,7 @@ window.__moveQA={
    let start,far;
    for(let x=-70;x<=70&&!start;x+=5)for(let z=-70;z<=70&&!start;z+=5){
     const a=qp(x,z),f=qp(x>0?x-150:x+150,z);
-    if(Math.abs(f.x)<=198&&gap(a,qp(x,z+3),e,cs)>.3){start=a;far=f;}
+    if(Math.abs(f.x)<=398&&gap(a,qp(x,z+3),e,cs)>.3){start=a;far=f;}
    }
    if(!start)throw Error('no patrol site');
    far.y=environment.groundHeight(far.x,far.z)+CFG.playerHeight;
@@ -134,7 +134,7 @@ window.__moveQA={
   for(let t=0;t<20;t++)for(let i=boars.length-1;i>=0;i--){
    const b=boars[i];b.update(.05,pp);const p=b.mesh.position,g=gap(p,p,extra(b),cs),h=Math.abs(p.y-environment.groundHeight(p.x,p.z));
    minGap=Math.min(minGap,g);maxSupport=Math.max(maxSupport,h);observations++;
-   if(!Number.isFinite(g)||g<-1e-8||Math.abs(p.x)>198||Math.abs(p.z)>198||h>1e-5)violations++;
+   if(!Number.isFinite(g)||g<-1e-8||Math.abs(p.x)>440||Math.abs(p.z)>440||h>1e-5)violations++;
   }
   return {results,crowd:{actors:max+1,observations,violations,minGap,maxSupport}};
  },

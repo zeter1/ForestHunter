@@ -13,7 +13,7 @@ function probe(){
     state(){
       for(let i=0;i<6;i++)updateViewMotion(.05);
       updateNavigator();
-      const p=P.weapons[0],nav=gpsVisual.userData.navigation;
+      const p=P.weapons[1],nav=gpsVisual.userData.navigation;
       return {gps:!!hunt.gps,selected:gpsRequested,visible:gpsVisual.visible,mode:nav?.mode,target:nav?.target,
         heading:nav?.heading,shots:P.shotCount,ammo:p.curAmmo,gun:p.model.visible,cash:P.cash,
         pistol:[p.rof,p.dmg,p.recoilScale,p.magazine],count:P.weapons.length,paused:gamePaused};
@@ -26,7 +26,7 @@ function probe(){
         gate:weaponFireGate(w,{now,aiming:true,unlimitedAmmo:unlimitedArsenalActive,shootOnce:true})};
     },
     launch(){
-      coastQA.view(207,0,-Math.PI/2,.165,'day','clear',4);
+      coastQA.view(407,0,-Math.PI/2,.165,'day','clear',4);
       switchWeapon(P.weapons.findIndex(w=>w.type==='bazooka'));
       for(let i=0;i<22;i++)updateViewMotion(.05);
       setAimState(true);shootOnce=true;shoot();setAimState(false);
@@ -34,7 +34,7 @@ function probe(){
     },
     sideView(){
       const r=rockets[0];
-      const a=new THREE.Vector3(204,playerFloorHeight(204,16),16);
+      const a=new THREE.Vector3(404,playerFloorHeight(404,16),16);
       const dir=r.position.clone().addScaledVector(r.direction,-24).sub(a).normalize();
       coastQA.view(a.x,a.z,Math.atan2(-dir.x,-dir.z),Math.asin(dir.y),'day','clear',0);
       return !coastQA.state().underwater;
@@ -52,8 +52,8 @@ async function check({page,snap,call}){
   const run=(key,...args)=>page.evaluate(([k,a])=>fieldQA[k](...a),[key,args]);
   const state=()=>run('state');
   const wheel=async n=>{await page.mouse.wheel(0,n);await page.waitForFunction(()=>fieldQA.state().selected===true);};
-  assert.equal((await run('arsenal',true)).count,9);
-  await page.keyboard.press('F3');await page.keyboard.press('Shift+F3');
+  assert.equal((await run('arsenal',true)).count,10);
+  await page.keyboard.press('1');await page.keyboard.press('F3');await page.keyboard.press('Shift+F3');
   await page.mouse.wheel(0,-100);
   await page.waitForFunction(()=>document.querySelector('.slot.active')?.dataset.type==='mine');
   assert.equal((await state()).gps,false);
@@ -61,13 +61,13 @@ async function check({page,snap,call}){
   await page.locator('[data-category="weapon"]').click();
   assert.equal(await page.locator('[data-item="gear:gps"]').count(),1);
   await page.locator('[data-category="gear"]').click();
-  assert.equal(await page.locator('[data-item^="gear:"]').count(),36);
+  assert.equal(await page.locator('[data-item^="gear:"]').count(),77);
   const buy=async type=>{
     await page.locator('[data-item="gear:'+type+'"]').click();
     await page.locator('button[data-kind=gear][data-type="'+type+'"]').click();
   };
   await page.locator('[data-item^="gear:"] img').evaluateAll(imgs=>Promise.all(imgs.map(img=>img.decode())));
-  assert.equal(await page.locator('[data-item^="gear:"] .module img:last-child').evaluateAll(imgs=>new Set(imgs.map(img=>img.src)).size),13);
+  assert.equal(await page.locator('[data-item^="gear:"] .module img:last-child').evaluateAll(imgs=>new Set(imgs.map(img=>img.src)).size),74);
   await snap('workshop');
   await buy('gps');
   assert.equal((await state()).cash,5800);
@@ -95,10 +95,10 @@ async function check({page,snap,call}){
   d=await state();assert.ok(!d.visible&&!d.selected);
   await page.locator('#resume-btn').click();await page.waitForFunction(()=>!!document.pointerLockElement&&!coastQA.state().paused);
   await wheel(100);assert.equal((await state()).mode,'map');
-  await page.keyboard.press('1');assert.ok((await state()).gun);
-  await run('arsenal',true);await wheel(-100);assert.equal((await state()).mode,'map');
+  await page.keyboard.press('2');assert.ok((await state()).gun);
+  await run('arsenal',true);await page.keyboard.press('1');await wheel(-100);assert.equal((await state()).mode,'map');
   await page.setViewportSize({width:1024,height:768});await run('locale',true);
-  await call('view',190,50,-1.62,-.06,'day','overcast',4);
+  await call('view',390,50,-1.62,-.06,'day','overcast',4);
   await snap('gps-43');
   await page.mouse.click(400,200);await snap('compass-43');
   await page.mouse.wheel(0,100);await page.waitForFunction(()=>!fieldQA.state().selected);

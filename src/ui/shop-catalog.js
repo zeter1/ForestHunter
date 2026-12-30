@@ -7,8 +7,8 @@ const G=ForestHunter.game;
 const {icon,artwork,prepare}=ForestHunter.ui.shopArt;
 const weaponTypes=Object.keys(G.SHOP_PRICES).filter(t=>t!=='pistol');
 const ammoTypes=Object.keys(G.SHOP_AMMO);
-const comparison=Object.keys(W).filter(t=>!W[t].deployable&&t!=='bazooka');
-const categories=['all','weapon','ammo','health','gear','sell','history'];
+const comparison=Object.keys(W).filter(t=>!W[t].melee&&!W[t].deployable&&t!=='bazooka');
+const categories=['all','weapon','ammo','health','gear','guards','sell','history'];
 
 function createShopCatalog(api){
   const {player:P,cart,history,text}=api;
@@ -26,6 +26,29 @@ function createShopCatalog(api){
   const categoryName=k=>text('shopCategory.'+k);
   const selling=()=>category==='sell';
   let inventory,category,selection,available,comparing,reference,visible=[],receiptTimer;
+  let weaponFilter='all';
+  const tiers=()=>english()?['Common','Uncommon','Rare','Epic','Legendary']:['Обычное','Улучшенное','Редкое','Эпическое','Легендарное'];
+  const slots={
+    edge:['Заточка','Sharpening'],grip:['Рукоять','Grip'],groove:['Кромка','Edge'],
+    arc:['Взмах','Swing'],trophy:['Украшение','Adornment'],
+    module:['Магазин','Magazine'],barrel:['Ствол','Barrel'],action:['Механизм','Action'],
+    ammoMod:['Боеприпас','Ammunition'],trigger:['Спуск','Trigger'],perk:['Особенность','Perk'],
+    sight:['Прицел','Sight'],accessory:['Оснащение','Accessory'],payload:['Заряд','Payload'],
+    guidance:['Наведение','Guidance'],sensor:['Датчик','Sensor'],charge:['Корпус','Casing'],
+    link:['Связь','Link'],lureMod:['Приманка','Lure'],jaws:['Захват','Jaws'],frame:['Рама','Frame'],tracking:['Сигнал','Beacon']
+  };
+  function filters(){
+    const bar=$('weapons');
+    bar.hidden=category!=='gear';
+    if(bar.hidden)return;
+    const types=['all','sword','pistol','smg','shotgun','rifle','sniper','crossbow','bazooka','trap','mine'];
+    bar.setAttribute('aria-label',tr('Выбор оружия','Weapon filter'));
+    bar.innerHTML=types.map(t=>'<button type="button" data-filter="'+t+'" aria-pressed="'+(t===weaponFilter)+'">'+
+      (t==='all'?tr('Все','All'):t==='trap'?tr('Капкан','Trap'):t==='mine'?tr('Мина','Mine'):short(t))+'</button>').join('');
+    const button=bar.querySelector('[aria-pressed=true]');
+    if(button.offsetLeft<bar.scrollLeft||button.offsetLeft+button.offsetWidth>bar.scrollLeft+bar.clientWidth)
+      bar.scrollLeft=button.offsetLeft-(bar.clientWidth-button.offsetWidth)/2;
+  }
   const quantities=new Map();
   let labels,ammo,subtitle,notes;
 
@@ -33,21 +56,22 @@ function createShopCatalog(api){
     const en=english();
     prepare(root.querySelector('.art'),en);
     labels=en?{
+      sword:'Cleaver sword',
       pistol:'Sobol pistol',smg:'Bizon SMG',shotgun:'Ranger shotgun',rifle:'AKM',
       sniper:'SVD Taiga',crossbow:'Crossbow',bazooka:'Grom-7',trap:'Track trap',mine:'Mole mine'
     }:{
-      pistol:'Пистолет «Соболь»',smg:'ПП «Бизон»',shotgun:'Дробовик «Егерь»',rifle:'АКМ',
+      sword:'Меч «Секач»',pistol:'Пистолет «Соболь»',smg:'ПП «Бизон»',shotgun:'Дробовик «Егерь»',rifle:'АКМ',
       sniper:'СВД «Тайга»',crossbow:'Арбалет',bazooka:'Базука «Гром-7»',trap:'Капкан «След»',mine:'Мина «Крот»'
     };
     ammo=en?{
       pistol:'9 mm · Sobol',smg:'9 mm · Bizon',shotgun:'Shells · Ranger',rifle:'7.62 mm · AKM',
       sniper:'12.7 mm · SVD',crossbow:'Bolts',bazooka:'Rockets',mine:'Spare mines',trap:'Spare traps'
     }:{
-      pistol:'9 мм · Соболь',smg:'9 мм · Бизон',shotgun:'Дробь · Егерь',rifle:'7,62 мм · АКМ',
+      pistol:'9 мм · Соболь',smg:'9 мм · Бизон',shotgun:'Патроны · Егерь',rifle:'7,62 мм · АКМ',
       sniper:'12,7 мм · СВД',crossbow:'Стрелы',bazooka:'Ракеты',mine:'Запас мин',trap:'Запас капканов'
     };
     subtitle=en?{
-      smg:'Submachine gun · 9 mm',shotgun:'Shotgun · Buckshot',rifle:'Assault rifle · 7.62 mm',
+      smg:'Submachine gun · 9 mm',shotgun:'Shotgun · Shot',rifle:'Assault rifle · 7.62 mm',
       sniper:'Sniper rifle · 12.7 mm',crossbow:'Crossbow · Raven X1',bazooka:'Launcher · Grom-7',
       trap:'Mechanical trap',mine:'Explosive trap'
     }:{
@@ -58,7 +82,7 @@ function createShopCatalog(api){
     notes={
       smg:tr('Можно стрелять от бедра и в прицеле.','Fire from the hip or aim down sights.'),
       shotgun:tr('В залпе восемь дробин. Урон указан за одну дробину.','Each shot fires eight pellets. Damage is per pellet.'),
-      rifle:tr('Автоматический огонь только при прицеливании.','Aim down sights to fire in full auto.'),
+      rifle:tr('Удерживайте ЛКМ для очереди. Зажмите ПКМ для прицеливания.','Hold LMB for automatic fire. Hold RMB to aim.'),
       sniper:tr('Снайперский прицел для точной стрельбы на расстоянии.','A magnified scope for accurate long-range shots.'),
       crossbow:tr('После каждого выстрела нужна перезарядка.','Reload after every shot.'),
       bazooka:tr('Взрыв поражает цели в радиусе ','Blast radius is ')+dec(W.bazooka.blastRadius)+tr(' м.',' m.'),
@@ -104,10 +128,11 @@ function createShopCatalog(api){
     for(const b of root.querySelectorAll('[data-category]'))b.setAttribute('aria-pressed',String(b.dataset.category===category));
   }
   function short(t){
-    if(['pistol','shotgun','smg','bazooka'].includes(t))return text('hud.model.'+t);
+    if(['sword','pistol','shotgun','smg','bazooka'].includes(t))return text('hud.model.'+t);
     return text('weapon.'+t);
   }
   function nameOf(kind,t){
+    if(kind==='guard')return tr('Охранник','Guard')+' · '+labels[t];
     if(kind==='ammo')return ammo[t];
     if(kind==='weapon')return labels[t];
     if(kind==='trophy')return text('shopTrophy.'+t);
@@ -127,7 +152,11 @@ function createShopCatalog(api){
     function add(kind,type){
       const it={kind,type,key:(selling()?'sell:':'')+kind+':'+type,name:nameOf(kind,type)};
       const base=offer(it);
-      if(!base||selling()&&!base.owned||available&&!base.available)return;
+      if(!base||selling()&&!base.owned)return;
+      if(available&&!base.available){
+        const w=base.unlocked&&owned(base.weapon);
+        if(!w||w.reloading||w.visualReloadLeft)return;
+      }
       if(q){
         const weapon=G.GEAR[type]?.weapon||type;
         const aliases=[it.name,categoryName(kind),kind==='trophy'?'':api.shopItemName(kind,type),labels[weapon],subtitle[weapon]];
@@ -137,7 +166,7 @@ function createShopCatalog(api){
     }
     if(selling()){
       for(const type of Object.keys(G.SHOP_TROPHIES))add('trophy',type);
-      for(const w of P.weapons)if(!w.assistanceOnly){
+      for(const w of P.weapons)if(!w.assistanceOnly&&!w.melee){
         if(w.type!=='pistol')add('weapon',w.type);
         add('ammo',w.type);
       }
@@ -146,7 +175,7 @@ function createShopCatalog(api){
       if(['all','ammo'].includes(category))for(const t of ammoTypes)add('ammo',t);
       if(['all','health'].includes(category))add('health','medkit');
       if(category==='weapon')add('gear','gps');
-      if(category==='gear')for(const t of Object.keys(G.GEAR))add('gear',t);
+      if(category==='gear')for(const [t,g] of Object.entries(G.GEAR))if(weaponFilter==='all'||g.weapon===weaponFilter)add('gear',t);
     }
     if(sort.value==='name')result.sort((a,b)=>a.name.localeCompare(b.name,api.language()));
     else if(sort.value!=='stock')result.sort((a,b)=>(a.base.price-b.base.price)*(sort.value==='asc'?1:-1));
@@ -155,7 +184,10 @@ function createShopCatalog(api){
 
   function weaponStats(t){
     const base=W[t],gun=owned(t);
-    return gun?{...base,mag:gun.magazine,reload:gun.reload,dmg:gun.dmg,rof:gun.rof,blastRadius:gun.blastRadius}:base;
+    const stats=gun?{...base,mag:gun.magazine,reload:gun.reload,dmg:gun.dmg,rof:gun.rof,blastRadius:gun.blastRadius}:base;
+    if(t!=='shotgun')return stats;
+    const load=G.shotgunLoad(gun||base);
+    return {...stats,dmg:load.damage,load};
   }
   function benefit(gear){
     const base=W[gear.weapon],s=G.moduleStats(base,gear.mode);
@@ -171,6 +203,7 @@ function createShopCatalog(api){
       case 'string':return ['rate',s.boltSpeed+tr(' м/с',' m/s'),tr('Скорость стрелы','Bolt speed')];
       case 'burst':return ['target',s.blastRadius+tr(' м',' m'),tr('Радиус взрыва','Blast radius')];
       case 'fuse':return ['reset',sec(s.armTime),tr('Взведение','Arming time')];
+      default:return ['gear',text('gear.'+gear.mode+'.stat'),tr('Эффект','Effect')];
       case 'spring':return ['reset',sec(s.lifetime),tr('Срок действия','Duration')];
     }
   }
@@ -186,8 +219,9 @@ function createShopCatalog(api){
       return icon(glyph)+value;
     }
     if(t==='trap')return icon('target')+tr('Удержание','Restraint');
-    return icon('target')+weaponStats(t).dmg+(t==='shotgun'?' × '+(owned(t)?.pellets??8):'')+'<i></i>'+
-      (t==='mine'?icon('rate')+dec(w.blastRadius)+tr(' м',' m'):icon('mag')+weaponStats(t).mag);
+    const gun=weaponStats(t);
+    return icon('target')+gun.dmg+(gun.load?.count>1?' × '+gun.load.count:'')+'<i></i>'+
+      (t==='mine'?icon('rate')+dec(w.blastRadius)+tr(' м',' m'):icon('mag')+gun.mag);
   }
   function reasonFor(it,o){
     if(o.available)return '';
@@ -198,25 +232,28 @@ function createShopCatalog(api){
     const have=reason==='shopOwned'||reason==='gear.installed';
     const mark=count?'<em>'+icon('cart')+count+'</em>':have?'<em class="bought">'+icon('check')+tr('Есть','Owned')+'</em>':
       reason?'<em class="locked" title="'+text(reason)+'">'+icon('lock')+'</em>':'';
-    const label=it.name+', '+money(o.price)+(reason?', '+text(reason):'');
+    const g=G.GEAR[it.type],tier=g?.rarity;
+    const price=o.unlocked?(reason==='gear.installed'?tr('Активно','Fitted'):tr('Есть','Owned')):money(o.price);
+    const label=it.name+', '+(tier==null?'':tiers()[tier]+', ')+price+(reason?', '+text(reason):'');
     return '<button class="shop-item tile'+(selling()?' shop-sale-item':'')+'" data-item="'+it.key+'"'+
+      (tier==null?'':' data-tier="'+tier+'" title="'+tiers()[tier]+'" ')+
       (reason?' data-unavailable="'+reason+'"':'')+' aria-pressed="'+(selection===it.key)+'" aria-label="'+label+'">'+
       '<span class="tile-name">'+it.name+mark+'</span><span class="photo">'+artwork(it)+'</span>'+
-      '<span class="tile-base"><span class="facts">'+fact(it)+'</span><b>'+money(o.price)+'</b></span></button>';
+      '<span class="tile-base"><span class="facts">'+fact(it)+'</span><b>'+price+'</b></span></button>';
   }
   function empty(iconName,title,copy,button,action){
     return '<div class="empty shop-empty">'+icon(iconName)+'<h2>'+title+'</h2><p>'+copy+'</p><button class="secondary" data-go="'+action+'">'+button+'</button></div>';
   }
   function draw(keep=true,afterTrade=false){
     header();
-    const isLedger=['history','cart'].includes(category);
+    const isLedger=['guards','history','cart'].includes(category);
     ledger.hidden=!isLedger;
     $('browse').hidden=panel.hidden=search.disabled=isLedger;
-    if(isLedger){panel.replaceChildren();grid.replaceChildren();renderLedger();return}
+    if(isLedger){panel.replaceChildren();grid.replaceChildren();if(category==='guards')renderGuards();else renderLedger();return}
     ledger.replaceChildren();
     $('clear').hidden=!search.value;$('can').hidden=selling();$('can').setAttribute('aria-pressed',String(available));
     const top=keep?list.scrollTop:0;
-    visible=rows();
+    filters();visible=rows();
     // Never put another live sale or purchase under the pointer when the traded item disappears.
     if(!current())selection=afterTrade?null:visible[0]?.key;
     if(visible.length)grid.innerHTML=visible.map(tile).join('');
@@ -284,7 +321,7 @@ function createShopCatalog(api){
     if(reference===w.type)reference='pistol';
     const other=weaponStats(reference);
     const fields=[
-      ['target',w.type==='shotgun'?tr('Урон дробины','Per pellet'):tr('Урон','Damage'),w.dmg,other.dmg,420,''],
+      ['target',w.load?.count>1?tr('Урон дробины','Per pellet'):tr('Урон','Damage'),w.dmg,other.dmg,420,''],
       ['mag',tr('Магазин','Capacity'),w.mag,other.mag,30,''],
       ['rate',tr('Темп огня','Fire rate'),w.rof,other.rof,11,tr('/с','/s')],
       ['reset',tr('Перезарядка','Reload'),w.reload,other.reload,3.4,tr(' с',' s')]
@@ -311,7 +348,12 @@ function createShopCatalog(api){
       return [tr('Из инвентаря','From inventory'),note,line(tr('Можно продать','Available to sell'),o.owned)+line(tr('Цена за единицу','Unit price'),money(o.price))];
     }
     if(k==='weapon'){
-      if(!w.deployable)return [subtitle[t],notes[t],stats(weaponStats(t))];
+      if(!w.deployable){
+        const gun=weaponStats(t),load=gun.load;
+        if(!load||load.mode==='shot')return [subtitle[t],notes[t],stats(gun)];
+        const note=load.mode==='buck'?tr('Дробин за выстрел · ','Pellets per shot · ')+load.count:text('gear.'+load.mode+'.note');
+        return [text('gear.'+load.mode),note,stats(gun)];
+      }
       const effect=t==='mine'?line(tr('Урон','Damage'),w.dmg)+line(tr('Радиус взрыва','Blast radius'),dec(w.blastRadius)+tr(' м',' m')):line(tr('Действие','Effect'),tr('Удержание','Restraint'));
       const pack=G.stockOffer(P,inventory,'ammo',t);
       return [subtitle[t],notes[t],effect+line(tr('Резерв при покупке','Starting reserve'),w.ammo)+line(tr('Пополнение запаса','Refill'),money(pack.price)+tr(' за ',' for ')+units(w.mag*2))];
@@ -355,7 +397,9 @@ function createShopCatalog(api){
       rows+=gear.mode==='large'?line(tr('Перезарядка','Reload'),sec(mod.reload)):line(tr('Ёмкость','Capacity'),mod.magazine);
     }
     if(current&&current!==gear.mode)rows+=line(tr('Заменит','Replaces'),text('gear.'+current));
-    return [categoryName(k),moduleNotes[gear.mode],rows];
+    const slot=gear.slot==='module'&&gear.weapon==='crossbow'?tr('Взвод','Cocking'):tr(...slots[gear.slot]);
+    const badge='<span class="tier" data-tier="'+gear.rarity+'">'+tiers()[gear.rarity]+'</span>';
+    return [badge+' · '+slot,moduleNotes[gear.mode]||text('gear.'+gear.mode+'.note'),rows];
   }
   function stepper(n,max,key=''){
     const button=d=>'<button aria-label="'+text(d<0?'shopLess':'shopMore')+'" data-go="step" data-delta="'+d+'" '+
@@ -374,6 +418,11 @@ function createShopCatalog(api){
     return '<button class="secondary wide" data-go="'+target+'" data-dest="'+dest+'">'+(glyph?icon(glyph):'')+label+icon('next')+'</button>';
   }
   function actions(it,o,qty,reason){
+    if(o.unlocked&&(reason==='gear.installed'||reason==='shopOwned')){
+      const remove=reason==='gear.installed';
+      return '<button class="'+(remove?'secondary':'primary')+' wide" data-go="'+(remove?'detach':'equip')+'">'+
+        (remove?tr('Снять модуль','Unequip'):tr('Установить бесплатно','Equip for free'))+'</button>';
+    }
     if(reason)return unavailableAction(it,reason);
     const {kind:k,type:t,key}=it,price=o.price*qty;
     if(selling())return '<button class="primary wide" data-go="sell" data-sale-kind="'+k+'" data-sale-type="'+t+'">'+text('shopSell',{price})+'</button>';
@@ -391,22 +440,23 @@ function createShopCatalog(api){
     }
     const {type:t,kind:k,base}=it;
     const qty=Math.max(1,Math.min(quantities.get(it.key)||1,base.max)),o=offer(it,qty);
-    const total=o.price*qty,isSale=selling(),stock=isSale?o.owned:o.stock;
+    const total=o.unlocked?0:o.price*qty,isSale=selling(),stock=isSale?o.owned:o.stock;
     const [cap,note,table]=description(it,o,qty);
-    const old=isSale?0:G.shopOffer(P,k,t).price;
+    const old=isSale||o.unlocked?0:G.shopOffer(P,k,t).price;
     const reason=reasonFor(it,o),gear=G.GEAR[t];
     const title=k==='gear'&&gear.weapon?text('gear.'+gear.mode):it.name;
     const has=reason==='shopOwned'||reason==='gear.installed'||reason==='shopFullHealth';
-    const message=reason==='shopNoMoney'?tr('Не хватает '+money(total-P.cash),'Need '+money(total-P.cash)+' more'):
+    const message=o.unlocked&&reason==='shopOwned'?tr('Можно установить','Ready to fit'):
+      reason==='shopNoMoney'?tr('Не хватает '+money(total-P.cash),'Need '+money(total-P.cash)+' more'):
       reason==='shopRequiresWeapon'?tr('Нужно оружие · ','Requires ')+labels[gear?.weapon||t]:reason?text(reason):
       isSale?tr('После продажи','After sale'):tr('После покупки','After purchase');
     const discount=G.shopSpecialtyDiscount(inventory.id,k,t);
     const tag=discount&&!G.shopReputationDiscount(P)?'<em>−'+discount+'%</em>':'';
     const counter=(isSale||k==='ammo'||k==='health')&&base.max>1?stepper(qty,base.max):
-      '<span>'+(isSale?tr('Вы получите','You receive'):tr('Цена','Price'))+'</span>';
+      '<span>'+(isSale?tr('Вы получите','You receive'):o.unlocked?tr('Установка','Fitting'):tr('Цена','Price'))+'</span>';
     panel.dataset.selection=it.key;
-    panel.innerHTML='<div class="hero"><div class="type"><span>'+cap+'</span><span class="shop-stock '+(stock?'':'bad')+'"><i></i>'+
-      (isSale?tr('Есть ','Owned '):tr('В наличии ','In stock '))+stock+'</span></div><h2>'+title+'</h2>'+
+    panel.innerHTML='<div class="hero"><div class="type"><span>'+cap+'</span><span class="shop-stock '+(stock||o.unlocked?'':'bad')+'"><i></i>'+
+      (o.unlocked?tr('Есть','Owned'):(isSale?tr('Есть ','Owned '):tr('В наличии ','In stock '))+stock)+'</span></div><h2>'+title+'</h2>'+
       '<div class="big-photo"><div class="scope"></div>'+artwork(it)+'</div></div>'+
       '<div class="details"><div class="note">'+icon(isSale?'sell':k==='weapon'?'target':k)+'<span>'+note+'</span></div>'+
       '<div class="parameters">'+table+'</div><div class="pricing"><div class="cost">'+counter+'<div>'+
@@ -431,6 +481,34 @@ function createShopCatalog(api){
       (l.kind==='ammo'||l.kind==='health'?stepper(l.quantity,o.max,key):'')+
       '<strong>'+money(l.price*l.quantity)+'</strong><button class="remove" data-go="remove" data-cart-remove="'+key+
       '" aria-label="'+text('shopCartRemove')+' · '+nameOf(l.kind,l.type)+'">'+icon('trash')+'</button></article>';
+  }
+  function renderGuards(){
+    const posts=ForestHunter.ai.shopGuards.posts,n=api.guardCount(),next=posts[n];
+    const title=tr('Охрана входа','Entrance guards');
+    const onDuty=tr('На посту','On duty');
+    const cards=posts.map(p=>{
+      const active=p.index<n,selected=p===next;
+      return '<div class="guard-post '+(active?'filled':selected?'next':'')+'">'+
+        '<span class="guard-number">'+(active?icon('check'):'0'+(p.index+1))+'</span>'+
+        artwork({kind:'weapon',type:p.type})+'<b>'+short(p.type)+'</b>'+
+        '<span>'+p.range+tr(' м · ',' m · ')+p.damage+tr(' урона',' damage')+'</span>'+
+        '<strong>'+(active?onDuty:money(p.price))+'</strong></div>';
+    }).join('');
+    const cost=next&&next.price-P.cash;
+    const label=next?tr('Нанять за ','Hire for ')+money(next.price):tr('Охрана укомплектована','Fully staffed');
+    const hiring=next?
+      '<div><b>'+tr('Пост № ','Post ')+(n+1)+' · '+labels[next.type]+'</b>'+
+      '<p class="'+(cost>0?'bad':'')+'">'+(cost>0?tr('Не хватает ','Short by ')+money(cost):
+        tr('После найма останется ','Balance after hire ')+money(-cost))+'</p></div>':
+      '<b>'+tr('Все пять постов заняты','All five posts are manned')+'</b>';
+    ledger.innerHTML='<div class="guard-board">'+
+      '<div class="guard-banner"><img alt="" src="src/assets/guard-post.webp">'+
+        '<div><h2>'+title+'</h2><strong>'+icon('guards')+onDuty+' · '+n+' / '+posts.length+'</strong></div></div>'+
+      '<div class="guard-order">'+hiring+'<button class="primary" data-go="hire" data-index="'+n+'" data-price="'+(next?.price||0)+'" '+
+        (!next||cost>0?'disabled':'')+'>'+label+'</button></div>'+
+      '<div class="guard-line">'+cards+'</div>'+
+      '<p class="guard-note">'+tr('Бойцы бессмертны и охраняют вход до конца охоты или разрушения магазина. За их добычу вы получаете 20% денег. Нанесите хотя бы 20% урона или добейте кабана для полной награды.',
+        'Invincible guards watch the entrance until the hunt ends or the shop is destroyed. Guard kills pay 20% cash. Deal at least 20% damage or land the final hit to earn full credit.')+'</p></div>';
   }
   function renderLedger(){
     const log=category==='history',back=tr('К прилавку','Back to counter');
@@ -463,7 +541,7 @@ function createShopCatalog(api){
   }
   function navigate(next,key){
     if(drawer.open&&!key)hideDrawer();
-    category=next;selection=key;available=false;search.value='';sort.value='stock';
+    weaponFilter='all';category=next;selection=key;available=false;search.value='';sort.value='stock';
     draw(false);
     if(key&&(!narrow.matches||drawer.open))reveal(selectedTile());
     panel.scrollTop=ledger.scrollTop=drawer.scrollTop=0;
@@ -513,11 +591,31 @@ function createShopCatalog(api){
     const b=e.target.closest('button');
     if(!b||b.disabled||!api.allowed())return;
     if(b.dataset.item){select(b.dataset.item,true);return}
+    if(b.dataset.filter){
+      weaponFilter=b.dataset.filter;selection=null;draw(false);
+      focus('#shop-weapons [aria-pressed=true]');return;
+    }
     if(b.dataset.category){
       navigate(b.dataset.category);focus(b);return;
     }
     const action=b.dataset.go;
     switch(action){
+      case 'hire':{
+        if(category!=='guards'||e.detail>1)break;
+        const index=Number(b.dataset.index);
+        if(api.hire(index,Number(b.dataset.price))){
+          toast(tr('Охранник занял пост № ','Guard on duty at post ')+(index+1));
+          draw();focus('[data-category=guards]');
+        }else toast(text('shopUnavailable'));
+        break;
+      }
+      case 'equip':case 'detach':{
+        const it=current();
+        if(!it||panel.dataset.selection!==it.key||it.kind!=='gear')return;
+        const ok=api.refit(it.type,action==='detach');
+        toast(!ok?text('shopUnavailable'):action==='detach'?tr('Модуль снят','Module removed'):text('gear.installed'));
+        draw();focus(drawer.open?drawer.querySelector('.dismiss'):selectedTile());break;
+      }
       case 'compare':comparing=!comparing;details();focus('[data-go=compare]');break;
       case 'step':step(b);break;
       case 'hide':hideDrawer();break;
@@ -547,7 +645,7 @@ function createShopCatalog(api){
     if(e.target.id==='shop-ref'){reference=e.target.value;details();focus($('ref'))}
   });
   function keydown(e){
-    if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest?.('.buy button,[data-cart-confirm]')){
+    if(e.repeat&&(e.key==='Enter'||e.code==='Space')&&e.target.closest?.('.buy button,[data-cart-confirm],[data-go=hire]')){
       e.preventDefault();return;
     }
     if(e.key==='Escape'){
@@ -566,6 +664,10 @@ function createShopCatalog(api){
     }
     if(drawer.open||!ledger.hidden||e.altKey||e.ctrlKey||e.metaKey||e.target.matches?.('input,select'))return;
     if(e.code==='Slash'){e.preventDefault();search.focus();return}
+    if(e.target.dataset?.filter&&['ArrowLeft','ArrowRight'].includes(e.key)){
+      e.preventDefault();
+      (e.key==='ArrowRight'?e.target.nextElementSibling:e.target.previousElementSibling)?.focus();return;
+    }
     if(!visible.length)return;
     if(['PageUp','PageDown','Home','End'].includes(e.key)){
       e.preventDefault();

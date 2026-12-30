@@ -127,7 +127,8 @@ module.exports=async function check({launchBrowser},{baseline=false,tag='sites',
             node.receiveShadow=shadows;tiles++;
             const a=node.geometry.attributes,n=Math.sqrt(a.position.count);
             for(const i of [0,n-1,n*(n-1),n*n-1]){
-              const j=Math.round(a.uv.getX(i)*28)+29*Math.round((1-a.uv.getY(i))*28);
+              const cells=ground.geometry.parameters.widthSegments;
+              const j=Math.round(a.uv.getX(i)*cells)+(cells+1)*Math.round((1-a.uv.getY(i))*cells);
               for(const k of ['getX','getY','getZ'])delta=Math.max(delta,Math.abs(a.color[k](i)-base.color[k](j)));
               corners++;
             }
@@ -198,7 +199,7 @@ module.exports=async function check({launchBrowser},{baseline=false,tag='sites',
           const cabin=props().find(g=>g.userData.field==='cabin');
           const start=cabin.localToWorld(new THREE.Vector3(3.7,0,0));
           this.view(start.x,start.z,cabin.rotation.y+Math.PI/2,0);
-          P.weapons[0].model.visible=true;
+          P.weapons[1].model.visible=true;
           const move=new THREE.Vector3(-1,0,0).applyQuaternion(cabin.quaternion);
           for(let j=0;j<68;j++)stepPlayerMotion(.016,move,9,true);
           const edge=cabin.worldToLocal(pos.clone()).x;
@@ -249,7 +250,7 @@ module.exports=async function check({launchBrowser},{baseline=false,tag='sites',
             !Number.isFinite(wreck.geometry.boundingBox.min.y)||wreck.geometry===t.g.children[0].geometry)throw Error('Timber settlement');
           b.removed=true;scene.remove(b.mesh);_boarMeshes=[];
           const eye=t.g.localToWorld(new THREE.Vector3(0,0,6.6));
-          this.view(eye.x,eye.z,t.g.rotation.y,-.324);P.weapons[0].model.visible=false;
+          this.view(eye.x,eye.z,t.g.rotation.y,-.324);P.weapons[1].model.visible=false;
           return {history,shake,pieces:wreck.geometry.userData.sections.length,top:wreck.geometry.boundingBox.max.y};
         },
         exercise(){
@@ -261,7 +262,7 @@ module.exports=async function check({launchBrowser},{baseline=false,tag='sites',
             const rc=new THREE.Raycaster(world(g,x,y,z),new THREE.Vector3(0,0,-1).applyQuaternion(g.quaternion),0,reach);
             return traceShot(rc,reach,true,true,true,rocket);
           }
-          assert(!pickups.length&&shops.length===1&&environment.navigationCamps().length===4,'World counts');
+          assert(!pickups.length&&shops.length===1&&environment.navigationCamps().length===8,'World counts');
           assert(all.every(g=>!shopFootprint(g.position.x,g.position.z,4)),'Shop margin');
           const start=structureBoxes.length;
           let checks=0;
@@ -330,7 +331,7 @@ module.exports=async function check({launchBrowser},{baseline=false,tag='sites',
             pickups.push(a,b);removePickupAt(0);removePickupAt(0);
           }
           compare();
-          assert(shops.length===1&&shops[0]===keeper&&keeper.mesh.parent&&environment.navigationCamps().length===4,'Shop and GPS');
+          assert(shops.length===1&&shops[0]===keeper&&keeper.mesh.parent&&environment.navigationCamps().length===8,'Shop and GPS');
           return {checks,removed:start-structureBoxes.length,barrels:redCount,actors:all.length};
         },
         debrisCoverage(){
@@ -390,7 +391,7 @@ module.exports=async function check({launchBrowser},{baseline=false,tag='sites',
       }
     }
     if(!baseline&&(mechanics||destruction)){
-      report.wells=await call('wells');assert.equal(report.wells,6);
+      report.wells=await call('wells');assert.equal(report.wells,10);
       report.sweep=await call('sweep');assert.ok(report.sweep>=48);
       console.log('Shaft, rim and ridge PASS',report.wells,report.sweep);
     }

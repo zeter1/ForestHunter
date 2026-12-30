@@ -104,8 +104,8 @@ window.__knockQA={
    out.push(qaRun(c.kind+'-recovery-outward',qaPos(c.x-c.r+.05,c.z),left,2,2,c));
    out.push(qaRun(c.kind+'-recovery-inward',qaPos(c.x-c.r+.05,c.z),right,9,0,c));
   }
-  out.push(qaRun('shore',qaPos(197,0),right,9,9));
-  out.push(qaRun('world-edge',qaPos(239,0),right,9,1));
+  out.push(qaRun('shore',qaPos(397,0),right,9,9));
+  out.push(qaRun('world-edge',qaPos(439,0),right,9,1));
   out.push(qaRun('free',qaPos(0,0),right,3.5,3.5));
   return out;
  },

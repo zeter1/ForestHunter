@@ -20,10 +20,20 @@
   function createWeapon(def){
     return {...def,curAmmo:def.mag,baseMag:def.mag,magazine:def.mag,totalAmmo:def.ammo,lastShot:0,reloading:false,reloadLeft:0,reloadDuration:0,model:null};
   }
+  // Snapshot at wind-up. Changing gear in a paused shop affects only the next cut.
+  function swordStrike(w,heavy=false,multiplier=1){
+    const speed=w.grip==='lightGrip'?1.2:1;
+    const power=1+(w.edge==='diamond'?.25:0)+(w.trophy==='alphaFang'?.35:0);
+    const wide=w.arc==='cleave';
+    return {heavy,damage:Math.round((heavy?w.heavy:w.dmg)*power*multiplier),
+      reach:w.reach,targets:wide?2:1,halfAngle:wide?55:heavy?21:34,bleed:w.groove==='bloodEdge',
+      contact:(heavy?.45:.16)/speed,duration:(heavy?1.2:.6)/speed};
+  }
   function requiresAim(weapon){
-    return weapon?.type==='pistol'||weapon?.type==='crossbow'||weapon?.type==='shotgun'||weapon?.type==='rifle'||weapon?.type==='sniper'||weapon?.type==='bazooka';
+    return weapon?.type==='crossbow'||weapon?.type==='sniper'||weapon?.type==='bazooka';
   }
   function weaponFireGate(weapon,{shootOnce=false,now=0,unlimitedAmmo=false,aiming=false}={}){
+    if(weapon?.melee)return 'blocked';
     // Automatic follow-up frames have no new click. Only a fresh click needs a hint.
     if(requiresAim(weapon)&&!aiming)return shootOnce?'aimRequired':'blocked';
     // Pausing advances the wall clock while the in-game arrow is still being replaced.
@@ -175,5 +185,5 @@
     return !corpse&&(target?.dead||target?.dying||target?.removed||prop?.exploded);
   }
 
-  return {rocketLifetime,rocketTravel,rocketDrop,sledContact,returnSled,processPelletContacts,isStalePelletContact,reloadCueNames,createWeapon,requiresAim,weaponFireGate,computeShotDamage,rollShotDamage,shotSpread,beginReloadState,finishReloadState,reloadProgress,stepReloadFrame,deployableLimit,deployableTriggerRadius,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate};
+  return {rocketLifetime,rocketTravel,rocketDrop,sledContact,returnSled,processPelletContacts,isStalePelletContact,reloadCueNames,createWeapon,swordStrike,requiresAim,weaponFireGate,computeShotDamage,rollShotDamage,shotSpread,beginReloadState,finishReloadState,reloadProgress,stepReloadFrame,deployableLimit,deployableTriggerRadius,advanceDeployableState,selectDeployableTarget,blastFalloff,selectHitCandidate};
 });

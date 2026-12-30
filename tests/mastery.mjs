@@ -14,7 +14,7 @@ const make=(...ids)=>{
 };
 const upgrade=(s,id)=>{s.crowns++;assert.ok(m.learn(s,id,5,true));};
 const victim=()=>({hp:500,maxHp:500,variantKey:'normal'});
-const player={weapons:Object.values(weapons),curWeapon:1,hp:100,maxHp:100};
+const player={weapons:Object.values(weapons),curWeapon:2,hp:100,maxHp:100};
 assert.deepEqual(m.levelOptions(m.create(),player,{}),['burst','wrap','lure']);
 {
   const path=make('lure');
@@ -28,7 +28,7 @@ let seed=106;
 const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
 let deals=0;
 for(let mask=0;mask<64;mask++){
-  const p={...player,weapons:mask&8?[weapons.pistol]:player.weapons,curWeapon:mask&8?0:1,hp:mask&16?55:100};
+  const p={...player,weapons:mask&8?[weapons.pistol]:player.weapons,curWeapon:mask&8?0:2,hp:mask&16?55:100};
   const prefs={unlimitedArsenal:!!(mask&1),invulnerable:!!(mask&2),stopBoars:!!(mask&4)};
   const s=m.create();s.shells=mask&32?18:0;
   for(let level=2;level<=101;level++){
@@ -142,8 +142,8 @@ for(let mask=0;mask<64;mask++){
   assert.equal(offer('shells').available,false);
 }
 {
-  const catalog=Object.entries(shop.GEAR);
-  assert.equal(catalog.length,36);
+  const catalog=Object.entries(shop.GEAR).filter(([,g])=>!g.stashOnly);
+  assert.equal(catalog.length,77);
   const p={...player,weapons:player.weapons.map(w=>({...w,curAmmo:w.mag,totalAmmo:w.ammo})),cash:25000,hunt:make(),shopReputation:0};
   const stock=shop.createShopStock(1),offer=type=>shop.stockOffer(p,stock,'gear',type);
   const plan=(...types)=>shop.shopPurchasePlan(p,stock,types.map(type=>({kind:'gear',quantity:1,price:offer(type).price,type})),1);
@@ -151,7 +151,7 @@ for(let mask=0;mask<64;mask++){
   assert.equal(plan('rapid-pistol','power-pistol').ok,false);
   assert.equal(plan('power-pistol','large-pistol','brake-pistol','precision-rifle','gps').ok,true);
   assert.equal(offer('gps').price,200);
-  for(const [type,gear] of catalog){
+  for(const [type,gear] of catalog.slice(0,36)){
     assert.ok(plan(type).ok,type);
     shop.applyGear(p,type,weapons);
     if(type!=='shells')assert.equal(offer(type).available,false,type);

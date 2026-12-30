@@ -65,7 +65,7 @@ try{
  await page.locator('#start-screen [data-action="settings"]').click();
  await page.getByLabel('Качество графики').selectOption('low');
  await page.keyboard.press('Escape');
- await start();const initial=await note('start');assert.equal(initial.level,1);assert.equal(initial.kills,0);assert.equal(initial.slots,1);
+ await start();const initial=await note('start');assert.equal(initial.level,1);assert.equal(initial.kills,0);assert.equal(initial.slots,2);
  await shot('01-start');
  await page.mouse.down({button:'right'});await page.mouse.down();await page.mouse.up();await page.mouse.up({button:'right'});
  await page.waitForFunction(n=>Number(document.querySelector('#cur-ammo').textContent)<n,initial.ammo);
@@ -76,17 +76,17 @@ try{
  // Walk diagonally backwards/right using normal input, not a position hook.
  const side=difficulty==='easy'?'KeyA':'KeyD';
  await page.keyboard.down('KeyS');await page.keyboard.down(side);
- try{await page.waitForFunction(()=>document.querySelectorAll('.slot:not(.locked)').length>1,null,{timeout:3000});}catch{}
+ try{await page.waitForFunction(()=>document.querySelectorAll('.slot:not(.locked)').length>2,null,{timeout:3000});}catch{}
  finally{await page.keyboard.up(side);await page.keyboard.up('KeyS');}
  const moved=await note('after-walk');await shot('02-walk');
  result.coverage.pickup=moved.slots>initial.slots;
- if(result.coverage.pickup){result.coverage.movement=true;await page.keyboard.press('Digit2');const equipped=await note('equipped');assert.notEqual(equipped.weapon,initial.weapon);result.coverage.switch=true;
+ if(result.coverage.pickup){result.coverage.movement=true;await page.keyboard.press('Digit3');const equipped=await note('equipped');assert.notEqual(equipped.weapon,initial.weapon);result.coverage.switch=true;
   await page.mouse.down();await page.mouse.up();await wait(300);const deployed=await note('deployed');result.coverage.deploy=deployed.ammo<equipped.ammo;
   // On easy difficulty the nearby mine is a legitimate starting weapon.
   // Leave the first mine behind while moving away and wait for its reload.
   if(difficulty==='easy'&&equipped.weapon==='Мина «Крот»'){
    await page.keyboard.down('ShiftLeft');await page.keyboard.down('KeyS');await wait(650);await page.keyboard.up('KeyS');await page.keyboard.up('ShiftLeft');
-  }else await page.keyboard.press('Digit1');
+  }else await page.keyboard.press('Digit2');
  }
  await page.keyboard.press('Space');await shot('03-jump-input');
  await page.keyboard.down('ShiftLeft');await page.keyboard.down('KeyW');await wait(600);await page.keyboard.up('KeyW');await page.keyboard.up('ShiftLeft');
@@ -112,7 +112,7 @@ try{
  const switchAvailable=async state=>{
    const n=state.slotTypes.length;if(n<2)return false;
    const best=state.slotTypes.findIndex((name,i)=>i!==state.activeSlot&&/^(rifle|sniper|shotgun|smg|crossbow|bazooka)$/.test(name));
-   await page.keyboard.press('Digit'+((best>=0?best:(state.activeSlot+1)%n)+1));return true;
+   await page.keyboard.press('Digit'+(((best>=0?best:(state.activeSlot+1)%n)+1)%10));return true;
  };
  while(Date.now()<deadline&&!await page.locator('#death-screen').isVisible()){
    if(await page.locator('#upgrade-screen').isVisible()){
@@ -148,7 +148,7 @@ try{
            if(slot>=0&&target.width>=20&&Date.now()>=nextTacticalAt){
              // Place an actual acquired deployable between player and target,
              // retreat through normal controls, and return to firearm.
-             await aim(target,true);await page.keyboard.press('Digit'+(slot+1));
+             await aim(target,true);await page.keyboard.press('Digit'+((slot+1)%10));
              let equipped=await snap();
              if(equipped.ammo===0&&equipped.reserve>0){
                await page.keyboard.press('KeyR');await retreat(650,true);
@@ -162,7 +162,7 @@ try{
                if(success)result.coverage.deploy=true;
                result.combatActions.push({type:'tactical',weapon:equipped.weapon,target:acquired,success,ammoBefore:equipped.ammo,ammoAfter:deployed.ammo});
              }
-             await page.keyboard.press('Digit1');await retreat(650,true);nextTacticalAt=Date.now()+2600;
+             await page.keyboard.press('Digit2');await retreat(650,true);nextTacticalAt=Date.now()+2600;
            }else{
              await aim(target);await wait(35);
              await page.mouse.down({button:'right'});await page.mouse.down();await page.mouse.up();await page.mouse.up({button:'right'});
@@ -197,7 +197,7 @@ try{
    result.coverage.persistence=true;
    await page.locator('#new-hunt-btn').click();await page.waitForFunction(()=>document.documentElement.dataset.forestBoot==='ready');
    await page.getByRole('button',{name:'Выйти на охоту'}).click();await page.waitForFunction(()=>!!document.pointerLockElement);
-   const restart=await note('restart');assert.equal(restart.kills,0);assert.equal(restart.level,1);assert.equal(restart.slots,1);assert.equal(restart.score,0);
+   const restart=await note('restart');assert.equal(restart.kills,0);assert.equal(restart.level,1);assert.equal(restart.slots,2);assert.equal(restart.score,0);
    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('forestHunterHistoryV2')).length),1);
    result.coverage.restart=true;await shot('06-restart');
  }

@@ -3,6 +3,7 @@
   const root=globalThis.ForestHunter??=(Object.create(null));
   const weapons=root.weapons??=(Object.create(null));
   weapons.WDEFS={
+  sword:   {name:'Меч «Секач»', type:'sword', melee:true, dmg:120, heavy:220, reach:1.5, mag:0, ammo:0, reload:0, rof:1/.6, auto:false},
   pistol:  {name:'Пистолет',    type:'pistol',  dmg:42,  rof:3.5,  reload:1.2, mag:12, ammo:120, spread:0.016, auto:false, zoom:65},
   smg:     {name:'ПП «Бизон»',  type:'smg',     dmg:22,  rof:11,   reload:2.2, mag:30, ammo:180, spread:0.038, auto:true,  zoom:65},
   shotgun: {name:'Дробовик',    type:'shotgun', dmg:28,  rof:1.1,  reload:2.5, mag:8,  ammo:64,  spread:0.065, auto:false, zoom:65},

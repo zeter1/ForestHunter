@@ -15,7 +15,7 @@
     const root=Math.sqrt(disc);let t=(-b-root)/(2*a);if(t<0)t=(-b+root)/(2*a);
     if(t<0||t>Number(maxDist))return null;
     const y=(Number(ray?.origin?.y)||0)+(Number(ray?.direction?.y)||0)*t;
-    if(y<.02||y>Number(height))return null;
+    if(y<(center?.baseY??0)+.02||y>Number(height))return null;
     return t;
   }
   function solidCircleStop(x,z,dx,dz,a,skin,cx,cz,r,stop){

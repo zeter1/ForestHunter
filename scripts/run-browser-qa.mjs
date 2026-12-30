@@ -38,6 +38,7 @@ const suites = (coreOnly || verticalOnly || process.argv.includes('--actor-camer
   process.argv.includes('--weather-visual') ? ['weather-visual-browser'] :
   process.argv.includes('--lighting-visual') ? ['lighting-visual-browser'] :
   process.argv.includes('--terrain-visual') ? ['terrain-visual-browser'] :
+  process.argv.includes('--field') ? ['field-browser'] :
   process.argv.includes('--combat') ? ['combat-browser'] :
   process.argv.includes('--weapon-visual') ? ['weapon-visual-browser'] :
   process.argv.includes('--boar-visual') ? ['boar-visual-browser'] :
@@ -50,7 +51,7 @@ const suites = (coreOnly || verticalOnly || process.argv.includes('--actor-camer
   process.argv.includes('--localization') ? ['localization-browser'] :
   process.argv.includes('--performance-input') ? ['performance-input-browser'] :
   process.argv.includes('--performance') ? ['performance-browser'] :
-  ['combat-browser', 'menu-browser', 'progression-browser', 'shop-browser', 'lifecycle-browser', 'localization-browser', 'performance-browser', 'performance-input-browser'];
+  ['combat-browser', 'menu-browser', 'progression-browser', 'shop-browser', 'lifecycle-browser', 'localization-browser', 'performance-browser', 'performance-input-browser', 'field-browser'];
 const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
 
 // Bind only to loopback and let the OS choose a free port; a threaded

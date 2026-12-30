@@ -112,6 +112,7 @@
       transparent:true,depthWrite:false,toneMapped:false,
       uniforms:{strength:{value:0},age:{value:0},seed:{value:0},steps:{value:12},sobol:{value:0}}
     });
+    material.userData.forestMuzzle=true;
     const mesh=new T.Mesh(geometry,material);
     mesh.visible=false;
     return mesh;

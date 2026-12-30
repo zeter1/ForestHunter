@@ -77,17 +77,19 @@ const SETTINGS = {difficulty:'normal',diff:DIFFICULTIES.normal,quality:'medium',
 
 // ===== GLOBALS =====
 let scene, camera, renderer, clock;
+const modRules=ForestHunter.game.workshop;
+let mods,modView;
 let playerObj;
 let gameStarted=false, gamePaused=false, gameOver=false;
 let keys={}, shooting=false, shootOnce=false, aimHeld=false;
 let boars=[], pickups=[], structureBoxes=[];
 let upgradeQueue=0;
-let bossActive=false, bossBoar=null, bossSpawnPending=false, bossSpawnAt=0;
+let bossActive=false, bossBoar=null, bossSpawnPending=false, bossSpawnAt=0, bossesDue=0;
 let jumpQueued=false, spawnTimer=0, lastHeadshotShot=-1;
 let contract=null, lastContractId='', contractSerial=0;
 let shootableProps=[], _propMeshes=[], deployables=[];
 let upgradeCountdownToken=0, upgradeChoiceArmed=false;
-let sunLight=null, environment=null, huntField=null;
+let sunLight=null, environment=null, huntField=null, stashField=null;
 let deathCinematic=null, lockRequestId=0, lockViaEscape=false, unlockedResume=false, nativeUnlockAt=-Infinity;
 let viewBobTime=0, viewBobX=0, viewBobY=0, weaponSwayX=0, weaponSwayY=0;
 const VISUAL_MAX={grass:1800,dust:280};
@@ -155,11 +157,15 @@ const P = {
   vampHeal:0, magBonus:0, lootMult:1, armor:0,
   adrenaline:false, explosive:false, berserker:false, radar:false,
   lastStand:false, lastStandUsed:false, deadlyShot:false, multiShot:0,
-  levelStreak:0, // consecutive levels (for boss trigger)
   damageGrace:0, lastDamageSource:null,
 };
 
 const hunt=P.hunt=mastery.create();
+const boosts=hunt.boost={};
+function freeAmmo(w){
+  return unlimitedArsenalActive||!!(w&&!w.melee&&!w.deployable&&boosts.supply>runSeconds);
+}
+function armorNow(){return boosts.plate>runSeconds?1-(1-P.armor)*.7:P.armor;}
 const huntUi=ForestHunter.ui.mastery;
 const huntEnglish=()=>menu.prefs.language==='en';
 const huntText=(ru,en)=>huntEnglish()?en:ru;
@@ -170,12 +176,56 @@ function renderHuntLog(final){
 // ===== AUDIO =====
 const audio=createAudioSystem(()=>SETTINGS.volume);
 function initAudio(){audio.init();}
-function snd(type,level,pan){audio.play(type,level,pan);}
+function snd(type,level,pan,position){audio.play(type,level,pan,position);}
+const hunterSounds={steps:0,run:0,breath:0,pulse:0,bush:false,rustle:0,ring:0,winded:false};
+function updateHunterSounds(dt,travelling,running,depth){
+  const h=hunterSounds,p=playerObj.position,w=environment.weather().sound;
+  if(dt<=0)return;
+  const dry=!depth&&!climb&&!lookout&&P.onGround;
+  const sprint=dry&&travelling&&running&&!P.aiming;
+  h.run=Math.max(0,Math.min(6,h.run+dt*(sprint?1:-.88)));
+  if(h.run>=2.7)h.winded=true;
+  if(!h.run||depth>CFG.playerHeight)h.winded=false;
+  if(h.winded&&runSeconds>=h.breath){
+    snd('breath',.24+.12*h.run);h.breath=runSeconds+1.6-.09*h.run;
+  }
+  if(P.hp>0&&P.hp<=P.maxHp*.25&&runSeconds>=h.pulse){
+    snd('pulse',.87);h.pulse=runSeconds+.8+.8*P.hp/P.maxHp;
+  }
+  if(!travelling)return;
+  w.grass=dry&&!w.indoor&&environment.chart().at(p.x,p.z,1)>.48;
+  const bush=dry&&!w.indoor&&environment.inShrub(p.x,p.z);
+  if(bush&&!h.bush&&runSeconds>=h.rustle){
+    snd('bush',running?.91:.64);h.rustle=runSeconds+.64;
+  }
+  h.bush=bush;
+}
+function stepLayers(foot,running){
+  const n=++hunterSounds.steps;
+  if(foot==='boards'&&n%4===1)snd('creak',.51);
+  if(foot==='step'&&n%9===4)snd('twig',.66);
+  if(foot==='bubble')return;
+  if(running&&!P.aiming&&n%3===0)snd('gear',.46);
+  else if(n%5===1)snd('jacket',.48);
+}
+function shellLanding(pos){
+  if(shopFootprint(pos.x,pos.z)||environment.field().onBoards(pos,0))return 'shellWood';
+  for(const s of structuresAt(pos.x,pos.z))
+    if(s.impact?.kind==='stone'&&(pos.x-s.x)**2+(pos.z-s.z)**2<(s.r+.15)**2)return 'shellRock';
+  return 'shellSoil';
+}
+function boarLanding(p){
+  const w=environment.weather().sound;
+  if(p.y<SEA_LEVEL&&!environment.weather().winter)return 'landWater';
+  if(shopFootprint(p.x,p.z)||environment.field().onBoards(p,0))return 'land';
+  return w.snow>.3?'landSnow':w.wet>.41?'landMud':'land';
+}
 const cueDirection=new THREE.Vector3();
 function sobolSound(cue,point,amount){
   const delta=cueDirection.copy(point).applyMatrix4(camera.matrixWorldInverse);
   const d=delta.length();
-  snd(cue,amount/(1+d*.045),THREE.MathUtils.clamp(delta.x/Math.max(.5,d),-.9,.9));
+  const local=d<32&&/^(boar|snort|tusks|root|wheeze|armor|land|twig|collapse|tower)/.test(cue);
+  snd(cue,amount/(1+d*.045),THREE.MathUtils.clamp(delta.x/Math.max(.5,d),-.9,.9),local?delta:null);
 }
 
 // ===== FX (optimised - reuse meshes) =====
@@ -279,7 +329,7 @@ const FX = {
     scene.traverseVisible(o=>{if(o.isLight)warm.children.push(o);});
     warm.children.push(this.muzzleMeshPool[0].mesh,this.muzzleSmokePool[0].mesh,this.tracerPool[0].mesh,
       this.rocketModels[0],this.rocketGlows[0].mesh,this.smokePool[0].mesh,this.pool[0].mesh);
-    for(const name of ['grom-volume','grom-fire','grom-cloud','upgrade-spark','boar-contact-shadows',
+    for(const name of ['boar-bullet-blood-drops','boar-bullet-blood-mist','grom-volume','grom-fire','grom-cloud','upgrade-spark','boar-contact-shadows',
       'forest-weather-rain','forest-weather-snow','forest-weather-mist','forest-weather-contacts','sea-spray','sea-bubbles']){
       const sample=scene.getObjectByName(name);
       if(sample)warm.children.push(sample);
@@ -330,7 +380,7 @@ const FX = {
     const exhaust=(color,opacity)=>new THREE.MeshBasicMaterial({color,transparent:true,opacity,fog:false,
       blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false});
     const flameMaterial=exhaust(0xff731c,.54),coreMaterial=exhaust(0xffcf78,.76);
-    for(let i=0;i<4;i++){
+    for(let i=0;i<10;i++){
       const mesh=new THREE.Group();
       const flame=new THREE.Mesh(flameGeometry,flameMaterial);flame.position.z=-.57;
       const core=new THREE.Mesh(flameGeometry,coreMaterial);core.position.z=-.38;core.scale.set(.55,.55,.49);
@@ -377,28 +427,40 @@ const FX = {
     plume.life=2.35;plume.velocity.set(.15,2.1+.36*Math.sin(5*time),.08);
   },
   _get(){return this.pool.find(p=>!p.active)||null;},
-  flash(pos,rocket=false,weaponType='pistol',direction=null){
+  flash(pos,rocket=false,weaponType='pistol',direction=null,guard=false){
     // Retain the pre-existing visual random draws for deterministic shot sequences.
     const variant=rocket?0:Math.random(),variation=rocket?.5+.5*Math.sin(P.shotCount*4.1):Math.random();
     if(weaponType==='crossbow')return;
     const compact=weaponType==='smg',sobol=weaponType==='pistol';
     if(sobol)this.sobolHeat=Math.min(1,this.sobolHeat+.32);
-    if(compact)this.burst=Math.min(1,this.burst+.19);
+    if(compact&&!guard)this.burst=Math.min(1,this.burst+.19);
     const profile=MUZZLE_PROFILES[rocket?'bazooka':weaponType]||MUZZLE_PROFILES.pistol;
     const reduced=menu.prefs.reduced;
     const low=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2;
-    const f=this.flashPool.find(f=>!f.active)||this.flashPool[0];
-    f.light.position.copy(pos);
+    // Each barrel has its own flame. All guards share a single light, yielding
+    // it to the player. Together with the shop this stays within the +2 layout
+    // prepared on every preset, even when the entire squad fires at once.
+    // The trigger follows wall time, so on a long frame or in slow motion
+    // the next player shot can arrive before the first light has faded.
     const dim=sobol?1-Math.min(1,sunLight.intensity/1.12):0;
-    f.brightness=profile.light*(reduced?.19:low?.56:1)*(1+dim*.48);
-    f.light.distance=rocket?12:low?2.3:3.65;
-    f.light.intensity=f.brightness;f.light.visible=!rocket;
-    f.active=true;f.duration=f.life=rocket?.071:reduced?.029:.049;f.rocket=rocket;
+    const shared=!rocket&&(guard||shops[0]?.defense?.guards.length)
+      ?this.flashPool.find(f=>f.active&&!f.rocket):null;
+    const f=shared||this.flashPool.find(f=>!f.active)||(guard?null:this.flashPool[0]);
+    const createdFrame=guard||weaponType==='sniper'?renderer.info.render.frame:-1;
+    if(f&&(!guard||!shared||shared.guard)){
+      f.guard=guard;
+      f.light.position.copy(pos);
+      f.brightness=profile.light*(reduced?.19:low?.56:1)*(1+dim*.48);
+      f.light.distance=rocket?12:low?2.3:3.65;
+      f.light.intensity=f.brightness;f.light.visible=!rocket;
+      f.active=true;f.duration=f.life=rocket?.071:reduced?.029:.049;f.rocket=rocket;
+      f.createdFrame=createdFrame;
+    }
     if(rocket&&!reduced)this.rocketBurst(pos,true);
     const fm=this.muzzleMeshPool.find(x=>!x.active)||this.muzzleMeshPool[0];
     // A click can arrive just before the next simulation step. Its elapsed
     // interval predates this flash, which must reach the screen at least once.
-    f.createdFrame=fm.createdFrame=weaponType==='sniper'?renderer.info.render.frame:-1;
+    fm.createdFrame=createdFrame;
     const axis=direction||camera.getWorldDirection(this.flashDirection);
     const seed=rocket?P.shotCount*2.39:variant*19.0;
     const steps=low||reduced?8:SETTINGS.quality==='medium'?12:16;
@@ -458,10 +520,10 @@ const FX = {
       }
     }
   },
-  shell(pos,weaponType,anchored=false){
+  shell(pos,weaponType,anchored=false,ejectRight=null){
     if(SETTINGS.quality==='low'||weaponType==='crossbow'||weaponType==='bazooka')return;
     const s=this.shellPool.find(x=>!x.active);if(!s)return;
-    const right=new THREE.Vector3(1,0,0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
+    const right=ejectRight||new THREE.Vector3(1,0,0).applyQuaternion(camera.getWorldQuaternion(new THREE.Quaternion()));
     const up=new THREE.Vector3(0,1,0);
     s.compact=weaponType==='smg'||weaponType==='pistol';s.sleeve.visible=weaponType==='shotgun';s.rifle=weaponType==='rifle'||weaponType==='sniper';s.bounced=false;
     s.mesh.position.copy(pos);
@@ -525,6 +587,9 @@ const FX = {
     f.light.position.copy(pos);f.light.visible=true;f.light.intensity=f.brightness;
   },
   explosion(pos,compact=false,rocket=false){
+    if(gameStarted&&!gamePaused&&!gameOver&&runSeconds>=hunterSounds.ring&&playerObj.position.distanceToSquared(pos)<49){
+      hunterSounds.ring=runSeconds+6;snd('ears',.68);
+    }
     // Keep the legacy pool's occupancy and random draws for reproducible
     // combat. Only the material-specific Grom ejecta render for rockets.
     for(let i=0;i<20;i++){
@@ -623,10 +688,7 @@ const FX = {
         if((!s.sleeve.visible&&!s.rifle&&!s.compact)||s.bounced){s.mesh.visible=false;s.active=false;continue;}
         pos.y=floor;s.bounced=true;s.vel.multiplyScalar(.32);s.vel.y=Math.abs(s.vel.y);
         s.spin.multiplyScalar(.55);
-        if(s.sobol)sobolSound(shopFootprint(pos.x,pos.z)?'sobolFloor':
-          environment.weather().wetnessAmount()>.4?'sobolMud':'sobolDrop',pos,.37);
-        else if(s.compact)snd(shopFootprint(pos.x,pos.z)?'smgFloor':'smgDrop',.34);
-        else snd(s.rifle?'rifleDrop':'egerDrop',.42);
+        sobolSound(shellLanding(pos),pos,s.compact?.36:.46);
       }
       s.mesh.rotation.x+=s.spin.x*dt;s.mesh.rotation.y+=s.spin.y*dt;s.mesh.rotation.z+=s.spin.z*dt;
     }
@@ -782,7 +844,7 @@ function wmodel(type,firstPerson=true,variant){
 }
 function addWeapon(type,assistanceOnly=false,prepared=null){
   const w=prepared||mkWeapon(type);
-  if(P.magBonus>0)w.magazine=Math.round(w.baseMag*(1+P.magBonus));
+  if(!w.melee&&P.magBonus>0)w.magazine=Math.round(w.baseMag*(1+P.magBonus));
   w.assistanceOnly=assistanceOnly;
   w.model=w.model||wmodel(type);w.model.visible=P.weapons.length===0;camera.add(w.model);
   if(type==='sniper'){
@@ -835,7 +897,7 @@ function applyArsenalPreference(){
       if(!P.weapons.some(w=>w.type===type))addWeapon(type,true);
     }
   }else{
-    if(P.weapons[P.curWeapon].assistanceOnly)switchWeapon(0);
+    if(P.weapons[P.curWeapon].assistanceOnly)switchWeapon(P.weapons.findIndex(w=>w.type==='pistol'));
     const current=P.weapons[P.curWeapon];
     P.weapons=P.weapons.filter(w=>{
       if(!w.assistanceOnly)return true;
@@ -993,6 +1055,8 @@ function playerActorDescent(p,targetY,dt){
   return true;
 }
 function boarWorldContactFraction(boar,pp,dx,dz,extra){
+  if(boar.tether&&runSeconds<boar.tetherEnd&&
+     (boar.mesh.position.x+dx-boar.tether.x)**2+(boar.mesh.position.z+dz-boar.tether.z)**2>4)return 0;
   return Math.min(solidSweepFraction(boar.mesh.position.x,boar.mesh.position.z,dx,dz,extra),
     boarContactFraction(boar,pp,-dx,-dz,boar.mesh.rotation.y));
 }
@@ -1009,6 +1073,8 @@ function moveBoarSafely(boar,dir,distance,chargeContact=null,pp=null){
     // Charge contact uses the existing ground-relative attack range, not a
     // new physical radius. Stop at first entry before the center can pass
     // the player; validate the actual truncated path against world solids.
+    if(boar.tether&&runSeconds<boar.tetherEnd&&
+       (p.x+dx-boar.tether.x)**2+(p.z+dz-boar.tether.z)**2>4)continue;
     const attackStop=chargeContact&&chargeContact.radius>0?solidCircleStop(p.x,p.z,dx,dz,dx*dx+dz*dz,0,chargeContact.x,chargeContact.z,chargeContact.radius,1):1;
     const desiredYaw=Math.atan2(dx,dz);
     // If a turn would intrude at the starting position, retain the old
@@ -1090,6 +1156,7 @@ function steerBoar(boar,pp,dir,dt,rate){
 
 // ===== BOAR CLASS =====
 const BOAR_CORPSE_LIFETIME_MS=120_000;
+const BOAR_ACTIVE_RANGE=160;
 class Boar{
   constructor(pos, lm=1, isBoss=false, variantKey=null){
     this.lm=lm; this.isBoss=isBoss;
@@ -1106,6 +1173,7 @@ class Boar{
     this.alertTimer=0;
     this.foraging=false;this.lastNoise=P.shotCount;this.lookTimer=0;
     this.travelX=0;this.travelZ=0;this.braking=0;
+    this.inBrush=false;this.nextBrush=0;this.nextSnort=0;this.hoofCount=0;
     this.hurtCooldown=0;this.hoofCooldown=0;this.breathTimer=this.idleT;this.lungeTime=0;
     this.attackCooldown=0;this.route=null;this.ram=null;
     this.track=null;this.ramRecovery=0;
@@ -1149,6 +1217,7 @@ class Boar{
     const {root,head,headBaseZ,legs,visual}=ForestHunter.assets.createBoarMesh(THREE,boss,this.variant,this.variantKey);
     this.head=head;this.headBaseZ=headBaseZ;this.legs=legs;this.visual=visual;
     visual?.setTerrain(walkSurfaceHeight);
+    environment.applyForestHaze(root);
     return root;
   }
 
@@ -1164,10 +1233,14 @@ class Boar{
   }
 
   noticesPlayer(toP,dist,dt){
+    if(this.cachePost){
+      if(this.cachePost.opened==null&&stashField.list.includes(this.cachePost)&&dist>26&&this.lastNoise===P.shotCount)return false;
+      this.cachePost=null;
+    }
     if(!this.foraging)return dist<this.alertRadius;
     const heard=this.lastNoise!==P.shotCount&&hunt.quietShot!==P.shotCount;
     if(hunt.quietShot!==P.shotCount)this.lastNoise=P.shotCount;
-    if(dist<10||(heard&&dist<this.hearRadius))return true;
+    if(dist<10||(heard&&dist<(hunt.muffledShot===P.shotCount?8:this.hearRadius)))return true;
     if(dist<24&&shopSheltered(playerObj.position))return true;
     if(dist<30&&P.onGround&&actionActive('run')&&
       (actionActive('up')||actionActive('down')||actionActive('left')||actionActive('right')))return true;
@@ -1189,6 +1262,10 @@ class Boar{
     }
     const rush=action==='chargeMove',wet=(environment.weather()?.wetnessAmount()||0)>.4;
     this.hoofCooldown=rush?.118:.095;
+    const stride=++this.hoofCount;
+    if(this.variantKey==='armored'&&stride%3===1)sobolSound('armor',this.mesh.position,.73*(1-dist/22));
+    if(!wet&&stride%7===3&&!environment.weather().winter&&!shopFootprint(this.mesh.position.x,this.mesh.position.z))
+      sobolSound('twig',this.mesh.position,.69*(1-dist/22));
     sobolSound(wet?'hoofWet':'hoof',this.mesh.position,(1-dist/22)*(this.isBoss?1.38:rush?1:.56));
     if(!wet&&rush&&!menu.prefs.reduced&&PERF.adaptiveLevel<2&&SETTINGS.quality!=='low'){
       const yaw=this.mesh.rotation.y;
@@ -1243,8 +1320,9 @@ class Boar{
       this.visual?.update(dt,0,'idle',false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,true);
       this.syncGroundSupport();return;
     }
-    // Дальше 160м не тратим CPU на поведение, но дальнее зрение до alertRadius сохраняется.
-    if(dist>160&&this.state!==BS.ATTACK&&!this.dying){
+    // Спящих зверей рисуем без пересчёта их поведения.
+    const onTrail=this.shopTrail&&shops.length&&this.foraging&&horizontalDistanceSq(this.mesh.position,arsenalPlan)<85**2;
+    if(dist>BOAR_ACTIVE_RANGE&&!(onTrail&&shops[0].defense.guards.length)&&this.state!==BS.ATTACK&&!this.dying){
       this.visual?.update(dt,0,"idle",false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced);
       this.updateFlash(dt);
       return;
@@ -1299,6 +1377,7 @@ class Boar{
     if(this.state===BS.ALERT&&prevState!==BS.ALERT){
       decision.action='alert';
       sobolSound('grunt',root.position,.94);
+      if(dist<22)sobolSound('tusks',root.position,.77);
     }
     if(decision.captureChargeDirection||this.state===BS.ATTACK&&prevState!==BS.ATTACK)
       sobolSound(this.isBoss?'boarBoss':'boarRush',root.position,1);
@@ -1306,7 +1385,18 @@ class Boar{
       this.route=null;
       this.patrolTarget=this.mesh.position.clone().add(new THREE.Vector3(decision.newPatrolOffset.x,0,decision.newPatrolOffset.z));
       this.feedingAt=null;
-      if(this.foraging&&!this.isBoss&&!lured){
+      if(this.cachePost&&!lured){
+        this.patrolTarget.set(this.cachePost.x+decision.newPatrolOffset.x*.38,root.position.y,
+          this.cachePost.z+decision.newPatrolOffset.z*.38);
+      }else if(onTrail&&!lured){
+        // Alternate between the two verges. The final stretch crosses the
+        // open approach, never the doorway itself. Actual movement uses A*.
+        const s=shops[0];
+        if(horizontalDistanceSq(root.position,s)<12**2)this.trailSide*=-1;
+        this.patrolTarget.x=s.x+this.trailSide*3.4;
+        this.patrolTarget.z=s.z+arsenalPlan.front+6.6;
+        this.idleT=50;
+      }else if(this.foraging&&!this.isBoss&&!lured){
         let best=26**2;
         for(const {g,point:[x,z]} of environment.field().feeders){
           const d=(x-startX)**2+(z-startZ)**2;
@@ -1441,7 +1531,10 @@ class Boar{
     if(this.state===BS.IDLE&&decision.action==='none')decision.action='forage';
     if(this.foraging&&dist<24){
       this.breathTimer-=dt;
-      if(this.breathTimer<=0){this.breathTimer=4.3+this.queueHoldDist;sobolSound('boarSniff',root.position,.57);}
+      if(this.breathTimer<=0){
+        this.breathTimer=4.3+this.queueHoldDist;
+        sobolSound(decision.action==='forage'?'root':'boarSniff',root.position,.65);
+      }
     }
 
     // Leg animation
@@ -1454,6 +1547,20 @@ class Boar{
     }
     separateBoars(this,pp);
     this.syncGroundSupport();
+    if(dt>0&&dist<24){
+      const p=root.position;
+      if(moveSpeed>.38){
+        const brush=environment.inShrub(p.x,p.z);
+        if(brush&&!this.inBrush&&runSeconds>=this.nextBrush){
+          sobolSound('boarBrush',p,.98*(1-dist/27));this.nextBrush=runSeconds+1.1;
+        }
+        this.inBrush=brush;
+      }
+      if(!this.foraging&&this.state===BS.CHASE&&runSeconds>=this.nextSnort){
+        sobolSound(this.variantKey==='rabid'?'wheeze':'snort',p,.68*(1-dist/27));
+        this.nextSnort=runSeconds+3.6+this.queueHoldDist;
+      }
+    }
     const feet=this.visual?.feet;
     const frontL=feet?.[0].lift,frontR=feet?.[1].lift;
     this.visual?.update(dt,moveSpeed,decision.action,struck||decision.action==='miss',this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced);
@@ -1467,21 +1574,32 @@ class Boar{
   takeDmg(amt,pt,meta={},shot=null){
     if(this.dead||this.dying||this.removed)return;
     this.lastHitMeta=meta||{};
+    if(!meta?.guard)this.hunterDamage=(this.hunterDamage||0)+Math.min(this.hp,amt);
     this.hp=Math.max(0,this.hp-amt);
     const cause=this.lastHitMeta.weaponType;
     const bullet=shot&&FX.bulletBlood.supports(cause);
     this.startFlash();
-    this.braking=0;this.foraging=false;this.lureUntil=0;
+    this.braking=0;this.lureUntil=0;
     if(pt&&this.visual){
       const local=this.mesh.worldToLocal(pt.clone());
-      this.visual.flinch(local,bullet?Math.min(1,.48+amt/280):1.23);
+      this.visual.flinch(local,cause==='sword'?(meta.heavy?1.3:.96):bullet?Math.min(1,.48+amt/280):1.23);
     }
     if(this.hp>0&&amt>25&&this.hurtCooldown===0){
       sobolSound('boarHurt',this.mesh.position,.79);this.hurtCooldown=.33;
     }
-    if(!this.trappedBy){this.state=BS.CHASE;this.chargeT=0;}
+    // Do not call a distant herd to the hunter when only the guards are firing.
+    const remoteGuard=meta?.guard&&horizontalDistanceSq(this.mesh.position,playerObj.position)>40**2;
+    // The trail also keeps a grazing boar awake beyond the player's active radius.
+    if(!remoteGuard){
+      this.foraging=false;
+      // A sword cut cannot cancel a charge or keep restarting the tusk wind-up.
+      if(!this.trappedBy&&!(cause==='sword'&&(this.state===BS.CHARGE||this.state===BS.ATTACK))){
+        this.state=BS.CHASE;this.chargeT=0;
+      }
+    }
     this.chargeCooldown=Math.min(this.chargeCooldown,0.55);
-    boars.forEach(b=>{
+    if(!meta?.guard&&cause!=='sword')boars.forEach(b=>{
+      if(meta?.suppressed&&horizontalDistanceSq(b.mesh.position,playerObj.position)>64)return;
       if(meta?.silent&&b.foraging&&horizontalDistanceSq(b.mesh.position,this.mesh.position)>meta.silent**2)return;
       if(b!==this&&!b.dead&&!b.dying&&!b.removed&&!b.trappedBy&&horizontalDistanceSq(b.mesh.position,this.mesh.position)<this.hearRadius*this.hearRadius){
         b.state=BS.CHASE;
@@ -1491,7 +1609,7 @@ class Boar{
     if(bullet){
       const light=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2||menu.prefs.reduced;
       FX.bulletBlood.emit(this,shot.hit,shot.ray,cause,shot.id??P.shotCount,light);
-    }else if(pt&&cause!=='crossbow'&&cause!=='explosive')FX.impact(pt,true,cause==='bazooka'||cause==='mine');
+    }else if(pt&&cause!=='sword'&&cause!=='crossbow'&&cause!=='explosive')FX.impact(pt,true,cause==='bazooka'||cause==='mine');
     if(this.isBoss){
       const pct=this.hp/this.maxHp*100;
       document.getElementById('boss-hp-fill').style.width=pct+'%';
@@ -1500,17 +1618,26 @@ class Boar{
   }
 
   die(hitPoint){
-    if(this.trappedBy){this.travelX=this.travelZ=0;removeDeployable(this.trappedBy);}
+    if(this.trappedBy){this.travelX=this.travelZ=0;mods.release(this.trappedBy);}
     _boarMeshes=_boarMeshes.filter(m=>m.userData.boar!==this);
     if(this.radarDot)this.radarDot.visible=false;
     this.updateFlash(1);
-    huntField.onKill(this);
-    const awarded=registerKill(this);
+    const assisted=this.lastHitMeta.guard&&!ForestHunter.ai.shopGuards.guardCredit(this.hunterDamage||0,this.maxHp);
+    let awarded=0;
+    if(assisted){
+      const cash=Math.round(killCash(this)*.2);
+      P.cash+=cash;addFeed(gameMessage('guardKill',{cash}));
+    }else{
+      huntField.onKill(this);
+      awarded=registerKill(this);
+    }
     sobolSound('die',this.mesh.position,.95);
-    if(this.lastHitMeta.headshot)mastery.refill(hunt,P.weapons.find(w=>w.type===this.lastHitMeta.weaponType),unlimitedArsenalActive,runSeconds);
+    if(this.lastHitMeta.headshot){
+      const gun=P.weapons.find(w=>w.type===this.lastHitMeta.weaponType);
+      mastery.refill(hunt,gun,freeAmmo(gun),runSeconds);
+    }
 
-    const xpReward=killXpReward(this);
-    grantXP(xpReward,!this.isBoss);
+    if(!assisted)grantXP(killXpReward(this));
     updateHUD();
 
     const landing=this.mesh.position.clone();
@@ -1545,9 +1672,10 @@ class Boar{
 
     if(this.isBoss){
       bossActive=false; bossBoar=null;
+      if(bossesDue>0)scheduleBossSpawn();
       document.getElementById('boss-wrap').style.display='none';
       document.getElementById('boss-vfx').style.opacity='0';
-      showMsg(gameMessage('bossDefeated',{points:awarded}),4500);
+      showMsg(gameMessage(assisted?'guardBoss':'bossDefeated',{points:awarded}),4500);
     }
 
     setTimeout(()=>{
@@ -1867,6 +1995,10 @@ function updateCorpsePose(boar,dt,dist){
   if(Number.isFinite(gap))m.position.y+=.018-gap;
   pose.settled=t===1&&(!contact.surface||!!pose.surface);
   if(pose.settled){
+    if(!pose.landedSound){
+      pose.landedSound=true;
+      sobolSound(boarLanding(m.position),m.position,boar.isBoss?1.13:.88);
+    }
     pose.surface=null;
     if(pose.reseat){
       const p=m.position;
@@ -2240,6 +2372,8 @@ function spawnBoss(){
   const pos=findSafeSpawn(pp,50,72,32,BOSS_SOLID_EXTRA);
   if(!pos){scheduleBossSpawn(1000);return;}
   bossActive=true;
+  // A failed search for a spawn point leaves the milestone queued.
+  if(bossesDue>0)bossesDue--;
   const lm=1+P.level*0.12;
   bossBoar=new Boar(pos,lm,true);
   boars.push(bossBoar);
@@ -2392,28 +2526,174 @@ function applyPickup(p){
     const old=P.hp; P.hp=Math.min(P.maxHp,P.hp+30);
     showMsg(`+${Math.round(P.hp-old)} HP ❤️`,1500);
   } else if(p.type==='ammo'){
-    const w=P.weapons.find(w=>w.type===p.sub)||P.weapons[P.curWeapon]||P.weapons[0];
+    const w=P.weapons.find(w=>w.type===p.sub&&!w.melee)||supplyWeapon();
     if(w){const b=w.baseMag*2;w.totalAmmo+=b;showMsg(gameMessage('ammoCollected',{count:b,ammo:ammoMessage(w.type,AMMO_NAMES[w.type]||gameText('ammo.fallback'))}),1500);}
   }
   updateHUD();
 }
 
+// ===== RANGER CACHES =====
+function grantCacheItem(o){
+  switch(o.type){
+    case 'weapon':acquireOwnedWeapon(o.id);break;
+    case 'ammo':{
+      const held=P.weapons[P.curWeapon];
+      const gun=(o.id&&P.weapons.find(w=>w.type===o.id&&!w.assistanceOnly))||
+        (!held.melee&&!held.deployable&&!held.assistanceOnly?held:null)||
+        P.weapons.find(w=>w.type===lastFirearm&&!w.deployable&&!w.assistanceOnly)||
+        P.weapons.find(w=>w.type==='pistol');
+      o.id=gun.type;o.n=gun.baseMag*2;gun.totalAmmo+=o.n;
+      break;
+    }
+    case 'module':ForestHunter.game.unlockModule(P,o.id);break;
+    case 'token':hunt.tokens++;break;
+    case 'xp':grantXP(o.n);break;
+    case 'cash':P.cash+=o.n;break;
+    case 'shells':hunt.shells+=o.n;break;
+    case 'heal':P.hp=Math.min(P.maxHp,P.hp+o.n);break;
+    case 'vitality':P.maxHp+=o.n;P.hp+=o.n;break;
+  }
+}
+function stationBoars(s){
+  // Only one guarded site is scheduled. Admit two sentries at most and never
+  // retry every frame in a crowded area. They join the herd after contact.
+  if(s.nextGuardTry>runSeconds)return false;
+  s.nextGuardTry=runSeconds+4;
+  s.posted??=0;
+  for(;s.posted<2;s.posted++){
+    if(countAliveBoars(boars)>=CFG.maxBoars+4)return false;
+    const pos=findSafeSpawn(s,5,11,14,1.1,q=>horizontalDistanceSq(q,playerObj.position)>12**2);
+    if(!pos)return false;
+    const b=new Boar(pos,1+(P.level-1)*.16,false,s.posted?'runner':'normal');
+    b.cachePost=s;b.idleT=.4;
+    if(P.radar)addRadarDot(b);
+    boars.push(b);
+  }
+  return true;
+}
+function initCaches(random=ForestHunter.core.createSeededRng(crypto.getRandomValues(new Uint32Array(1))[0])){
+  return ForestHunter.assets.withVisualRandom(()=>ForestHunter.game.createStashField({
+    T:THREE,scene,camera,player:P,position:playerObj.position,environment,random,now:()=>runSeconds,
+    english:huntEnglish,reduced:()=>menu.prefs.reduced||reducedMenuMotion.matches,
+    blocked:(p,clearance)=>isBlocked(p,clearance)||shops.some(s=>horizontalDistanceSq(p,s)<18**2)||
+      deployables.some(d=>!d.removed&&horizontalDistanceSq(p,d.mesh.position)<9)||
+      boars.some(b=>!b.removed&&horizontalDistanceSq(p,b.mesh.position)<16),
+    obstacle:firstObstacleHit,guard:stationBoars,reward:grantCacheItem,message:addFeed,text:gameText,
+    sound:(cue,level)=>{if(cue!=='gpsTarget'||menu.prefs.uiSound)snd(cue,level);}
+  }));
+}
+
+// ===== MELEE =====
+let lastFirearm='pistol',swordHintUntil=0;
+function supplyWeapon(){
+  const held=P.weapons[P.curWeapon];
+  if(held&&!held.melee&&!held.assistanceOnly)return held;
+  return P.weapons.find(w=>w.type===lastFirearm&&!w.assistanceOnly)||P.weapons.find(w=>w.type==='pistol');
+}
+function suggestSword(){
+  if(runSeconds<swordHintUntil)return;
+  swordHintUntil=runSeconds+2;
+  addFeed(gameMessage('swordEmpty'),2100);
+}
+function cancelSword(w){
+  if(w?.melee){w.cut=null;w.model.endInspect?.();}
+}
+function startSword(w,heavy){
+  if(w.cut||runSeconds+1e-8<w.readyAt)return;
+  w.model.endInspect();
+  const cut=ForestHunter.weapons.swordStrike(w,heavy,P.dmgMult);
+  if(!heavy)w.reverse=!w.reverse;
+  cut.reverse=!heavy&&!w.reverse;
+  cut.age=0;w.cut=cut;w.cycle=cut.duration;w.readyAt=runSeconds+cut.duration;
+  if(heavy)snd('cloth',.65);
+}
+function advanceSword(w,dt){
+  const cut=w.cut;
+  if(cut){
+    cut.age+=dt;
+    if(!cut.sounded&&cut.age>=cut.contact-(cut.heavy?.245:.123)){
+      cut.sounded=true;snd(cut.heavy?'swordHeavy':'swordLight',1,cut.reverse?-.16:.16);
+    }
+    if(!cut.done&&cut.age+1e-8>=cut.contact){
+      cut.done=true;
+      cut.impact=resolveSword(cut);
+    }
+    if(cut.age+1e-8>=cut.duration)w.cut=null;
+  }
+  const fraction=w.readyAt>runSeconds?Math.max(0,1-(w.readyAt-runSeconds)/w.cycle):1;
+  if(w.readiness!==fraction){
+    w.readiness=fraction;
+    document.querySelector('#sword-ready i').style.transform='scaleX('+fraction+')';
+  }
+}
+// Sweep from the player's chest, using the current look and live animal meshes.
+// Every sample stops at cover. Never count the same animal twice in a swing.
+function resolveSword(cut){
+  playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);
+  syncShotTargets();
+  const rc=new THREE.Raycaster(),ray=rc.ray,eye=camera.getWorldPosition(new THREE.Vector3());
+  ray.origin.copy(eye);ray.origin.y-=.50;rc.far=cut.reach;
+  const forward=camera.getWorldDirection(new THREE.Vector3());
+  const yaw=Math.atan2(forward.x,-forward.z),pitch=Math.asin(THREE.MathUtils.clamp(forward.y,-1,1));
+  const half=cut.halfAngle*Math.PI/180,steps=Math.ceil(cut.halfAngle/7);
+  const hits=new Map();
+  let block=null;
+  for(let i=0;i<=2*steps;i++){
+    const u=i===0?0:(i%2?1:-1)*Math.ceil(i/2)/steps;
+    const a=yaw+half*u,e=THREE.MathUtils.clamp(pitch-.24+(cut.heavy?0:.12*u*(cut.reverse?-1:1)),-1.55,1.55);
+    ray.direction.set(Math.sin(a)*Math.cos(e),Math.sin(e),-Math.cos(a)*Math.cos(e));
+    const result=traceShot(rc,cut.reach,true,true,true,false,true);
+    if(result.first.type==='boar'){
+      const {boar,hit}=result.liveHit;
+      if(!hits.has(boar))hits.set(boar,{hit,ray:ray.clone()});
+      if(hits.size===cut.targets)break;
+    }else if(!block&&result.first.type==='obstacle'){
+      block={hit:result.obstacle,direction:ray.direction.clone()};
+    }
+  }
+  if(hits.size){
+    const light=menu.prefs.reduced||SETTINGS.quality==='low'||PERF.adaptiveLevel>=2;
+    for(const [boar,contact] of hits){
+      const point=FX.bulletBlood.emitCut(boar,contact.hit,contact.ray,cut,light,eye);
+      if(cut.dip===undefined){
+        // Keep the edge low for a close boar under the reticle. Never move the camera.
+        const local=viewProbePoint.copy(point).applyMatrix4(camera.matrixWorldInverse);
+        cut.dip=THREE.MathUtils.clamp(-local.y/Math.max(.35,-local.z)-.115,0,.32);
+      }
+      boar.takeDmg(cut.damage,point,{weaponType:'sword',heavy:cut.heavy});
+      if(cut.bleed&&boarContactActive(boar))boar.swordWound={next:runSeconds+1,ticks:3};
+    }
+    cut.resistance=hits.size===2?.96:cut.heavy?.89:.81;
+    snd(cut.heavy?'swordChopHit':'swordHit',cut.heavy?1:.86);
+    return true;
+  }
+  if(!block)return false;
+  cut.resistance=1;cut.blocked=true;
+  const {hit,direction}=block;
+  const wood=hit.kind==='tree'||hit.shopSolid||hit.exact&&impactKind(hit.exact)==='wood';
+  snd(wood?'swordWood':hit.kind==='ground'?'sobolMud':'smgStone',.8);
+  if(wood&&hit.exact)FX.surfaceImpact.emit({hit:hit.exact,kind:hit.kind==='tree'?'bark':'wood'},
+    direction,camera,{reduced:menu.prefs.reduced,compact:true,owner:impactOwner(hit.receiver)});
+  return true;
+}
+
 // ===== SHOOTING =====
-function shoot(){
+function shoot(follow=false){
   if(!gameStarted||gamePaused||gameOver||shopOpen||climb||gpsRequested){shootOnce=false;return;}
   const w=P.weapons[P.curWeapon];
   // Ordinary weapons defend the player indoors; keep placement and explosive launch restricted.
   if((w?.deployable||w?.type==='bazooka')&&shopFootprint(playerObj.position.x,playerObj.position.z)){shootOnce=false;return;}
   const now=performance.now();
-  const unlimitedAmmo=unlimitedArsenalActive;
-  const fireGate=weaponFireGate(w,{shootOnce,now,unlimitedAmmo,aiming:P.aiming});
+  const unlimitedAmmo=freeAmmo(w);
+  const fireGate=weaponFireGate(modRules.gate(w,runSeconds),{shootOnce:shootOnce||follow,now,unlimitedAmmo,aiming:P.aiming});
   if(fireGate==='aimRequired'){
     shooting=false;shootOnce=false;
     showMsg(gameMessage('aimRequired'),2600);
     return;
   }
   if(fireGate==='blocked'){
-    if(requiresAim(w))shootOnce=false;
+    // A blocked click must not become a delayed pistol shot or a new burst.
+    if(!w?.deployable)shootOnce=false;
     return;
   }
   if(hasVisualMagazine(w)&&w.visualReloadLeft>0){
@@ -2421,7 +2701,12 @@ function shoot(){
     w.visualReloadLeft=0;
     w.model?.updateViewVisual?.({dt:0,progress:0,aiming:P.aiming,reduced:menu.prefs.reduced,zoom:w.zoom});
   }
-  if(fireGate==='empty'){shootOnce=false;w.lastShot=now;snd('empty');if(w.totalAmmo>0)startReload(w,true);return;}
+  if(fireGate==='empty'){
+    mods.queue(null,0);shootOnce=false;w.lastShot=now;snd('empty');
+    if(w.totalAmmo>0)startReload(w,true);
+    else if(!w.deployable)suggestSword();
+    return;
+  }
 
   // Traps and mines are placed in front of the player instead of firing a ray.
   if(w.deployable){
@@ -2436,20 +2721,26 @@ function shoot(){
   shootOnce=false;
   lastHudThreat=runSeconds;
   w.model?.endInspect?.();
-  w.lastShot=now;if(!unlimitedAmmo)w.curAmmo--;
+  const mod=modRules.shot(w,hunt,runSeconds,unlimitedAmmo);
+  if(!follow)mods.queue(w,mod.repeat);
+  w.lastShot=now;if(!unlimitedAmmo)w.curAmmo-=mod.cost;
   const rocketShot=w.type==='bazooka';
   const indoors=(w.type==='pistol'||w.type==='smg'||w.type==='rifle'||w.type==='sniper')&&shopFootprint(playerObj.position.x,playerObj.position.z);
-  snd(rocketShot?'rocketLaunch':indoors?w.type+'Room':w.type);
+  snd(rocketShot?'rocketLaunch':indoors?w.type+'Room':w.type,mod.silent?.22:1);
+  if(w.type==='crossbow')snd('arrow',.54);
+  else if(!mod.silent)audio.startle();
 
   // Resolve this shot from the current aim, before visual recoil changes the camera.
   playerObj.updateMatrixWorld(true);camera.updateMatrixWorld(true);
   const rc=_shootRay;rc.setFromCamera(_screenCenter,camera);
-  // The rendered muzzle anchors tracers and the rocket. Aim is sampled above.
-  const mpos=w.model?.getViewAnchor?.('muzzle',new THREE.Vector3())||
+  const fromBarrel=!P.aiming&&(w.type==='pistol'||w.type==='smg'||w.type==='rifle'||w.type==='shotgun')&&
+    !!w.model?.getViewAnchor&&!!w.model.getMuzzleDirection;
+  const mpos=fromBarrel?hipFireMuzzle(w.model,rc.ray):
+    w.model?.getViewAnchor?.('muzzle',new THREE.Vector3())||
     new THREE.Vector3(0,-0.12,-0.88).applyMatrix4(camera.matrixWorld);
   const epos=w.model?.getViewAnchor?.('eject',new THREE.Vector3());
   if(!rocketShot){
-    const visualDirection=w.model?.getMuzzleDirection?.(FX.flashDirection)||rc.ray.direction;
+    const visualDirection=fromBarrel?rc.ray.direction:w.model?.getMuzzleDirection?.(FX.flashDirection)||rc.ray.direction;
     FX.flash(mpos,false,w.type,visualDirection);
   }
   FX.shell(epos||mpos,w.type,Boolean(epos));
@@ -2463,44 +2754,74 @@ function shoot(){
   camera.rotation.x=Math.min(Math.PI/2-0.01,camera.rotation.x+recoilAmt*(w.recoilScale??1));
 
   P.shotCount++;
+  if(mod.silent)hunt.muffledShot=P.shotCount;
+  const load=w.type==='shotgun'?ForestHunter.game.shotgunLoad(w):null;
   const damageState=rollShotDamage({
-    baseDamage:w.dmg,dmgMult:rocketShot?1:P.dmgMult,
+    baseDamage:load?.damage??w.dmg,dmgMult:rocketShot?1:P.dmgMult,
     berserker:P.berserker,hp:P.hp,maxHp:P.maxHp,
     deadlyShot:P.deadlyShot,shotCount:P.shotCount,
     critChance:P.critChance
   },Math.random);
-  let dmg=damageState.damage;
+  let dmg=damageState.damage*mod.bonus;
   const isCrit=damageState.critical;
   if(damageState.deadly)showMsg(gameMessage('deadlyShot'),700);
 
-  const spread=shotSpread(w.spread,P.aiming)*(hunt.hipEnd>runSeconds&&['smg','rifle'].includes(w.type)?.5:1);
+  const spread=shotSpread(w.action==='slug'?w.spread*.14:w.spread,P.aiming)*(hunt.hipEnd>runSeconds&&['smg','rifle'].includes(w.type)?.5:1);
   const origin=rc.ray.origin.clone();
   // Delayed impacts in a single volley share their own scoring state across weapon switches.
   const volley=w.type==='crossbow'||hasVisualMagazine(w)?{headshot:false,id:P.shotCount}:null;
+  if(volley)volley.mod=mod;
   if(hasVisualMagazine(w))volley.offset=mpos.clone().sub(origin);
   mastery.beginShot(hunt,volley,w.type,runSeconds);
   if(w.type==='crossbow'&&hunt.owned.quiet)hunt.quietShot=P.shotCount;
-  const fire=()=>{
-    const d=rc.ray.direction.clone();d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
-    doHit(new THREE.Raycaster(origin.clone(),d),dmg,mpos,isCrit,{weaponType:w.type,visualTracer:true,volley});
-  };
+  // Use the pre-recoil camera basis so turning or looking up cannot flatten the pattern.
+  const right=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,0);
+  const up=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1);
+  const spreadDirection=width=>rc.ray.direction.clone()
+    .addScaledVector(right,(Math.random()-.5)*width)
+    .addScaledVector(up,(Math.random()-.5)*width).normalize();
+  const shotDirection=()=>fromBarrel?rc.ray.direction.clone():spreadDirection(spread);
 
   if(w.type==='shotgun'){
-    for(let i=0;i<(w.pellets??8);i++){
-      const d=rc.ray.direction.clone();
-      d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
-      launchPellet(new THREE.Ray(origin,d),mpos,dmg,isCrit,volley);
+    // Fire cones have no pellet contact. Preserve the explosive round for a solid shot.
+    if(w.action==='flame'&&volley.shell){volley.shell=false;hunt.shells++;}
+    if(w.perk==='shock'||w.action==='flame')mods.cone(rc.ray,w,dmg*mod.cost);
+    const count=load.count;
+    const axis=rc.ray.direction;
+    const pellet=d=>launchPellet(new THREE.Ray(origin,d),mpos,dmg,isCrit,volley);
+    if(fromBarrel&&count>1){
+      // Pair pellets across the bore so the pattern stays centred at any heading.
+      const right=new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld,1).cross(axis).normalize();
+      const up=new THREE.Vector3().crossVectors(axis,right);
+      const offset=new THREE.Vector3();
+      for(let shell=0;shell<mod.cost;shell++){
+        for(let i=0;i+1<count;i+=2){
+          offset.copy(right).multiplyScalar((Math.random()-.5)*spread)
+            .addScaledVector(up,(Math.random()-.5)*spread);
+          pellet(axis.clone().add(offset).normalize());
+          pellet(axis.clone().sub(offset).normalize());
+        }
+        if(count%2)pellet(axis.clone());
+      }
+    }else{
+      for(let i=0;i<count*mod.cost;i++)pellet(shotDirection());
     }
   } else if(rocketShot){
-    const d=rc.ray.direction.clone();d.x+=(Math.random()-.5)*spread;d.y+=(Math.random()-.5)*spread;d.normalize();
-    launchRocket(new THREE.Raycaster(origin,d),mpos,dmg,isCrit,w.blastRadius,w.blastDmg,w.model);
+    const d=shotDirection();
+    launchRocket(new THREE.Raycaster(origin,d),mpos,dmg,isCrit,w.blastRadius,w.blastDmg,w.model,w);
     w.model?.kickViewVisual?.();
     w.readyPending=true;
     if(unlimitedAmmo||w.curAmmo>0)w.visualReloadLeft=visualDuration(w);
   } else {
-    fire();
+    doHit(new THREE.Raycaster(origin.clone(),shotDirection()),dmg,mpos,isCrit,{weaponType:w.type,visualTracer:true,volley});
+    if(w.trigger==='fan'){
+      for(const sign of [-1,1]){
+        const direction=rc.ray.direction.clone().addScaledVector(right,sign*.15).normalize();
+        launchArrow(new THREE.Ray(origin,direction),mpos,dmg*.5,isCrit,130,volley);
+      }
+    }
     if(P.multiShot>0&&Math.random()<P.multiShot){
-      for(let i=0;i<2;i++){const d2=rc.ray.direction.clone();d2.x+=(Math.random()-.5)*0.08;d2.y+=(Math.random()-.5)*0.08;d2.normalize();doHit(new THREE.Raycaster(origin.clone(),d2),dmg*0.5,mpos,false,{weaponType:w.type,visualTracer:true,volley});}
+      for(let i=0;i<2;i++){const d2=spreadDirection(.08);doHit(new THREE.Raycaster(origin.clone(),d2),dmg*0.5,mpos,false,{weaponType:w.type,visualTracer:true,volley});}
     }
   }
   if(unlimitedAmmo&&hasVisualMagazine(w)&&(w.type!=='pistol'||menu.prefs.sobolAutoReload)){
@@ -2508,8 +2829,11 @@ function shoot(){
     if(w.visualShots>=w.magazine)startReload(w,true);
   }
   // The empty magazine starts reloading immediately after the final projectile is created.
-  if(!unlimitedAmmo&&w.curAmmo<=0&&w.totalAmmo>0)startReload(w,true);
-  updateHUD();
+  if(!unlimitedAmmo&&w.curAmmo<=0){
+    if(w.totalAmmo>0)startReload(w,true);
+    else suggestSword();
+  }
+  updateHUD();return true;
 }
 
 function userDataUp(object,key){
@@ -2567,7 +2891,7 @@ function syncShotTargets(){
 // Exact scene contacts for open shelters and small props. Their broad movement
 // colliders must not fill gaps between posts or block a view under the roof.
 const breakableProps=[];
-function traceShot(rc,range,solidObstacles=false,surfaceImpact=false,worldReady=false,rocket=false,bullet=false){
+function traceShot(rc,range,solidObstacles=false,surfaceImpact=false,worldReady=false,rocket=false,bullet=false,skipBoars=null){
   let obstacle=firstObstacleHit(rc.ray,range,surfaceImpact,rocket,null,bullet);
   if(rocket){
     const hit=rc.intersectObjects(breakableProps,true)[0];
@@ -2588,7 +2912,7 @@ function traceShot(rc,range,solidObstacles=false,surfaceImpact=false,worldReady=
     for(const h of hits){
       let boar=h.object.userData.boar;
       if(!boar){let o=h.object;while(o&&!boar){boar=o.userData.boar;o=o.parent;}}
-      if(boar&&!boar.dead&&!boar.dying&&!boar.removed){liveHit={hit:h,boar};break;}
+      if(boar&&!boar.dead&&!boar.dying&&!boar.removed&&!skipBoars?.has(boar)){liveHit={hit:h,boar};break;}
     }
   }
 
@@ -2603,8 +2927,8 @@ function traceShot(rc,range,solidObstacles=false,surfaceImpact=false,worldReady=
   return {first,obstacle,propHit,liveHit};
 }
 
-// The camera ray owns contact. A short blend joins the visible streak to
-// that ray, so the view-model offset never shifts damage or moves a decal.
+// Aimed shots blend the tracer towards the camera ray. A shot along the
+// barrel starts at the muzzle, so its tracer offset is already zero.
 const SOBOL_SPEED=230,PELLET_SPEED=205,BIZON_SPEED=285,RIFLE_SPEED=340,TAIGA_SPEED=480,PELLET_RANGE=130;
 const pellets=[];
 const pelletStep=new THREE.Raycaster(),pelletTip=new THREE.Vector3();
@@ -2636,6 +2960,24 @@ const woodLimits={sniper:.24,rifle:.16,smg:.075,pistol:.062,shotgun:.039};
 function impactKind(hit){
   return hit.object.geometry.userData.impactKinds?.[hit.face.a]||hit.object.userData.surfaceImpact;
 }
+function surfaceCue(hit,kind,passing=false){
+  const field=hit.object.parent?.userData.field;
+  if(kind==='metal'){
+    if(field==='barrel')return 'drumHit';
+    const parts=hit.object.geometry.userData.soundParts;
+    if(parts)for(const part of parts){
+      if(hit.face.a>=part.first&&hit.face.a<part.end)return part.cue;
+    }
+    return 'steelHit';
+  }
+  if((kind==='wood'||kind==='bark')&&(field==='crate'||field==='logs'))return 'boardHit';
+  if(kind==='wood')return 'smgWood';
+  if(kind==='bark')return passing?'smgWood':'sobolBark';
+  if(kind==='fabric')return 'rip';
+  if(kind==='glass')return 'smgGlass';
+  if(kind==='stone')return 'smgStone';
+  return kind==='mud'?'sobolMud':'smgEarth';
+}
 function throughMaterial(p,ray,obstacle,power){
   const hit=obstacle.exact;
   if(!hit?.face||obstacle.shopSolid||p.volley.shell||power<.24)return null;
@@ -2666,8 +3008,8 @@ function sweepPellet(p,dt){
     const eps=Math.min(skip,step-offset);offset+=eps;skip-=eps;
     p.ray.at(p.distance+offset,pelletStep.ray.origin);
     const remaining=pelletStep.far=step-offset;
-    const result=traceShot(pelletStep,remaining,true,true,true,false,true);
-    const corpse=FX.bulletBlood.hitCorpse(boars,pelletStep.ray,result.first.distance);
+    const result=traceShot(pelletStep,remaining,true,true,true,false,true,p.passed);
+    const corpse=FX.bulletBlood.hitCorpse(p.passed?boars.filter(b=>!p.passed.has(b)):boars,pelletStep.ray,result.first.distance);
     const travel=offset+(corpse?.distance??result.first.distance);
     const obstacle=!corpse&&result.first.type==='obstacle'&&result.obstacle;
     const out=exit&&obstacle&&obstacle.exact?.object===exit.object&&Math.abs(p.distance+travel-exit.at)<.001;
@@ -2717,7 +3059,9 @@ function advancePellets(dt){
         if(!out){
           huntField.onStoneOrTree(obstacle,p.volley,p.type,p.damage*power);
           if(!p.volley.passSound){
-            sobolSound(kind==='fabric'?'sobolCloth':'smgWood',hit.point,.52);
+            const cue=surfaceCue(hit,kind||impactKind(hit),true);
+            sobolSound(cue,hit.point,.52);
+            if(cue==='boardHit')p.volley.surfaceSound=true;
             p.volley.passSound=true;
           }
         }
@@ -2759,7 +3103,9 @@ function advancePellets(dt){
         const k=1-THREE.MathUtils.smoothstep(p.distance,0,6);
         pelletTip.addScaledVector(p.volley.offset,k);
       }
-      const done=hit||p.distance>=p.range-1e-8;
+      if(hit&&target&&!corpse&&p.volley.mod?.payload==='pierce')(p.passed??=new Set()).add(target);
+      const pierce=target&&!corpse&&p.passed?.size<3;
+      const done=(hit&&!pierce)||p.distance>=p.range-1e-8;
       if(p.type==='pistol'&&t&&!done&&!menu.prefs.reduced&&PERF.adaptiveLevel===0&&
           (SETTINGS.quality==='high'||SETTINGS.quality==='ultra')){
         const heat=environment.volumetric().heat;
@@ -2842,14 +3188,10 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
       const kind=FX.surfaceImpact.emit(contact,ray.direction,camera,{reduced,blast:hasBlast,
         compact:opts.weaponType==='smg'||opts.weaponType==='pistol',sobol:opts.weaponType==='pistol',pellet:opts.weaponType==='shotgun',
         wet:environment.weather()?.wetnessAmount()>.40,owner:impactOwner(obstacle.receiver),followMesh:!!obstacle.receiver?.moving});
-      if(bullet&&kind&&!v?.surfaceSound){
+      const material=kind||contact?.kind;
+      if(bullet&&material&&!v?.surfaceSound){
         if(v)v.surfaceSound=true;
-        const cue=kind==='metal'?'smgPing':kind==='glass'?'smgGlass':kind==='stone'?'smgStone':
-          kind==='wood'||kind==='bark'?'smgWood':'smgEarth';
-        if(opts.weaponType!=='smg'){
-          const sound=kind==='mud'?'sobolMud':kind==='bark'?'sobolBark':kind==='fabric'?'sobolCloth':cue;
-          sobolSound(sound,contact.hit.point,.52);
-        }else snd(cue,.52/(1+obstacle.distance*.045));
+        sobolSound(surfaceCue(contact.hit,material),contact.hit.point,.52);
       }
     }else if(opts.weaponType==='crossbow'){
       if(!reduced)FX.smoke(point,true,0,.24,.42);
@@ -2863,8 +3205,10 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
     if(opts.visualTracer!==false)FX.tracer(startPos,hit.point,opts.weaponType);
     if(bullet||hasBlast)FX.surfaceImpact.emit({hit},ray.direction,camera,{reduced,blast:hasBlast,
       compact:opts.weaponType==='smg'||opts.weaponType==='pistol',sobol:opts.weaponType==='pistol',pellet:opts.weaponType==='shotgun',owner:prop.mesh});
-    if(opts.weaponType==='pistol')sobolSound('smgPing',hit.point,.52);
-    else if(opts.weaponType==='smg')snd('smgPing',.52/(1+ray.origin.distanceTo(hit.point)*.045));
+    if(bullet&&!v?.surfaceSound){
+      if(v)v.surfaceSound=true;
+      sobolSound('drumHit',hit.point,.52);
+    }
     damageProp(prop,dmg,hit.point,!bullet,hasBlast&&opts.weaponType==='bazooka');
     detonate(hit.point);
     if(hasBlast)explode(hit.point,opts.explosionRadius,opts.explosionDmg*0.75,opts.weaponType);
@@ -2873,7 +3217,8 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
   if(first.type==='boar'){
     const {hit:h,boar}=liveHit;
     const headshot=userDataUp(h.object,'hitZone')==='head'&&!hasBlast;
-    const base=hasBlast&&opts.weaponType==='bazooka'?boar.hp:dmg*(headshot?1.8:1);
+    const base=hasBlast&&opts.weaponType==='bazooka'?boar.hp:dmg*(headshot?1.8:1)*
+      (v?.mod?.payload==='ap'&&boar.variantKey==='armored'?boar.variant.hp:1);
     const dealt=v&&!hasBlast?mastery.hit(hunt,boar,opts.weaponType,v,headshot,base,runSeconds,h.distance):base;
     const silent=opts.weaponType==='crossbow'&&hunt.owned.quiet&&boar.hp===boar.maxHp&&dealt>=boar.hp;
     if(silent)mastery.count(hunt,'quiet');
@@ -2881,7 +3226,8 @@ function resolveShot(result,ray,dmg,startPos,crit,opts){
     const rocketDirection=hasBlast&&opts.weaponType==='bazooka'?ray.direction.clone():null;
     if(opts.visualTracer!==false)FX.tracer(startPos,h.point,opts.weaponType);
     boar.takeDmg(dealt,h.point,{headshot,weaponType:opts.weaponType||'unknown',rocketDirection,
-      silent:silent?(hunt.mastered.quiet?5:12):0},{hit:h,ray,id:v?.id});
+      suppressed:v?.mod?.silent,silent:silent?(hunt.mastered.quiet?5:12):v?.mod?.silent?8:0},{hit:h,ray,id:v?.id});
+    modRules.hit(boar,v?.mod,runSeconds);
     huntField.afterHit(boar,h.point,ray,v,dealt);
     if(headshot&&(opts.volley?!opts.volley.headshot:lastHeadshotShot!==P.shotCount)){
       if(opts.volley)opts.volley.headshot=true;
@@ -2929,6 +3275,7 @@ function launchArrow(ray,start,damage,critical,range,shot={}){
 }
 function embedArrow(a,point,anchor,root,kind){
   const animal=kind==='boar';
+  a.recoverable=kind==='tree'||animal;
   a.stuck=true;a.mesh.name='embeddedArrow';a.age=0;
   a.anchor=anchor;a.root=root;a.animal=animal;a.ground=kind==='ground';
   a.point=point.clone();a.axis=a.ray.direction.clone();
@@ -2942,7 +3289,8 @@ function embedArrow(a,point,anchor,root,kind){
 }
 function updateEmbeddedArrow(a,dt){
   a.age+=dt;
-  if((a.root&&(!a.root.parent||!a.root.visible))||(!a.animal&&a.age>90)){
+  // Tree receivers are instance descriptors. Tree removal calls forgetArrows explicitly.
+  if((a.root?.isObject3D&&(!a.root.parent||!a.root.visible))||(!a.animal&&a.age>90)){
     releaseArrow(a);return;
   }
   arrowTip.copy(a.point);arrowDirection.copy(a.axis);
@@ -2965,7 +3313,15 @@ function advanceArrows(dt){
   arrowFrame.push(...arrows);
   for(const a of arrowFrame){
     if(!a.mesh.parent)continue;
-    if(a.stuck){updateEmbeddedArrow(a,dt);continue;}
+    if(a.stuck){
+      updateEmbeddedArrow(a,dt);
+      if(a.mesh.parent&&a.recoverable&&a.shot.mod?.recover&&a.mesh.position.distanceToSquared(playerObj.position)<4&&
+         (!a.animal||!boars.some(b=>b.mesh===a.root&&!b.dead))){
+        const bow=P.weapons.find(w=>w.type==='crossbow'&&!w.assistanceOnly);
+        if(bow){bow.totalAmmo++;a.shot.mod.recover=false;releaseArrow(a);addFeed(huntEnglish()?'Bolt recovered':'Стрела возвращена');updateHUD();}
+      }
+      continue;
+    }
     const step=Math.min(a.speed*dt,a.range-a.distance);
     if(step<=0)continue;
     a.ray.at(a.distance,arrowRay.ray.origin);
@@ -3015,8 +3371,48 @@ function advanceArrows(dt){
   }
 }
 
-function launchRocket(aim,muzzle,damage,critical,radius,blastDamage,model){
-  const {first}=traceShot(aim,ROCKET_RANGE,true,false,false,true);
+const modRay=new THREE.Raycaster();
+function fireGrenade(){
+  if(shopFootprint(playerObj.position.x,playerObj.position.z))return false;
+  camera.updateWorldMatrix(true,false);modRay.setFromCamera(_screenCenter,camera);
+  const position=modRay.ray.origin.clone(),direction=modRay.ray.direction.clone();
+  rockets.push({grenade:true,age:0,position,start:position.clone(),direction,axis:direction.clone()});
+  snd('rocketLaunch',.55);P.shotCount++;audio.startle();return true;
+}
+function updateWorkshopHud(active){
+  const w=P.weapons[P.curWeapon];
+  if(!active||!w||gpsRequested||climb){modView.hud('');return;}
+  const en=huntEnglish(),key=menu.keyAction('KeyG')?(en?'MMB':'СКМ'):'G';
+  let label='',laser=false,distance=0;
+  if(w.accessory==='grenade')label=key+' · '+(en?'Grenades ':'Гранаты ')+hunt.grenades;
+  if(w.type==='mine'&&(w.sensor==='remote'||deployables.some(d=>d.sensor==='remote'))){
+    const count=deployables.filter(d=>d.sensor==='remote'&&!d.triggered&&d.age>=d.armTime&&!d.chainAt).length;
+    label=key+' · '+(en?'Detonate ':'Подрыв ')+count;
+  }
+  if(P.aiming){
+    if(w.perk==='focus'){
+      const slow=mods.slow;
+      label=slow.left?(en?'Slow · ':'Замедление · ')+slow.left.toFixed(1):
+        slow.wait?(en?'Recovering · ':'Отдых · ')+Math.ceil(slow.wait):key+' · '+(en?'Hold breath':'Задержать дыхание');
+    }
+    laser=w.sight==='laser';
+    if(laser||w.accessory==='rangefinder'||w.guidance==='homing'){
+      camera.updateWorldMatrix(true,false);modRay.setFromCamera(_screenCenter,camera);
+      const far=modRay.far=w.guidance==='homing'?ROCKET_RANGE:130;
+      const result=traceShot(modRay,far,true);
+      distance=result.first.distance;
+      const target=result.first.type==='boar'?result.liveHit.boar:null;
+      if(w.guidance==='homing'&&target)label=en?'TARGET LOCKED':'ЦЕЛЬ ЗАХВАЧЕНА';
+      if(w.accessory==='rangefinder'){
+        const data=(distance<far?Math.round(distance):'>'+far)+(en?' m':' м')+(target?' · '+Math.ceil(target.hp)+' HP':'');
+        label=label?data+'  /  '+label:data;
+      }
+    }
+  }
+  modView.hud(label,laser?modRay.ray:null,distance);
+}
+function launchRocket(aim,muzzle,damage,critical,radius,blastDamage,model,owner){
+  const {first,liveHit}=traceShot(aim,ROCKET_RANGE,true,false,false,true);
   const target=aim.ray.at(first.distance,new THREE.Vector3());
   // Use the distant viewing direction for contacts closer than the view model.
   const spaceForMuzzle=first.distance>=2.2;
@@ -3032,21 +3428,26 @@ function launchRocket(aim,muzzle,damage,critical,radius,blastDamage,model){
   }
   const direction=target.clone().sub(start).normalize();
   if(direction.lengthSq()===0)direction.copy(aim.ray.direction);
-  const mesh=FX.rocketModels.find(model=>!model.visible);
-  const plume=mesh?.getObjectByName('plume');
-  if(mesh){
-    mesh.position.copy(start);mesh.lookAt(target);mesh.visible=true;
-    plume.scale.set(1,1,.22);
-    const ember=mesh.getObjectByName('hot-nozzle');ember.scale.setScalar(.29);ember.material.opacity=1;
-  }
   if(start===muzzle){
     FX.flash(start,true,'bazooka',direction);
     if(!menu.prefs.reduced)FX.blast.kick(start,direction);
     if(!menu.prefs.reduced)FX.smoke(start.clone().addScaledVector(direction,.19),false,.55,.67,.67);
   }
+  const lock=first.type==='boar'?liveHit.boar:null;
+  spawnRocket(start,direction,owner?.guidance,lock,owner,false,damage,critical,radius,blastDamage);
+}
+function spawnRocket(start,direction,guide,lock,owner,mini=true,damage=150,critical=false,radius=4,blastDamage=255){
+  const mesh=FX.rocketModels.find(model=>!model.visible);
+  const plume=mesh?.getObjectByName('plume');
+  if(mesh){
+    mesh.position.copy(start);mesh.lookAt(start.clone().add(direction));mesh.scale.setScalar(mini?.5:1);mesh.visible=true;
+    plume.scale.set(1,1,.22);
+    const ember=mesh.getObjectByName('hot-nozzle');ember.scale.setScalar(.29);ember.material.opacity=1;
+  }
   rockets.push({start:start.clone(),position:start.clone(),axis:direction.clone(),direction,mesh,plume,
     ember:mesh?.getObjectByName('hot-nozzle'),age:0,remaining:ROCKET_RANGE,smokeIn:.78,nextHum:.08,
-    damage,critical,options:{weaponType:'bazooka',visualTracer:false,explosionRadius:radius,explosionDmg:blastDamage}});
+    guide,lock,owner,mini,payload:mini?null:owner?.payload,travel:0,
+    damage,critical,options:{weaponType:mini?'subrocket':'bazooka',visualTracer:false,explosionRadius:radius,explosionDmg:blastDamage}});
 }
 
 function impactOwner(receiver){
@@ -3062,7 +3463,9 @@ function destroyScenery(obstacle,direction){
   if(site){
     const i=shops.indexOf(site);if(i<0)return false;
     if(site.warned)clearKeeperWarning();
+    site.defense.dispose();
     shops.splice(i,1);
+    updateGuardStatus();
     for(let j=shopWalls.length-1;j>=0;j--)if(shopWalls[j].impact.site===site)shopWalls.splice(j,1);
     scene.remove(site.mesh);
     audio.setIndoor(false);
@@ -3084,6 +3487,7 @@ function destroyScenery(obstacle,direction){
     kind='tree';
   }else if(r.group?.userData.breakable){
     if(r.group.parent!==scene)return false;
+    if(r.group.userData.field==='tower')sobolSound('collapse',r.group.position,1);
     for(let i=structureBoxes.length-1;i>=0;i--)
       if(structureBoxes[i].impact?.group===r.group)structureBoxes.splice(i,1);
     if(lookout?.g===r.group){lookout=null;climb=null;P.onGround=false;P.vel.y=0;clearSledFocus();}
@@ -3101,10 +3505,29 @@ function advanceRockets(dt){
   for(let i=rockets.length-1;i>=0;i--){
     const rocket=rockets[i];
     if(dt<=0)continue;
+    if(rocket.grenade){
+      rocket.age+=dt;
+      rocketNext.copy(rocket.start).addScaledVector(rocket.axis,49*rocket.age);
+      rocketNext.y-=4.905*rocket.age**2;
+      rocketDelta.subVectors(rocketNext,rocket.position);
+      const step=rocketDelta.length();
+      rocketRay.set(rocket.position,rocketDelta.normalize());rocketRay.far=step;
+      const contact=traceShot(rocketRay,step,true);
+      rocketRay.ray.at(contact.first.distance,rocketNext);
+      FX.tracer(rocket.position,rocketNext,'rifle');
+      rocket.position.copy(rocketNext);
+      if(contact.first.type!=='none'||rocket.age>=3){
+        rockets.splice(i,1);explode(rocket.position,5,360,'rifle');
+      }
+      continue;
+    }
     const age=rocket.age=Math.min(rocketLifetime,rocket.age+dt);
     const travel=rocketTravel(age);
-    rocketNext.copy(rocket.start).addScaledVector(rocket.axis,travel);
-    rocketNext.y-=rocketDrop(age);
+    const split=rocket.payload==='cluster'&&travel>=12,advance=split?12:travel;
+    if(!mods.steer(rocket,dt,advance,camera,rocketNext)){
+      rocketNext.copy(rocket.start).addScaledVector(rocket.axis,advance);
+      rocketNext.y-=rocketDrop(age);
+    }
     rocketDelta.subVectors(rocketNext,rocket.position);
     const step=rocketDelta.length();
     if(step>0)rocket.direction.copy(rocketDelta).divideScalar(step);
@@ -3133,6 +3556,10 @@ function advanceRockets(dt){
     shotSpray(rocketRay.ray,0,distance,1.52);
     rocket.position.addScaledVector(rocket.direction,distance);
     rocket.remaining=ROCKET_RANGE-travel;
+    if(split&&hit.first.type==='none'){
+      if(rocket.mesh)rocket.mesh.visible=false;
+      rockets.splice(i,1);mods.split(rocket,spawnRocket);continue;
+    }
     if(hit.first.type==='none'&&rocket.remaining>0){
       if(rocket.mesh){
         rocket.mesh.position.copy(rocket.position);
@@ -3147,7 +3574,8 @@ function advanceRockets(dt){
       }
       if(age>=rocket.nextHum){
         const pan=camera.worldToLocal(rocket.position.clone()).normalize().x;
-        audio.play('gromFlight',.52*(.2+.8*burn)/(1+travel*.024),pan);
+        if(rocket.nextHum===.08)audio.play('jet',.72,pan);
+        audio.play('gromFlight',.35*(.2+.8*burn)/(1+travel*.024),pan);
         rocket.nextHum=age+.29;
       }
       continue;
@@ -3162,6 +3590,8 @@ function advanceRockets(dt){
     resolveShot(hit,rocketRay.ray,rocket.damage,rocket.position,rocket.critical,rocket.options);
     const ground=hit.first.type==='obstacle'&&hit.obstacle?.kind==='ground';
     const floor=environment.groundHeight(rocket.position.x,rocket.position.z);
+    if(rocket.payload==='napalm')mods.napalm(new THREE.Vector3(rocket.position.x,floor,rocket.position.z));
+    if(rocket.mini)continue;
     const radius=environment.scorchGround(rocket.position.x,rocket.position.z,rocket.position.y-floor,ground);
     if(ground){
       // Damage was resolved at the original impact. Fit the fire and nearby
@@ -3234,16 +3664,20 @@ function visualDuration(w){
 function updateReloads(dt){
   let changed=false;
   P.weapons.forEach(w=>{
+    if(w.melee)return;
     const raven=w.type==='crossbow';
     const magazine=hasVisualMagazine(w),grom=w.type==='bazooka';
     const before=w.reloading?reloadProgress(w):(magazine||grom)&&w.visualReloadLeft>0?100*(1-w.visualReloadLeft/visualDuration(w)):100;
     const state=stepReloadFrame(w,dt);
     if(raven&&before<82&&(state.completed||reloadProgress(w)>=82)&&w===P.weapons[P.curWeapon])
       snd('ravenSeat');
-    if(state.completed)changed=true;
+    if(state.completed){
+      changed=true;
+      if(w.perk==='rain'){w.rainUntil=runSeconds+2;w.rainShots=0;}
+    }
     if(w.visualReloadLeft>0){
       w.visualReloadLeft=Math.max(0,w.visualReloadLeft-dt);
-      if(w===P.weapons[P.curWeapon]&&(unlimitedArsenalActive||w.curAmmo>0)){
+      if(w===P.weapons[P.curWeapon]&&(freeAmmo(w)||w.curAmmo>0)){
         const seat=.18*RAVEN_VISUAL_RELOAD;
         if(raven&&w.visualReloadLeft<=seat&&w.visualReloadLeft+dt>seat)snd('ravenSeat');
       }
@@ -3256,12 +3690,13 @@ function updateReloads(dt){
       }
       if(w.readyPending&&!w.reloading&&!w.visualReloadLeft&&performance.now()-w.lastShot>=1000/w.rof){
         w.readyPending=false;
-        if(selected&&(unlimitedArsenalActive||w.curAmmo>0))snd('rocketReady');
+        if(selected&&(freeAmmo(w)||w.curAmmo>0))snd('rocketReady');
       }
     }
     if(magazine&&before<100&&w===P.weapons[P.curWeapon]){
       const after=w.reloading?reloadProgress(w):w.visualReloadLeft>0?100*(1-w.visualReloadLeft/visualDuration(w)):100;
-      for(const cue of reloadCueNames(w.type,before,after,w.emptyReload))snd(cue);
+      for(const cue of reloadCueNames(w.type,before,after,w.emptyReload))
+        snd(w.type==='sniper'&&cue==='rifleRelease'?'sniperRelease':cue);
     }
   });
   const cur=P.weapons[P.curWeapon];
@@ -3269,7 +3704,8 @@ function updateReloads(dt){
   if(changed)updateHUD();
 }
 function startReload(w,automatic=false){
-  if(unlimitedArsenalActive){
+  if(w?.melee)return false;
+  if(freeAmmo(w)){
     if(!hasVisualMagazine(w)||w.visualReloadLeft>0)return false;
     w.visualShots=0;w.visualDuration=Math.max(.05,w.reload*P.reloadMult);
     w.visualReloadLeft=w.visualDuration;w.emptyReload=automatic;
@@ -3305,10 +3741,13 @@ function sledPlacement(type=P.weapons[P.curWeapon]?.type){
   sledPoint.copy(from).addScaledVector(sledForward.normalize(),2.35);
   const {x,z}=sledPoint;
   sledPoint.y=environment.groundHeight(x,z)+.012;
+  const limit=CFG.worldSize/2-2;
+  if(Math.max(Math.abs(x),Math.abs(z))>limit)return 'sledBlocked';
   if(shopFootprint(from.x,from.z)||shopFootprint(x,z))return 'sledShop';
   const mine=type==='mine';
   const radius=mine?KROT_CLEARANCE:.45;
-  if(environment.field().onBoards(sledPoint,radius)||isBlocked(sledPoint,radius)||solidSweepFraction(from.x,from.z,x-from.x,z-from.z,0,CFG.worldSize/2-2)<1)return 'sledBlocked';
+  if(stashField?.taken(sledPoint,radius))return 'sledBlocked';
+  if(environment.field().onBoards(sledPoint,radius)||isBlocked(sledPoint,radius)||solidSweepFraction(from.x,from.z,x-from.x,z-from.z,0,limit)<1)return 'sledBlocked';
   if(mine&&environment.overlapsScenery(sledPoint,KROT_CLEARANCE,.28))return 'sledBlocked';
   if(deployables.some(d=>!d.removed&&horizontalDistanceSq(d.mesh.position,sledPoint)<2.25))return 'sledSpace';
   return '';
@@ -3346,6 +3785,7 @@ function makeSledGuide(){
 }
 function clearSledFocus(){
   sledHold=null;
+  stashField?.showHint(null);
   if(sledHint)sledHint.hidden=true;
   if(sledPreview)sledPreview.visible=false;
   if(krotPreview)krotPreview.visible=false;
@@ -3369,7 +3809,7 @@ function focusedSled(type='trap'){
 }
 function beginSledReturn(){
   const d=focusedSled();
-  if(d&&!d.triggered)sledHold={d,elapsed:0};
+  if(d&&!d.triggered&&!d.used)sledHold={d,elapsed:0};
 }
 // The ladder uses the existing interaction key and hint. Ground actors continue
 // to use terrain height, even when the hunter occupies the platform above them.
@@ -3386,7 +3826,7 @@ function drinkWater(){
   const gained=Math.min(20,P.maxHp-P.hp);
   if(gained<=0){showMsg(gameMessage('healthFull'),1200);return;}
   P.hp+=gained;drinkReadyAt=runSeconds+180;
-  snd('drink');updateHUD();showMsg(huntText('Вода  +','Water  +')+Math.round(gained)+huntText(' здоровья',' HP'),1600);
+  snd('well',.72);snd('drink');updateHUD();showMsg(huntText('Вода  +','Water  +')+Math.round(gained)+huntText(' здоровья',' HP'),1600);
 }
 function drinkHint(){
   const wait=Math.ceil(drinkReadyAt-runSeconds);
@@ -3427,7 +3867,8 @@ function useLadder(t){
   const foot=bottom.clone().set(t.entry[0],bottom.y,t.entry[1]);
   climb={t,bottom,top,ledge,foot,down,time:0,duration:menu.prefs.reduced?.32:1.36};
   lookout=t;
-  jumpQueued=false;shooting=false;shootOnce=false;P.vel.set(0,0,0);P.knockback=null;
+  cancelSword(P.weapons[P.curWeapon]);
+  jumpQueued=false;resetTrigger();P.vel.set(0,0,0);P.knockback=null;
   P.descentActor=null;P.onGround=false;clearSledFocus();
 }
 function advanceLadder(dt){
@@ -3437,7 +3878,8 @@ function advanceLadder(dt){
   if(u<.13)p.lerpVectors(c.bottom,c.foot,u/.13);
   else if(u<.77)p.lerpVectors(c.foot,c.ledge,(u-.13)/.64);
   else p.lerpVectors(c.ledge,c.top,(u-.77)/.23);
-  if(!menu.prefs.reduced&&Math.floor(old*4)!==Math.floor(c.time*4))snd('boards',.64);
+  const rungs=menu.prefs.reduced?1:4;
+  if(Math.floor(old*rungs)!==Math.floor(c.time*rungs))snd('ladder',.75);
   if(c.time<1)return;
   if(c.down){
     // Re-check the landing. An animal may have walked under the ladder.
@@ -3446,10 +3888,18 @@ function advanceLadder(dt){
   }
   climb=null;P.onGround=true;P.vel.set(0,0,0);P.stepTimer=0;
 }
+function focusedCache(){
+  if(!stashField||climb||lookout||!P.onGround||gamePaused||gameOver||shopOpen)return null;
+  const s=stashField.focus();
+  return s&&!shopInteraction()&&!focusedSled()&&!focusedSled('mine')?s:null;
+}
 function updateSledFocus(dt){
   const w=P.weapons[P.curWeapon],mine=w?.type==='mine',selected=mine||w?.type==='trap';
   if(sledPreview)sledPreview.visible=false;
   if(krotPreview)krotPreview.visible=false;
+  const cache=focusedCache();
+  stashField.showHint(cache,shopInteractKey().replace('Key',''));
+  if(cache){sledHold=null;sledHint.hidden=true;return;}
   const ladder=nearbyLadder(),well=ladder?null:nearbyWell();
   if(climb){clearSledFocus();return;}
   if(!well&&!ladder&&!selected&&!deployables.length&&!sledHold&&!sledPreview?.visible&&sledHint?.hidden)return;
@@ -3473,6 +3923,7 @@ function updateSledFocus(dt){
       sledHint.style.setProperty('--held',pct+'%');
       label=gameText('sledBusy',{id:d.id,pct});
     }else if(d.triggered)label=gameText(d.caughtBoar.isBoss?'sledBoss':'sledBoar',{id:d.id});
+    else if(d.used)label=(huntEnglish()?'Remaining catches: ':'Осталось поимок: ')+d.uses;
     else label=gameText(unlimitedArsenalActive&&d.paid===false?'sledPermanent':'sledReady',{id:d.id,key:shopInteractKey().replace('Key',''),seconds:Math.ceil((d.lifetime??CFG.deployableLifetime)-d.age)});
   }else if(fieldItem){
     label=gameText('mineReady',{id:fieldItem.id});
@@ -3575,9 +4026,9 @@ function placeSled(){
   fitSled(mesh,sledPoint);
   const d={type:'trap',id,mesh,age:0,lifetime:w.lifetime??CFG.deployableLifetime,armTime:.4,removed:false,triggered:false,paid:!unlimitedArsenalActive,
     wet:environment.weather()?.wetnessAmount()||0,from:w.type==='trap'?w.model.sledBody:null};
-  animateSled(d);scene.add(mesh);deployables.push(d);
+  mods.place(w,d);animateSled(d);scene.add(mesh);deployables.push(d);
   if(w.type==='trap'){w.sledAge=0;w.sledAt=runSeconds;w.model.endInspect?.();}
-  clearSledFocus();snd('sobolLeather',.52);addFeed(gameMessage('trapPlaced'));updateHUD();return true;
+  clearSledFocus();snd('armTrap',.85);addFeed(gameMessage('trapPlaced'));updateHUD();return true;
 }
 // Capture each supported step in actor space before and after the simulation tick.
 function sampleSledFeet(b,before){
@@ -3629,22 +4080,29 @@ function placeDeployable(type){
   const d={type,id:++krotSerial,mesh,age:0,armTime:w.armTime??1.05,removed:false,triggered:false,
     from:w.type==='mine'?w.model.krotBody:null};
   if(d.from){w.model.endInspect?.();w.krotAt=runSeconds;w.krotAge=0;}
-  getKrotField().animate(d,0,menu.prefs.reduced);
+  mods.place(w,d);getKrotField().animate(d,0,menu.prefs.reduced);
   scene.add(mesh);deployables.push(d);clearSledFocus();
-  snd('sobolLeather',.62);addFeed(gameMessage('minePlaced',{id:d.id}));updateHUD();return true;
+  snd('plant',.85);addFeed(gameMessage('minePlaced',{id:d.id}));updateHUD();return true;
 }
-function triggerDeployable(d,boar,index=0){
-  if(!d||d.triggered||d.removed||!boar||boar.dead||boar.removed||(d.type==='trap'&&boar.trappedBy))return;d.triggered=true;
+function triggerDeployable(d,boar,index=0,airburst=false){
+  if(!d||d.triggered||d.removed||(boar&&!modRules.alive(boar))||(d.type==='trap'&&(!boar||boar.trappedBy)))return;
+  d.triggered=true;
+  if(d.jump&&!airburst){
+    d.jumpAt=runSeconds;d.baseY=d.mesh.position.y;snd('armTrap',.7);return;
+  }
   if(d.type==='trap'){
     d.caughtBoar=boar;boar.trappedBy=d;boar.state=BS.IDLE;boar.chargeT=0;
     huntField.snare(boar);
     d.contact=catchPose(boar,d,index);
+    mods.caught(d);
     d.mesh.children[3].visible=false;
     animateSled(d);
     if(sledHold?.d===d)clearSledFocus();
     sobolSound('sledCatch',d.mesh.position,1);
     addFeed(gameMessage(boar.isBoss?'sledBoss':'sledBoar',{id:d.id}));updateHUD();
   }else{
+    if(d.chain)mods.chain(d);
+    const radius=airburst?10:WDEFS.mine.blastRadius;
     const pos=d.mesh.position.clone(),wet=(environment.weather()?.wetnessAmount()||0)>.4;
     const reduced=menu.prefs.reduced,light=SETTINGS.quality==='low'||PERF.adaptiveLevel>=2;
     getKrotField().scatter(d.mesh,true,wet,light,reduced);
@@ -3656,13 +4114,13 @@ function triggerDeployable(d,boar,index=0){
     for(const b of boars){
       if(b.dead||b.dying||b.removed)continue;
       const dist=Math.sqrt(supportDistanceSq(b.mesh.position,pos,relativeHeight(b.mesh.position),.02));
-      if(dist>=WDEFS.mine.blastRadius)continue;
+      if(dist>=radius)continue;
       hits++;
-      b.takeDmg(blastFalloff(WDEFS.mine.dmg,dist,WDEFS.mine.blastRadius),pos,{weaponType:'mine'});
+      b.takeDmg(blastFalloff(WDEFS.mine.dmg,dist,radius),pos,{weaponType:'mine'});
       if(b.dead)kills++;
-      else if(!reduced&&!b.trappedBy)b.visual?.krotReaction(1-dist/WDEFS.mine.blastRadius);
+      else if(!reduced&&!b.trappedBy)b.visual?.krotReaction(1-dist/radius);
     }
-    huntField.echo(pos,WDEFS.mine.dmg,WDEFS.mine.blastRadius);
+    huntField.echo(pos,WDEFS.mine.dmg,radius);
     addFeed(gameMessage('mineTriggered',{id:d.id,hits,kills}));
   }
 }
@@ -3696,6 +4154,7 @@ function updateDeployables(dt){
         item.visible=shade.visible=!far.visible;
       }
     }
+    if(d.jumpAt!=null){mods.jump(d);continue;}
     if(d.caughtBoar&&!d.caughtBoar.dead&&!d.caughtBoar.removed){
       if(d.lastAnimated===undefined||d.lastAnimated<.6)animateSled(d);
       d.lastAnimated=d.contact.time;continue;
@@ -3717,7 +4176,7 @@ function updateDeployables(dt){
       }
     }
     if(state.expired){removeDeployable(d);continue;}
-    if(!state.armed)continue;
+    if(!state.armed||mods.automate(d))continue;
     krotCandidates.length=0;
     let closest=null,linear=0;
     let mask=indexed?contactGrid.near(d.mesh.position.x,d.mesh.position.z):0;
@@ -3759,8 +4218,11 @@ const _treeColliders=[];
 function _regTree(x,z,mesh,index){
   _treeGrid.add(x,z);
   const transform=new THREE.Matrix4();mesh.getMatrixAt(index,transform);
-  transform.elements[13]+=environment.groundHeight(x,z);
-  _treeColliders.push({x,z,r:0.62,h:8,impact:{mesh,transform,index,kind:'bark'}});
+  // Both ends of the ray proxy are world heights. A cut replaces h with the stump top.
+  const baseY=environment.groundHeight(x,z);
+  transform.elements[13]+=baseY;
+  const h=baseY+mesh.geometry.parameters.height*transform.elements[5];
+  _treeColliders.push({x,z,r:0.62,baseY,h,impact:{mesh,transform,index,kind:'bark'}});
 }
 // Static movement circles. The halo covers small actor steps across cell edges.
 // Longer sweeps and exceptional radii retain the full exact sweep.
@@ -4028,13 +4490,14 @@ function playerTakeDmg(amt,fromPos=null,animal=false,drowning=false){
   if(!drowning)P.damageGrace=0.18;
   if(fromPos)P.lastDamageSource=fromPos.clone?fromPos.clone():new THREE.Vector3(fromPos.x||0,fromPos.y||0,fromPos.z||0);
   showDamageDirection(fromPos);
-  if(!drowning&&P.armor>0)amt=Math.round(amt*(1-P.armor));
+  if(!drowning&&armorNow()>0)amt=Math.round(amt*(1-armorNow()));
   amt=Math.max(1,Number.isFinite(amt)?amt:1);
   const wound=mastery.wound(hunt,P,amt,animal,runSeconds);
   if(wound.guarded)addFeed(gameMessage('huntGuard'));
   P.hp=wound.after;
   if(!menu.prefs.reduced)P.weapons[P.curWeapon]?.model?.reactViewHit?.();
   snd(drowning?'bubble':'hit');
+  if(animal&&!drowning)snd('hurt',.77);
   const vig=document.getElementById('dmg-vfx');
   vig.style.opacity=1; setTimeout(()=>{vig.style.opacity=0;},200);
   if(P.hp<=0){
@@ -4056,18 +4519,31 @@ function finishDeathScreen(){
   document.getElementById('final-headshots').textContent=P.headshots;
   document.getElementById('final-combo').textContent=P.maxCombo;
   renderHuntLog(true);
-  const record=menu.saveRun({score:P.score,kills:P.kills,level:P.level,headshots:P.headshots,maxCombo:P.maxCombo,seconds:Math.floor(runSeconds),contracts:runContracts,difficulty:SETTINGS.difficulty,date:new Date().toISOString()});
-  document.getElementById('final-new-record').hidden=!record.newRecord;
+  const run={score:P.score,kills:P.kills,level:P.level,headshots:P.headshots,maxCombo:P.maxCombo,seconds:Math.floor(runSeconds),contracts:runContracts,difficulty:SETTINGS.difficulty,date:new Date().toISOString()};
+  const warning=document.getElementById('save-warning'),retry=document.getElementById('retry-save');
+  warning.querySelector('p').textContent=huntText('Не все результаты сохранены. Повторите попытку до выхода из отчёта.','Some results could not be saved. Retry before leaving this report.');
+  retry.textContent=huntText('Повторить сохранение','Retry save');
+  let record=null;
+  function saveResults(){
+    record=menu.saveRun(run,record);
+    const {best,failed,newRecord}=record;
+    warning.hidden=failed.length===0;
+    retry.onclick=warning.hidden?null:saveResults;
+    document.getElementById('final-new-record').hidden=!newRecord||!warning.hidden;
+    document.getElementById('final-record').textContent=best&&best.score>0?
+      `Рекорд: ${best.score} очков · ${best.kills||0} убийств · ур. ${best.level||1}`:'';
+    menu.focus(warning.hidden?'new-hunt-btn':'retry-save');
+  }
+  saveResults();
   document.getElementById('final-time').textContent=menu.duration(runSeconds);
   document.getElementById('final-contracts').textContent=runContracts;
-  const best=saveBestScore(P.score,P.kills,P.level);
-  document.getElementById('final-record').textContent=`Рекорд: ${best.score} очков · ${best.kills} убийств · ур. ${best.level}`;
-  updateCursorState();menu.focus('new-hunt-btn');
+  updateCursorState();
 }
 function playerDie(fromPos=null,drowning=false){
   if(gameOver||deathCinematic)return;
   P.knockback=null;
-  gameOver=true;bossSpawnPending=false;bossSpawnAt=0;menu.close();clearTimeout(lockTimer);lockPending=false;
+  cancelSword(P.weapons[P.curWeapon]);
+  gameOver=true;bossSpawnPending=false;bossSpawnAt=0;bossesDue=0;menu.close();clearTimeout(lockTimer);lockPending=false;
   ++upgradeCountdownToken;upgradeChoiceArmed=false;
   resetCombatInput();
   if(document.pointerLockElement)document.exitPointerLock();
@@ -4117,6 +4593,9 @@ function switchWeapon(idx){
   if(gpsRequested)stowGps();
   clearSledFocus();
   const previous=P.weapons[P.curWeapon],w=P.weapons[idx];
+  if(w.melee)swordHintUntil=0;
+  if(previous.melee)cancelSword(previous);
+  if(!w.melee&&!w.deployable&&!w.assistanceOnly)lastFirearm=w.type;
   previous.model.endInspect?.();
   previous.model.resetOptic?.();
   // Never start a world animation from an item that has just left the camera.
@@ -4126,12 +4605,9 @@ function switchWeapon(idx){
     if(pending.type==='trap')animateSled(pending);
     else getKrotField().animate(pending,0,menu.prefs.reduced);
   }
+  resetTrigger();
   previous.model.visible=false;
   P.curWeapon=idx;
-  // Do not carry a held burst across a change of slot.
-  if(w.type==='bazooka'||previous.type==='bazooka'||(w.auto&&requiresAim(w))||(previous.auto&&requiresAim(previous))){
-    shooting=false;shootOnce=false;
-  }
   w.model.visible=true;
   setAimState(aimHeld);
   // Use the active game frame only, so equip freezes in a stable pause.
@@ -4139,7 +4615,7 @@ function switchWeapon(idx){
   if(menu.prefs.reduced||w.model.userData.viewmodel)w.model.position.copy(target);
   else w.model.position.set(0.5,-0.58,-0.55);
   w.model.equipViewVisual?.();
-  snd(w.type==='bazooka'?'gromEquip':w.deployable?'cloth':'equip');
+  snd(w.melee?'swordDraw':w.type==='bazooka'?'gromEquip':w.deployable?'cloth':'equip');
   updateHUD();
 }
 const breathPanel=document.getElementById('breath'),seaGlass=document.getElementById('sea-glass');
@@ -4151,7 +4627,10 @@ function seaDepth(p){
 function updateBreathing(depth,dt){
   if(!depth&&P.breath.air===BREATH_SECONDS&&breathPanel.hidden)return;
   const submerged=depth>CFG.playerHeight;
-  if(seaGlass.hidden===submerged)snd('splash',submerged?1:.72);
+  if(seaGlass.hidden===submerged){
+    snd('splash',submerged?1:.72);
+    if(!submerged&&P.breath.air<BREATH_SECONDS*.55)snd('gasp',.93);
+  }
   const damage=stepBreath(P.breath,submerged,dt);
   if(seaGlass.hidden===submerged)seaGlass.hidden=!submerged;
   const visible=depth>1.10||P.breath.air<BREATH_SECONDS;
@@ -4184,23 +4663,28 @@ function updatePlayer(dt){
   const move=playerMoveVector.set(dir.x*forward-dir.z*sideways,0,dir.z*forward+dir.x*sideways);
   const moving=move.lengthSq()>0;
   if(moving)move.normalize();
-  const pace=(P.aiming&&hunt.walkEnd>runSeconds?CFG.walkSpeed:spd)*(hunt.rushEnd>runSeconds?1.25:1);
+  const pace=(P.aiming&&hunt.walkEnd>runSeconds?CFG.walkSpeed:spd)*(hunt.rushEnd>runSeconds?1.25:1)*
+    (P.weapons[P.curWeapon]?.module==='drum'&&!gpsRequested?.88:1)*(isRun&&!P.aiming&&boosts.speed>runSeconds?1.3:1);
   const airborne=!P.onGround&&!climb;
+  const oldX=playerObj.position.x,oldZ=playerObj.position.z;
   for(let i=0;i<count;i++)stepPlayerMotion(dt/count,move,pace,moving);
   const depth=seaDepth(playerObj.position);
   updateBreathing(depth,dt);
   if(gameOver)return;
+  const travelling=moving&&(oldX!==playerObj.position.x||oldZ!==playerObj.position.z);
+  updateHunterSounds(dt,travelling,isRun,depth);
   const landed=airborne&&P.onGround&&!lookout;
   const jump=jumpQueued&&P.onGround&&!lookout&&!climb;
-  if(landed||(!jump&&moving&&P.stepTimer>(depth?.55:isRun?.26:.46)&&P.onGround)){
+  if(landed||(!jump&&travelling&&P.stepTimer>(depth?.55:isRun?.26:.46)&&P.onGround)){
     P.stepTimer=0;
     const p=playerObj.position,w=environment.weather();
     const ice=w.winter&&Math.max(Math.abs(p.x),Math.abs(p.z))>CFG.worldSize/2&&
       p.y<=ICE_LEVEL+CFG.playerHeight+.001;
     const foot=ice?'iceStep':depth>CFG.playerHeight?'bubble':depth?'wade':
-      lookout||shopFootprint(p.x,p.z)?'boards':w.sound.snow>.3?'snow':
+      lookout||shopFootprint(p.x,p.z)||environment.field().onBoards(p,0)?'boards':w.sound.snow>.3?'snow':
       ForestHunter.game.sandDistance(p.x,p.z,CFG.worldSize/2)>0?'sand':w.sound.wet>.41?'wetStep':'step';
     snd(foot,landed?1.46:isRun?1.1:1);
+    if(!landed&&travelling)stepLayers(foot,isRun);
     if(depth>0&&depth<1.6&&!menu.prefs.reduced)environment.splash(p);
   }
   if(jump){P.vel.y=depth>1?5:10;P.onGround=false;snd(depth?'wade':'cloth',.82);}
@@ -4281,7 +4765,7 @@ function sobolClearance(ray){
   return 1-THREE.MathUtils.smoothstep(distance,.46,1.94);
 }
 function updateViewMotion(dt){
-  if(!camera||!gameStarted)return;
+  if(!camera||!gameStarted||gameOver)return;
   const moving=actionActive('up')||actionActive('down')||actionActive('left')||actionActive('right');
   const running=Boolean(actionActive('run'));
   const amp=menu.prefs.reduced?0:(P.aiming ? .006 : (running ? .022 : .014));
@@ -4292,6 +4776,7 @@ function updateViewMotion(dt){
   const sway=lookout?.sway||0;
   camera.position.x=viewBobX+sway*1.25;camera.position.y=viewBobY+FX.blast.shake()+sway*.44;
   const w=P.weapons[P.curWeapon];
+  if(w?.melee&&!gpsRequested)advanceSword(w,dt);
   if(w&&w.model){
     const base=w.model.userData.readyPos||(w.model.userData.readyPos=new THREE.Vector3(.25,-.3,-.5));
     w.model.position.x+=(base.x+viewBobX*.9-w.model.position.x)*Math.min(1,dt*14);
@@ -4322,12 +4807,12 @@ function updateViewMotion(dt){
     if(grom)w.clothStep=Math.sin(viewBobTime)<-.85;
     w.model.rotation.z+=((viewBobX*1.5+weaponSwayX)*motion-w.model.rotation.z)*Math.min(1,dt*(grom?6:10));
     w.model.rotation.x+=(weaponSwayY*motion-w.model.rotation.x)*Math.min(1,dt*12);
-    const loaded=unlimitedArsenalActive||w.curAmmo>0;
+    const loaded=freeAmmo(w)||w.curAmmo>0;
     const visualReload=loaded?w.visualReloadLeft||0:0;
     const progress=w.reloading?reloadProgress(w)/100:visualReload>0?1-visualReload/visualDuration(w):0;
     if(w.type==='trap')w.sledAge=runSeconds-(w.sledAt??-2);
     if(w.type==='mine')w.krotAge=runSeconds-(w.krotAt??-2);
-    w.model.updateViewVisual?.({dt,sledAge:w.sledAge,krotAge:w.krotAge,reloading:w.reloading||visualReload>0,progress,aiming:P.aiming,reduced:menu.prefs.reduced,zoom:w.zoom,moving,running,loaded,
+    w.model.updateViewVisual?.({dt,weapon:w,aspect:camera.aspect,sledAge:w.sledAge,krotAge:w.krotAge,reloading:w.reloading||visualReload>0,progress,aiming:P.aiming,reduced:menu.prefs.reduced,zoom:w.zoom,moving,running,loaded,
       cooling:w.type==='bazooka'&&loaded&&performance.now()-w.lastShot<1000/w.rof,
       wetness:w.type==='trap'||w.type==='bazooka'||w.type==='pistol'?environment.weather()?.wetnessAmount():0,
       emptyReload:w.emptyReload,wall:w.wall,gps:gpsAmount,grounded:P.onGround,busy:shooting||gpsRequested||gpsAmount>0});
@@ -4338,11 +4823,11 @@ function updateViewMotion(dt){
   weaponSwayX*=Math.max(0,1-dt*8);weaponSwayY*=Math.max(0,1-dt*8);
 }
 
-function forestSpawn(initial=false){
+function forestSpawn(initial=false,relocating=false){
   const pp=playerObj.position;
   const near=horizontalDistanceSq(pp,arsenalPlan)<75**2;
   const living=boars.filter(b=>!b.dead&&!b.removed);
-  // Only one local animal. Space the others out even when the hunter stays at the shop.
+  // Keep the original opening hunt. Extra animals use the scheduled trails below.
   if(near&&!living.some(b=>horizontalDistanceSq(b.mesh.position,arsenalPlan)<85**2)&&(initial||Math.random()<.2)){
     const local=findSafeSpawn(pp,initial?32:CFG.spawnRadiusMin,initial?54:80,24,.8,
       p=>horizontalDistanceSq(p,arsenalPlan)>=34**2&&horizontalDistanceSq(p,arsenalPlan)<75**2);
@@ -4351,15 +4836,76 @@ function forestSpawn(initial=false){
   const spread=near?80:28;
   const acceptable=p=>horizontalDistanceSq(p,arsenalPlan)>=(near?115:85)**2&&
     living.every(b=>horizontalDistanceSq(b.mesh.position,p)>=spread**2);
-  return findSafeSpawn(pp,near?90:CFG.spawnRadiusMin,near?185:CFG.spawnRadiusMax,24,.8,acceptable);
+  return findSafeSpawn(pp,near?90:CFG.spawnRadiusMin,near?(relocating?BOAR_ACTIVE_RANGE:185):CFG.spawnRadiusMax,24,.8,acceptable);
+}
+function shopTrailSpawn(){
+  const s=shops[0];
+  if(!s||menu.prefs.stopBoars)return null;
+  const pp=playerObj.position;
+  if(horizontalDistanceSq(pp,s)>85**2&&!s.defense.guards.length)return null;
+  const residents=boars.filter(b=>b.shopTrail&&boarContactActive(b)&&horizontalDistanceSq(b.mesh.position,s)<85**2);
+  if(residents.length>=2)return null;
+  const side=residents.length?-residents[0].trailSide:Math.random()<.5?-1:1;
+  const forward=camera.getWorldDirection(new THREE.Vector3()),ray=new THREE.Ray();
+  camera.getWorldPosition(ray.origin);
+  const pos=findSafeSpawn(s,47,72,48,.8,p=>{
+    if((p.x-s.x)*side<12||p.z<s.z+14||horizontalDistanceSq(pp,p)<CFG.spawnRadiusMin**2)return false;
+    ray.direction.set(p.x,environment.groundHeight(p.x,p.z)+1.2,p.z).sub(ray.origin);
+    const dist=ray.direction.length();ray.direction.normalize();
+    // Only round a bend off screen or emerge from behind solid cover.
+    return ray.direction.dot(forward)<.35||!!firstObstacleHit(ray,dist-2);
+  });
+  return pos&&{pos,side};
+}
+// Distant boars sleep beyond 160 m. On long journeys a full sleeping herd
+// would otherwise occupy every spawn slot, leaving the new area empty.
+function distantBoar(){
+  const p=playerObj.position;
+  let farthest=BOAR_ACTIVE_RANGE**2,candidate=null,awake=false;
+  for(const b of boars){
+    if(b.dead||b.removed||b.dying||b.trappedBy)continue;
+    const d=horizontalDistanceSq(p,b.mesh.position);
+    if(d<=BOAR_ACTIVE_RANGE**2){awake=true;continue;}
+    if(b.cachePost&&stashField.list.includes(b.cachePost)&&b.cachePost.opened==null)continue;
+    if(b.shopTrail&&shops[0]?.defense.guards.length&&horizontalDistanceSq(b.mesh.position,arsenalPlan)<85**2)continue;
+    if(b.isBoss||b.hp!==b.maxHp||b.stunTimer>0||
+       b.tetherEnd>runSeconds||b.markEnd>runSeconds||b.lureUntil>runSeconds||b.slowUntil>runSeconds||
+       b.state===BS.ATTACK||b.state===BS.CHARGE)continue;
+    if(d>farthest){candidate=b;farthest=d;}
+  }
+  // Only draw from the nearer sleeping ring if there is no active animal.
+  return farthest>260**2||(!awake&&!P.aiming)?candidate:null;
 }
 function spawnBoar(){
   const alive=countAliveBoars(boars);
   const distance=horizontalDistanceSq(playerObj.position,arsenalPlan);
   const bonus=distance<75**2?0:distance<135**2?1:2;
-  if(alive>=boarCap(P.level,CFG,SETTINGS.diff.capBonus+bonus))return;
-  const pos=forestSpawn();
+  const cap=boarCap(P.level,CFG,SETTINGS.diff.capBonus+bonus);
+  // Two grazing slots, bounded by the same world maximum. Keep the
+  // ordinary distant-herd replacement available to a travelling hunter.
+  const trail=runSeconds>=CFG.respawnDelay/1000*SETTINGS.diff.spawnMult&&alive<Math.min(CFG.maxBoars+2,cap+2)
+    ?shopTrailSpawn():null;
+  if(trail){
+    const b=new Boar(trail.pos,1+(P.level-1)*.16,false,chooseVariant(P.level,Math.random()));
+    b.foraging=true;b.shopTrail=true;b.trailSide=trail.side;b.idleT=.7;
+    boars.push(b);
+    return;
+  }
+  const distant=alive>=cap&&!menu.prefs.stopBoars?distantBoar():null;
+  if(alive>=cap&&!distant)return;
+  const pos=forestSpawn(false,!!distant);
   if(!pos)return; // The regular respawn timer will try again.
+  if(distant){
+    // Reuse the same actor, collider and radar marker. No kills or rewards.
+    distant.shopTrail=false;distant.hunterDamage=0;
+    distant.cachePost=null;
+    distant.mesh.position.copy(pos);distant.syncGroundSupport();
+    distant.state=BS.IDLE;distant.idleT=1.5;distant.braking=0;
+    distant.patrolTarget=distant.feedingAt=distant.route=distant.ram=distant.track=null;
+    distant.lastNoise=P.shotCount;distant.foraging=distant.variantKey!=='rabid';
+    distant.mesh.updateMatrixWorld(true);
+    return;
+  }
   const lm=1+(P.level-1)*0.16;
   const b=new Boar(pos,lm,false,chooseVariant(P.level,Math.random()));
   b.foraging=!bonus||(alive%2===1&&b.variantKey!=='rabid');
@@ -4383,7 +4929,8 @@ function registerKill(boar){
   P.maxCombo=Math.max(P.maxCombo,P.combo);
   const points=killPoints(boar,P.combo,SETTINGS.diff.scoreMult);
   P.kills++;P.score+=points;
-  const cash=killCash(boar,P.lootMult);P.cash+=cash;
+  const bonus=P.hunt?.boost?.luck&&P.hunt.boost.luck>runSeconds?2:1;
+  const cash=killCash(boar,P.lootMult*bonus);P.cash+=cash;
   if(boar instanceof Boar)awardShopTrophy(P,boar);
   addFeed(gameMessage('cashEarned',{cash}));
   updateContract('kill',boar);
@@ -4421,8 +4968,6 @@ function completeContract(){
   contract.completed=true;runContracts++;
   const rewardScore=contract.rewardScore;
   P.score+=rewardScore;
-  // Contracts count toward the boss threshold just like ordinary combat XP.
-  // Active/pending boss guards still prevent duplicate spawns.
   grantXP(contract.rewardXp);
   P.cash+=contract.rewardCash;
   const rare=mastery.contractReward(hunt,contract,P.level);
@@ -4438,13 +4983,14 @@ function completeContract(){
 
 // ===== UPGRADES =====
 function grantXP(amount,canTriggerBoss=true){
-  const result=advanceXpState({
-    level:P.level,xp:P.xp,xpToNext:P.xpToNext,levelStreak:P.levelStreak
-  },amount,{canTriggerBoss,bossActive,bossSpawnPending});
-  P.level=result.level;P.xp=result.xp;P.xpToNext=result.xpToNext;P.levelStreak=result.levelStreak;
+  const result=advanceXpState(P,amount);
+  P.level=result.level;P.xp=result.xp;P.xpToNext=result.xpToNext;
   P.dmgMult=mastery.multiplier(P.level);
   upgradeQueue+=result.upgradeQueueDelta;
-  if(result.shouldScheduleBoss)scheduleBossSpawn(2500);
+  if(canTriggerBoss&&result.bossesEarned){
+    bossesDue+=result.bossesEarned;
+    scheduleBossSpawn();
+  }
   if(result.gained>0)setTimeout(()=>processUpgradeQueue(),700);
 }
 function processUpgradeQueue(){
@@ -4453,7 +4999,7 @@ function processUpgradeQueue(){
 function claimHuntOption(id,level,master){
   if(mastery.bonuses.includes(id)){
     const w=P.weapons[P.curWeapon];
-    if(id==='supply'&&w)w.totalAmmo+=w.baseMag*2;
+    if(id==='supply'&&w){const target=supplyWeapon();target.totalAmmo+=target.baseMag*2;}
     if(id==='care')P.hp=Math.min(P.maxHp,P.hp+35);
     if(id==='bounty')P.cash+=150;
     if(id==='cache'){P.cash+=100;hunt.shells=Math.min(18,hunt.shells+6);}
@@ -4501,12 +5047,16 @@ function showUpgradeMenu(replace=null){
     };
   };
   // Keep the contract credit if fewer than three fresh choices remain.
-  reroll.hidden=master||!hunt.swap||mastery.levelOptions(hunt,P,menu.prefs,options,()=>0).length<3;
+  reroll.hidden=master||(!hunt.swap&&!hunt.tokens)||mastery.levelOptions(hunt,P,menu.prefs,options,()=>0).length<3;
   reroll.disabled=true;
-  reroll.textContent=huntText('Заменить карты · 1','Redraw cards · 1');
-  guarded(reroll,()=>{hunt.swap=false;showUpgradeMenu(options);});
+  reroll.textContent=huntText('Заменить карты · ','Redraw cards · ')+(hunt.tokens+Number(hunt.swap));
+  guarded(reroll,()=>{if(hunt.swap)hunt.swap=false;else if(hunt.tokens)hunt.tokens--;else return;showUpgradeMenu(options);});
   options.forEach((id,i)=>{
     const info=huntUi.card(id,en,master,{level,enemyHp:SETTINGS.diff.enemyHp,bullet:WDEFS.smg.dmg,dmgMult:mastery.multiplier(level)});
+    if(id==='supply'&&P.weapons[P.curWeapon]?.melee){
+      const target=gameText('weapon.'+supplyWeapon().type);
+      info.desc=huntText('Два базовых магазина для оружия «'+target+'».','Two standard magazines for '+target+'.');
+    }
     const card=document.createElement('button');card.type='button';card.disabled=true;card.dataset.skill=id;
     const role=mastery.roles[id],pair=!master&&mastery.partner(hunt,id);
     card.className='ucard t'+(role===undefined?1:role+1)+(pair?' synergy':'');
@@ -4549,18 +5099,25 @@ function updateHUD(){
   if(w){
     const sled=w.type==='trap';
     const caught=sled?deployables.reduce((n,d)=>n+(d.caughtBoar?1:0),0):0;
-    const weaponView=buildWeaponHud(w,w.deployable||w.type==='bazooka'?1:P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES,menu.prefs.language,caught);
+    const blade=w.melee&&!gpsRequested;
+    document.body.classList.toggle('sword-view',!!blade);
+    DOM.slots[0].classList.toggle('suggested',!blade&&!gpsRequested&&runSeconds<swordHintUntil);
+    const weaponView=w.melee?{stats:gameText('swordStats',{
+      quick:ForestHunter.weapons.swordStrike(w,false,P.dmgMult).damage,
+      heavy:ForestHunter.weapons.swordStrike(w,true,P.dmgMult).damage
+    })}:buildWeaponHud(w,w.deployable||w.type==='bazooka'?1:P.dmgMult,countDeployables(w.type),CFG,AMMO_NAMES,menu.prefs.language,caught);
     const stats=gpsRequested?gameText('navScreenHint'):weaponView.stats;
-    const weaponName=gpsRequested?'GPS · '+gameText(gpsMode==='map'?'navMap':'navCompass'):gameText('hud.model.'+w.type,{},gameText('weapon.'+w.type,{},w.name));
+    const weaponName=gpsRequested?'GPS · '+gameText(gpsMode==='map'?'navMap':'navCompass'):w.melee?gameText(w.trophy?'gear.alphaFang':'weapon.sword'):gameText('hud.model.'+w.type,{},gameText('weapon.'+w.type,{},w.name));
     if(HUD_LAST.wname!==weaponName){DOM.wname.textContent=weaponName;HUD_LAST.wname=weaponName;}
     if(HUD_LAST.wstats!==stats){DOM.wstats.textContent=stats;HUD_LAST.wstats=stats;}
-    const ammo=unlimitedArsenalActive?'∞':w.deployable?w.curAmmo+w.totalAmmo:w.curAmmo, reserve=unlimitedArsenalActive?'∞':w.totalAmmo;
+    const free=freeAmmo(w);
+    const ammo=free?'∞':w.deployable?w.curAmmo+w.totalAmmo:w.curAmmo, reserve=free?'∞':w.totalAmmo;
     if(HUD_LAST.curAmmo!==ammo){
-      DOM.ammo.classList.toggle('infinite',unlimitedArsenalActive);
+      DOM.ammo.classList.toggle('infinite',free);
       DOM.curAmmo.textContent=ammo;HUD_LAST.curAmmo=ammo;
     }
     if(HUD_LAST.totalAmmo!==reserve){DOM.totAmmo.textContent=reserve;HUD_LAST.totalAmmo=reserve;}
-    const hint=!gpsRequested&&needsReloadHint(w,unlimitedArsenalActive);
+    const hint=!w.melee&&!gpsRequested&&needsReloadHint(w,free);
     if(DOM.reloadHint.hidden===hint)DOM.reloadHint.hidden=!hint;
     if(hint){
       const key=menu.keyText(menu.prefs.keys.reload);
@@ -4568,7 +5125,8 @@ function updateHUD(){
     }
     updateReloadBar(w);
   }
-  const playerView=buildPlayerHud(P,menu.prefs.language);
+  const armor=armorNow();
+  const playerView=buildPlayerHud(P,menu.prefs.language,armor);
   const hpPct=playerView.hpPct;
   if(HUD_LAST.hpPct!==hpPct){DOM.hpFill.style.width=hpPct+'%';HUD_LAST.hpPct=hpPct;}
   const critical=hpPct>0&&hpPct<28;
@@ -4581,8 +5139,8 @@ function updateHUD(){
     DOM.hpMax.textContent='/ '+P.maxHp;
     HUD_LAST.hpLabel=hpLabel;HUD_LAST.critical=critical;
   }
-  DOM.health.classList.toggle('armored',P.armor>0);
-  if(P.armor>0){
+  DOM.health.classList.toggle('armored',armor>0);
+  if(armor>0){
     const armorLabel=playerView.armorLabel;
     if(HUD_LAST.armorLabel!==armorLabel){DOM.armorText.textContent=armorLabel;HUD_LAST.armorLabel=armorLabel;}
   }
@@ -4663,11 +5221,66 @@ function showMsg(txt,dur){
   m._t=setTimeout(()=>{m.style.opacity=0;},dur);
 }
 const arsenalPlan=ForestHunter.assets.arsenal.layout;
+// ===== SHOP DEFENSE =====
+function hireShopGuard(index,price){
+  if(!shopTradeLegal())return false;
+  const defense=activeShop.defense;
+  const quote=ForestHunter.ai.shopGuards.hireQuote(defense.guards.length,P.cash,index,price);
+  if(!quote)return false;
+  // Construct before payment. Repeated clicks on a stale offer cannot buy a second post.
+  ForestHunter.assets.withVisualRandom(()=>defense.hire(quote.post));
+  renderer.includeForestActors?.([defense.guards.at(-1).view.root]);
+  P.cash=quote.balance;
+  recordShopTrade('buy',activeShop.id,[{kind:'guard',type:quote.post.type,quantity:1,price}],price);
+  updateShopHud();snd('trade');sceneDirty=true;
+  return true;
+}
+function guardShot(guard,rc,eject){
+  const {post,gun}=guard,{ray,far}=rc;
+  const visible=horizontalDistanceSq(playerObj.position,ray.origin)<110**2;
+  const {first,obstacle,liveHit,propHit}=traceShot(rc,far,true,visible,false,false,true);
+  const animal=first.type==='boar'?liveHit:null;
+  const end=animal?.hit.point||(first.type==='obstacle'?obstacle.point:first.type==='prop'?propHit.hit.point:ray.at(far,new THREE.Vector3()));
+  if(visible)ForestHunter.assets.withVisualRandom(()=>{
+    sobolSound(post.type,ray.origin,.64);
+    FX.flash(ray.origin,false,post.type,ray.direction,true);
+    FX.shell(eject,post.type,true,new THREE.Vector3(-ray.direction.z,0,ray.direction.x).normalize());
+    FX.tracer(ray.origin,end,post.type);
+    if(first.type==='obstacle'){
+      if(obstacle.kind==='ground')environment.weather().powder(end,4);
+      const contact=obstacle.groundContact?{hit:obstacle.groundContact,kind:'ground'}:
+        obstacle.exact?{hit:obstacle.exact,kind:impactKind(obstacle.exact)}:
+        FX.surfaceImpact.find(ray,obstacle.receiver?.section||obstacle.receiver,obstacle.distance,far);
+      if(contact)FX.surfaceImpact.emit(contact,ray.direction,camera,{reduced:menu.prefs.reduced||SETTINGS.quality==='low',
+        compact:post.type==='smg',owner:impactOwner(obstacle.receiver),followMesh:!!obstacle.receiver?.moving});
+      else FX.impact(end,false,true);
+    }
+  });
+  // An errant round stops at scenery or a barrel. No player perks, barrel explosions
+  // or other side effects of pressing the hunter's trigger.
+  if(animal)animal.boar.takeDmg(post.damage,end,{guard:true,weaponType:post.type},
+    visible?{hit:animal.hit,ray,id:gun.shots}:null);
+}
+function updateGuardStatus(){
+  const shop=shops[0],guards=shop?.defense.guards,el=document.getElementById('guard-status');
+  const show=!!guards?.length&&horizontalDistanceSq(playerObj.position,shop)<=45**2;
+  if(el.hidden===show)el.hidden=!show;
+  if(!show)return;
+  const firing=guards.some(g=>runSeconds-g.lastShot<1.6);
+  const text=gameText(firing?'guardFiring':'guardStandby',{count:guards.length});
+  if(el.textContent!==text){el.textContent=text;el.classList.toggle('engaged',firing);}
+}
+
 function createShops(){
   // Terrain, vegetation and props reserve this site before placement.
   const {x,z,eaves}=arsenalPlan,base=environment.groundHeight(x,z)+.025;
   const site={id:1,x,z,base,top:base+eaves,inventory:createShopStock(1)};
   ForestHunter.assets.withVisualRandom(()=>buildShop(site));
+  site.defense=ForestHunter.game.createShopDefense(THREE,site,{
+    front:arsenalPlan.front,scene,player:playerObj.position,floor:walkSurfaceHeight,weapons:WDEFS,
+    weapon:wmodel,alive:boarContactActive,obstacle:firstObstacleHit,shoot:guardShot,
+    active:()=>!gamePaused&&!gameOver
+  });
   shops.push(site);updateShopHud();
 }
 function buildShop(site){
@@ -4816,11 +5429,33 @@ function shopViewPoseClear(root,obstacles){
   }
   return true;
 }
-// Draw only. Keep the shot ray, mouse aim and shop clearance unchanged.
+// Sample the same pose that is drawn near shop walls and field structures.
+function hipFireMuzzle(model,ray){
+  const muzzle=new THREE.Vector3();
+  const sample=()=>{
+    model.getViewAnchor('muzzle',muzzle);
+    model.getMuzzleDirection(ray.direction);
+    return muzzle;
+  };
+  if(!withShopViewClearance(()=>model.visible?drawFieldView(sample):null))sample();
+
+  // A first-person model can project beyond a nearby trunk or wall. Retract
+  // the launch point to the near side without turning the shot towards the eye.
+  const offset=muzzle.clone().sub(ray.origin);
+  const length=offset.length();
+  if(length>0){
+    const path=new THREE.Raycaster(ray.origin,offset.divideScalar(length),0,length);
+    const {first}=traceShot(path,length,true,true,false,false,true);
+    if(first.type!=='none')path.ray.at(Math.max(0,first.distance-.01),muzzle);
+  }
+  ray.origin.copy(muzzle);
+  return muzzle;
+}
 const fieldEye=new THREE.Vector3();
-function drawFieldView(){
+function renderFieldScene(){return environment.renderFrame(camera);}
+function drawFieldView(draw=renderFieldScene){
   const root=gpsVisual?.visible?gpsVisual:P.weapons[P.curWeapon]?.model;
-  if(!root?.visible||root.parent!==camera)return environment.renderFrame(camera);
+  if(!root?.visible||root.parent!==camera)return draw();
   const p=camera.getWorldPosition(fieldEye);
   let gap=2;
   for(const s of structuresAt(p.x,p.z,0,0,2)){
@@ -4830,12 +5465,12 @@ function drawFieldView(){
     const dz=Math.max(0,Math.abs(z*w.c+x*w.s)-w.max.z);
     gap=Math.min(gap,Math.hypot(dx,dz));
   }
-  if(gap>=2)return environment.renderFrame(camera);
+  if(gap>=2)return draw();
   const near=camera.near,ratio=Math.max(.075,gap/2);
   const position=root.position.clone(),scale=root.scale.clone();
   try{
     root.position.multiplyScalar(ratio);root.scale.multiplyScalar(ratio);
-    camera.near=near*ratio;camera.updateProjectionMatrix();environment.renderFrame(camera);
+    camera.near=near*ratio;camera.updateProjectionMatrix();return draw();
   }finally{
     root.position.copy(position);root.scale.copy(scale);root.updateWorldMatrix(true,true);
     camera.near=near;camera.updateProjectionMatrix();
@@ -4989,8 +5624,9 @@ function shopOfferReason(kind,type,offer){
     if(type==='gps'&&hunt.gps||type==='vest'&&hunt.vest)return 'shopOwned';
     if(type==='shells'&&hunt.shells>12)return 'gear.full';
     if(gear.weapon&&!gun)return 'shopRequiresWeapon';
-    if(gear.weapon&&gearInstalled(gun,gear))return 'gear.installed';
     if(gun&&(gun.reloading||gun.visualReloadLeft))return 'gear.busy';
+    if(gear.weapon&&gearInstalled(gun,gear))return 'gear.installed';
+    if(gear.weapon&&hunt.workshop?.has(type))return 'shopOwned';
   }
   if(!offer.stock)return 'shopSoldOut';
   if(kind==='ammo'&&!owned)return 'shopRequiresWeapon';
@@ -5285,7 +5921,8 @@ function ramLookout(b,target,dt,pp){
   b.ram=null;b.ramRecovery=.79;tower.nextHit=runSeconds+.39;
   tower.hp=Math.max(0,tower.hp-(b.isBoss?42:b.variantKey==='armored'?28:20));
   const point=new THREE.Vector3(post.x,tower.g.position.y+.81,post.z);
-  sobolSound(!tower.hp?'doorCrash':tower.hp<55?'doorSplit':'doorThud',point,1);
+  sobolSound(tower.hp<55?'doorSplit':'doorThud',point,1);
+  if(tower.hp)sobolSound('towerStrain',point,tower.hp<55?.92:.48);
   tower.impactAt=runSeconds;tower.side=(post.x-tower.g.position.x>=0?1:-1);
   if(!menu.prefs.reduced)FX.smoke(point,true,-Math.PI/2,.27,.39);
   return 'ram';
@@ -5413,10 +6050,11 @@ function stowGps(){
 }
 function equipGps(){
   if(!hunt.gps||!gpsVisual||gpsRequested)return;
-  shooting=shootOnce=false;setAimState(false);clearSledFocus();
+  resetTrigger();setAimState(false);clearSledFocus();
   const w=P.weapons[P.curWeapon];
+  if(w.melee)cancelSword(w);
   w.model.endInspect?.();w.model.visible=false;
-  gpsMode='map';gpsRequested=true;snd('cloth');document.body.classList.add('gps-view');
+  gpsMode='map';gpsRequested=true;snd('cloth');if(menu.prefs.uiSound)snd('gpsOn');document.body.classList.add('gps-view');
   HUD_LAST.weaponIdx=-1;
   updateNavigator();updateGpsPose(0);updateHUD();
 }
@@ -5432,21 +6070,25 @@ function updateNavigator(){
   const shop=selectNavigatorShop(shops,navigatorTarget,pos);
   if(!shop&&gpsCamp<0)gpsCamp=0;
   const camp=camps[gpsCamp];
-  if(!camp&&!shop)return;
-  const {target,distance,bearing,headingText,statusKey}=buildNavigatorModel(pos,playerObj.rotation.y,shop,camp,gpsCamp);
+  const {target:cache,markers}=stashField.navigation();
+  if(!camp&&!shop&&!cache)return;
+  const {target,distance,bearing,headingText,statusKey}=buildNavigatorModel(pos,playerObj.rotation.y,shop,cache||camp,gpsCamp);
+  const title=cache?cache.marked?huntText('Клад','Treasure'):cache.air?huntText('Воздушный груз','Airdrop'):
+    huntText('Тайник № ','Cache #')+cache.serial:camp?gameText('navCamp',{number:gpsCamp+1}):shopName(shop.id);
   gpsVisual.updateScreen({mode:gpsMode,heading:headingText,bearing:Math.round(bearing),
     x:Math.round(pos.x*2)/2,z:Math.round(pos.z*2)/2,
-    markers:[...shops.map(s=>({id:s.id,x:s.x,z:s.z+4.4})),...camps.map((c,i)=>({...c,id:'camp-'+(i+1)}))],
-    selected:target,target:camp?gameText('navCamp',{number:gpsCamp+1}):shopName(shop.id),
-    distance:gameText('navDistance',{distance}),status:gameText(statusKey),
+    markers:[...shops.map(s=>({id:s.id,x:s.x,z:s.z+4.4})),...camps.map((c,i)=>({...c,id:'camp-'+(i+1)})),
+      ...deployables.filter(d=>d.beacon&&!d.removed).map(d=>({id:'trap-'+d.id,trap:true,caught:d.triggered,x:d.mesh.position.x,z:d.mesh.position.z})),...markers],
+    selected:cache?.id??target,target:title,
+    distance:gameText('navDistance',{distance}),status:cache&&statusKey==='navCampArrived'?huntText('Тайник рядом','Cache nearby'):gameText(statusKey),
     title:gameText(gpsMode==='map'?'navMap':'navCompass'),
     winter:environment.weather().winter},environment.groundHeight,CFG.worldSize,SEA_LEVEL,environment.chart(),_treeColliders);
 }
 function cycleNavigator(){
-  if(menu.prefs.uiSound)snd('ui');
+  if(menu.prefs.uiSound)snd('gpsTarget');
   const camps=environment.navigationCamps();
-  if(gpsCamp+1<camps.length)gpsCamp++;
-  else gpsCamp=shops.length?-1:0;
+  if(!stashField.navigation().target&&gpsCamp+1<camps.length)gpsCamp++;
+  else if(!stashField.selectNext())gpsCamp=shops.length?-1:0;
   updateNavigator();
 }
 function renderShop(reset=false){
@@ -5456,6 +6098,11 @@ function renderShop(reset=false){
     shopCatalog=ForestHunter.ui.createShopCatalog({
       player:P,cart:shopCart,history:shopHistory,language:()=>menu.prefs.language,
       text:gameText,shopName,shopItemName,shopOfferReason,currentSaleOffer,
+      refit:(type,remove)=>{
+        if(!shopTradeLegal()||!ForestHunter.game.changeGear(P,type,WDEFS,remove))return false;
+        updateSlots();updateHUD();sceneDirty=true;return true;
+      },
+      guardCount:()=>activeShop.defense.guards.length,hire:hireShopGuard,
       allowed:shopTradeLegal,buy:buyShopItem,sell:sellShopItem,add:addShopCart,
       quote:purchaseQuote,checkout:checkoutShopCart,close:closeShop
     });
@@ -5496,6 +6143,9 @@ function completeShopPurchase(entries,shopId,shelf=null){
   }
   P.hp=plan.hp;P.cash=plan.cash;Object.assign(shop.inventory.stock,plan.stock);shop.inventory.nextRestock=plan.nextRestock;
   for(const line of plan.lines)if(line.kind==='gear')applyGear(P,line.type,WDEFS);
+  if(hunt.workshop?.has('grenade-rifle')){
+    for(const line of plan.lines)if(line.kind==='ammo'&&line.type==='rifle')hunt.grenades+=line.quantity;
+  }
   recordShopTrade('buy',shopId,plan.lines,plan.total);
   updateShopStockLabels(shop);snd('trade');updateSlots();sceneDirty=true;return true;
 }
@@ -5525,7 +6175,7 @@ function sellShopItem(kind,type,quantity=1){
   if(kind==='weapon'){
     const w=P.weapons.find(w=>w.type===type&&!w.assistanceOnly);
     if(!w||w.type==='pistol')return false;
-    if(w===P.weapons[P.curWeapon])switchWeapon(0);
+    if(w===P.weapons[P.curWeapon])switchWeapon(P.weapons.findIndex(w=>w.type==='pistol'));
     const current=P.weapons[P.curWeapon];
     camera.remove(w.model);disposeObject3D(w.model,true);
     P.weapons.splice(P.weapons.indexOf(w),1);P.curWeapon=P.weapons.indexOf(current);
@@ -5536,7 +6186,7 @@ function sellShopItem(kind,type,quantity=1){
   }else if(kind==='trophy'){
     P.trophies[type]-=quantity;addShopReputation(P,quantity);
     if(type!=='normal'&&!hunt.pack){
-      const gun=P.weapons[P.curWeapon],w=gun&&!gun.assistanceOnly?gun:P.weapons[0];
+      const w=supplyWeapon();
       hunt.pack=true;w.totalAmmo+=w.baseMag*2;
       addFeed(gameMessage('huntPack',{n:w.baseMag*2}),3800);
     }
@@ -5570,7 +6220,7 @@ function isUpgradeOpen(){
 const movementAliases={up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight'};
 function actionActive(action){
   const binding=menu.prefs.keys[action];
-  return Boolean(keys[binding]||(action==='run'?binding==='ShiftLeft'&&keys.ShiftRight:keys[movementAliases[action]]));
+  return Boolean(keys[binding]||(action==='run'?binding==='ShiftLeft'&&keys.ShiftRight&&!menu.keyAction('ShiftRight'):keys[movementAliases[action]]));
 }
 function showOpticPower(model){
   const value=String(model.opticPower());
@@ -5579,6 +6229,7 @@ function showOpticPower(model){
 function setAimState(held){
   if(!held)huntField?.resetAim();
   if(held&&gpsRequested)return;
+  if(P.weapons[P.curWeapon]?.melee)held=false;
   aimHeld=held;
   const msg=document.getElementById('msg');
   const weapon=P.weapons[P.curWeapon];
@@ -5587,6 +6238,7 @@ function setAimState(held){
   if(msg?._gameMessage?.key==='aimRequired'&&(held||!requiresAim(weapon))){
     clearTimeout(msg._t);msg.style.opacity=0;msg._gameMessage=null;
   }
+  if(held&&!P.aiming&&weapon&&!weapon.deployable&&gameStarted&&!gamePaused&&!gameOver)snd('jacket',.56);
   P.aiming=Boolean(held&&weapon&&!weapon.deployable);
   renderer?.setForestScopeActive?.(P.aiming&&weapon.type==='sniper');
   document.body.classList.toggle('sled-view',!!weapon?.deployable);
@@ -5602,13 +6254,34 @@ function setAimState(held){
   weapon?.model?.syncOptic?.();
   camera.updateProjectionMatrix();
 }
+// Aim changes affect accuracy. A slot change or interrupted input also
+// cancels the held trigger and any outstanding two- or three-round burst.
+function resetTrigger(){
+  shooting=false;
+  shootOnce=false;
+  mods?.queue(null,0);
+}
+// Opera can consume mouseup during a gesture. Its setting is private, so
+// track interrupted right presses, including heavy cuts where aimHeld is false.
+let operaRightHeld=false;
+function pauseForBrowser(){
+  const showNotice=operaRightHeld;
+  setPaused(true,false);
+  if(showNotice&&gamePaused)menu.open('opera',document.getElementById('resume-btn'));
+}
+function confirmHuntExit(event){
+  if(!gameStarted||gamePaused||gameOver||document.pointerLockElement!==renderer.domElement)return;
+  event.preventDefault();
+  event.returnValue=true;
+  pauseForBrowser();
+}
 function resetCombatInput(){
+  operaRightHeld=false;
   clearSledFocus();
   clearKeeperWarning();
   stowGps();
   keys={};
-  shooting=false;
-  shootOnce=false;
+  resetTrigger();
   jumpQueued=false;
   P.weapons[P.curWeapon]?.model?.resetOptic?.();
   setAimState(false);
@@ -5678,17 +6351,6 @@ function setPaused(paused,requestLock=true,viaEscape=false){
 }
 function togglePause(){
   setPaused(!gamePaused,true);
-}
-function readBestScore(){
-  const value=readJson('forestHunterBest',null);
-  if(value&&Number.isFinite(value.score))return {score:value.score||0,kills:value.kills||0,level:value.level||1};
-  return {score:0,kills:0,level:1};
-}
-function saveBestScore(score,kills,level){
-  const old=readBestScore();
-  const best=score>old.score?{score,kills,level}:old;
-  writeJson('forestHunterBest',best);
-  return best;
 }
 function updateRecordText(){menu.refreshRecords();}
 async function toggleFullscreen(){
@@ -5887,6 +6549,16 @@ function init(){
 
   precacheAssets();
   FX._init();
+  modView=ForestHunter.ui.createWorkshopView(THREE,scene,()=>menu.prefs.reduced);
+  mods=modRules.create({THREE,P,hunt,now:()=>runSeconds,animals:()=>boars,placed:()=>deployables,
+    view:modView,trigger:triggerDeployable,remove:removeDeployable,ground:walkSurfaceHeight,
+    walk:moveBoarSafely,player:()=>playerObj.position,grenade:fireGrenade,
+    charging:b=>b.state===BS.CHARGE||b.state===BS.ATTACK,
+    lure:(b,p,end)=>{b.lure=p;b.lureUntil=end;b.state=BS.CHASE;b.braking=0;b.route=b.ram=b.track=null;},
+    beep:id=>{snd('gpsTarget');showMsg((huntEnglish()?'Trap activated #':'Сработал капкан № ')+id,2400);},
+    clearDistance:(ray,range)=>Math.min(range,firstObstacleHit(ray,range)?.distance??range,
+      nearestPropHit(new THREE.Raycaster(ray.origin,ray.direction,0,range))?.hit.distance??range)
+  });
   environment.createWorld();
   for(const root of scene.children){
     if(root.name==='forest-rocks'||root.name==='forest-boulders')breakableProps.push(root);
@@ -5900,9 +6572,11 @@ function init(){
   setQuality(SETTINGS.quality,false);
   previewCamera=new THREE.PerspectiveCamera(54,window.innerWidth/window.innerHeight,.1,800);
   updateMenuBackground();
-  addWeapon('pistol');
-  renderer.includeForestActors?.([P.weapons[0].model]);
-  gpsVisual=ForestHunter.assets.createNavigatorVisual(THREE,P.weapons[0].model);camera.add(gpsVisual);
+  const blade=addWeapon('sword'),sidearm=addWeapon('pistol');
+  blade.model.visible=false;sidearm.model.visible=true;P.curWeapon=P.weapons.indexOf(sidearm);
+  renderer.includeForestActors?.([sidearm.model,blade.model]);
+  gpsVisual=ForestHunter.assets.createNavigatorVisual(THREE,sidearm.model);camera.add(gpsVisual);
+  stashField=initCaches();
   updateSlots();
 
   // Первые противники создаются после выбора сложности и нажатия «Начать охоту».
@@ -5931,6 +6605,9 @@ function init(){
     if(!gameStarted||gamePaused||gameOver)return;
     // Unlocked fallback may accept keyboard input, never unconfined mouse look.
     if(document.pointerLockElement!==renderer.domElement)return;
+    // A native mouse gesture can consume the release even without navigation.
+    if(operaRightHeld&&!(e.buttons&2)){pauseForBrowser();return;}
+    if(aimHeld&&!(e.buttons&2))setAimState(false);
     const age=performance.now()-e.timeStamp;
     const delta=mouseLookDelta(e.movementX,e.movementY,SETTINGS.sensitivity,age,mouseDeltaScratch);
     inputHistory?.mouse(e.movementX,e.movementY,age,!!delta);
@@ -5985,34 +6662,46 @@ function init(){
       if(!e.repeat){
         if(shopInteraction())interactShop();
         else{
-          const ladder=nearbyLadder();
+          const ladder=nearbyLadder(),cache=focusedCache();
           if(focusedSled()||focusedSled('mine'))beginSledReturn();
+          else if(cache&&stashField.open(cache)){updateSlots();updateHUD();updateNavigator();}
           else if(ladder)useLadder(ladder);
           else if(nearbyWell())drinkWater();
         }
       }
       return;
     }
+    if(e.code==='KeyG'&&!menu.keyAction(e.code)&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!gpsRequested&&!climb){
+      if(mods.secondary())e.preventDefault();
+      return;
+    }
     if(e.code==='KeyV'&&!menu.keyAction(e.code)&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey){
       const w=P.weapons[P.curWeapon];
       if(!menu.prefs.reduced&&!P.aiming&&!shooting&&!w?.reloading&&!w?.visualReloadLeft&&!gpsRequested){
-        if(w?.model?.inspectView?.()&&(w.type==='pistol'||w.deployable))snd('sobolLeather',.61);
+        if(!w?.cut&&w?.model?.inspectView?.()&&(w.melee||w.type==='pistol'||w.deployable))snd('sobolLeather',.61);
       }
     }
     keys[e.code]=true;
     if(menu.keyAction(e.code)==='jump'&&!e.repeat){e.preventDefault();jumpQueued=true;}
     if(menu.keyAction(e.code)==='reload'||(e.code==='KeyK'&&menu.prefs.keys.reload==='KeyR'&&!menu.keyAction(e.code)))reload();
-    if(e.code>='Digit1'&&e.code<='Digit9')switchWeapon(parseInt(e.code[5])-1);
+    if(/^Digit[0-9]$/.test(e.code))switchWeapon((Number(e.code[5])+9)%10);
   });
   document.addEventListener('keyup',e=>{if(e.code===shopInteractKey())sledHold=null;keys[e.code]=false;if(e.code==='Escape')nativeUnlockAt=-Infinity;});
   document.addEventListener('mousedown',e=>{
     if(!gameStarted||gamePaused||gameOver)return;
     if(document.pointerLockElement!==renderer.domElement){requestPointerLockSafe();updateCursorState();return;}
+    if(e.button===2)operaRightHeld=menu.isOpera();
     if(gpsRequested){
-      if(e.button===0){gpsMode=gpsMode==='map'?'compass':'map';if(menu.prefs.uiSound)snd('ui');updateNavigator();updateHUD();}
+      if(e.button===0){gpsMode=gpsMode==='map'?'compass':'map';if(menu.prefs.uiSound)snd('gpsMode');updateNavigator();updateHUD();}
       if(e.button===2)cycleNavigator();
       return;
     }
+    const held=P.weapons[P.curWeapon];
+    if(held?.melee){
+      if((e.button===0||e.button===2)&&!shopOpen&&!climb)startSword(held,e.button===2);
+      return;
+    }
+    if(e.button===1&&!climb){e.preventDefault();mods.secondary();return;}
     if(e.button===0&&!shooting){
       shooting=true;shootOnce=true;
       // A quick click may begin and end between two animation frames.
@@ -6039,6 +6728,7 @@ function init(){
     else switchWeapon(next);
   },{passive:false});
   document.addEventListener('mouseup',e=>{
+    if(e.button===2)operaRightHeld=false;
     if(e.button===0){shooting=false;shootOnce=false;}
     if(e.button===2&&!gpsRequested)setAimState(false);
   });
@@ -6055,6 +6745,7 @@ function init(){
     applyArsenalPreference();
     updateCursorState();
     spawnInitialBoars();
+    stashField.start();
     renderer.includeForestActors?.(boars.map(b=>b.mesh));
     updateNavigator();
     startNewContract();
@@ -6068,6 +6759,9 @@ function init(){
   document.getElementById('death-home-btn').addEventListener('click',()=>location.reload());
   document.querySelectorAll('.fullscreen-btn').forEach(btn=>btn.addEventListener('click',toggleFullscreen));
   document.addEventListener('fullscreenchange',updateFullscreenButtons);
+  // Keep the handler registered while setPaused clears inputs. Removing the
+  // last beforeunload handler during dispatch lost Opera's confirmation.
+  window.addEventListener('beforeunload',confirmHuntExit);
   window.addEventListener('blur',()=>{if(gameStarted&&!gamePaused&&!gameOver&&!isUpgradeOpen())setPaused(true,false);else resetCombatInput();});
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)audio.updateNature(null,0,false);
@@ -6092,13 +6786,13 @@ let _frameN=0;
 function animate(){
   requestAnimationFrame(animate);
   _frameN++;
-  const rawDt=clock.getDelta(),dt=Math.min(rawDt,0.1);
   const active=gameStarted&&!gamePaused&&!gameOver;
+  const rawDt=clock.getDelta(),dt=mods.time(Math.min(rawDt,0.1),active);
   if(!active&&PERF.sampling)resetFrameSampling();
   const measure=Boolean(active&&frameDiagnostics);
   let mark=measure?performance.now():0,playerMs=0,environmentMs=0,boarMs=0,otherMs=0,renderMs=0;
   if(active){
-    runSeconds+=dt;
+    runSeconds+=dt;modView.begin(dt);
     if(bossSpawnPending&&runSeconds>=bossSpawnAt){bossSpawnPending=false;bossSpawnAt=0;spawnBoss();}
     if(contract?.completed&&runSeconds>=contract.nextAt)startNewContract();
     updateCombo(dt);
@@ -6122,6 +6816,10 @@ function animate(){
       if(tracking&&!b.dead)sampleSledFeet(b,true);
       b.update(dt,pp);
     }
+    if(!gameOver&&!gamePaused&&shops[0]?.defense.guards.length){
+      shops[0].defense.update(dt,runSeconds,boars,menu.prefs.reduced);
+      updateGuardStatus();
+    }
     if(measure){const now=performance.now();boarMs=now-mark;mark=now;}
     if(!gameOver&&!gamePaused){
       if(P.radar&&_frameN%4===0)updateRadarDots();
@@ -6136,14 +6834,17 @@ function animate(){
         if(p.age>CFG.pickupLifetime&&supportDistanceSq(pp,p.mesh.position,relativeHeight(pp),p.mesh.position.y-p.supportY)>900)removePickupAt(i);
       }
       huntField.update();
+      stashField.update(runSeconds,dt);
+      mods.tick(dt);
       updateDeployables(dt);
       updateSledFocus(dt);
       updateReloads(dt);
       if(_frameN%2===0)environment.updateCampfires(performance.now()*0.003);
       // Shoot handling
       const w=P.weapons[P.curWeapon];
+      mods.follow(()=>shoot(true));
       if(shooting&&w){
-        if(w.auto)shoot();
+        if(w.auto&&w.trigger!=='three')shoot();
         else if(shootOnce)shoot();
       }
       checkPickups();
@@ -6153,6 +6854,7 @@ function animate(){
       if(_frameN%30===0&&menu.prefs.fps){const label=document.getElementById('fps-indicator');const text=PERF.lastFps===null?'FPS —':'FPS '+Math.round(PERF.lastFps);if(label.textContent!==text)label.textContent=text;}
     }
   }
+  updateWorkshopHud(active);
   audio.updateNature(environment.weather().sound,menu.prefs.natureVolume/100,gameStarted&&!gamePaused&&!gameOver&&!document.hidden);
   if(deathCinematic)updateDeathCinematic(dt);
   if(measure){const now=performance.now();otherMs=now-mark;mark=now;}
@@ -6168,8 +6870,14 @@ function animate(){
     FX.blast.syncLight(FX.explosionLightPool.find(f=>f.active&&f.rocket)
       ||FX.flashPool.find(f=>f.active&&f.rocket));
     const view=P.weapons[P.curWeapon]?.model;
-    if(view?.visible)view.renderOptic?.(renderer,scene,camera,SETTINGS.quality,PERF.adaptiveLevel);
-    withShopViewClearance(drawFieldView);sceneDirty=false;
+    const render=()=>{
+      if(view?.visible)view.renderOptic?.(renderer,scene,camera,SETTINGS.quality,PERF.adaptiveLevel,environment.selectCrowns);
+      withShopViewClearance(drawFieldView);
+    };
+    if(active&&P.aiming&&P.weapons[P.curWeapon]?.sight==='thermal')modView.vision(boars,render);
+    else if(active&&boosts.sense>runSeconds)modView.vision(boars,render,playerObj.position);
+    else render();
+    sceneDirty=false;
   }
   if(measure){renderMs=performance.now()-mark;frameDiagnostics.record(rawDt*1000,playerMs,environmentMs,boarMs,otherMs,renderMs);recordPerformance("frame",rawDt*1000,renderMs);}
 }

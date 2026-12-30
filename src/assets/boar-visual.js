@@ -54,6 +54,7 @@
       }
     };
   };
+  const cutCapacity=5;
   const hitCapacity=32; // Four full volleys per boar before the oldest marks rotate out.
   function geometry(THREE,key,lod,flex=false){
     const id=key+'/'+lod+(flex?'/rest':'');
@@ -93,7 +94,11 @@
       hits:{value:Array.from({length:hitCapacity},()=>new THREE.Vector4(0,0,0,0))},
       flow:{value:Array.from({length:hitCapacity},()=>new THREE.Vector4(1,0,0,1))},
       down:{value:Array.from({length:hitCapacity},()=>new THREE.Vector3())},
-      count:{value:0}
+      count:{value:0},
+      cuts:{value:Array.from({length:cutCapacity},()=>new THREE.Vector4())},
+      cutAxis:{value:Array.from({length:cutCapacity},()=>new THREE.Vector4())},
+      cutPlane:{value:Array.from({length:cutCapacity},()=>new THREE.Vector4())},
+      cutCount:{value:0}
     };
   }
   // Shared between all skins and detached pieces. Embedded for file:// play.
@@ -125,6 +130,10 @@
       shader.uniforms.uBoarHitFlow=marks.flow;
       shader.uniforms.uBoarHitDown=marks.down;
       shader.uniforms.uBoarHitCount=marks.count;
+      shader.uniforms.uBoarCutCount=marks.cutCount;
+      shader.uniforms.uBoarCuts=marks.cuts;
+      shader.uniforms.uBoarCutAxis=marks.cutAxis;
+      shader.uniforms.uBoarCutPlane=marks.cutPlane;
       shader.vertexShader=shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float furMask;\n#ifdef BOAR_PIECE\nattribute vec3 boarRest;\n#endif\nvarying vec3 vBoarLocal,vBindNormal; varying float vBoarFur;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef BOAR_PIECE\nvBoarLocal=boarRest;\n#else\nvBoarLocal=position;\n#endif\nvBindNormal=normal;vBoarFur=furMask;');
       shader.fragmentShader=shader.fragmentShader.replace('#include <common>', `#include <common>
@@ -136,6 +145,10 @@ uniform vec4 uBoarHits[${hitCapacity}];
 uniform vec4 uBoarHitFlow[${hitCapacity}];
 uniform vec3 uBoarHitDown[${hitCapacity}];
 uniform int uBoarHitCount;
+uniform int uBoarCutCount;
+uniform vec4 uBoarCuts[${cutCapacity}];
+uniform vec4 uBoarCutAxis[${cutCapacity}];
+uniform vec4 uBoarCutPlane[${cutCapacity}];
 float boarHash(vec3 p){
   p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
 }
@@ -181,6 +194,36 @@ vec4 boarHitSurface(vec4 hit,vec4 flow,vec3 gravity,float pixelSize){
     *depthMask*smoothstep(.08,.38,grade)*(.31+.69*fibers);
   float wet=stream+(1.-smoothstep(.08,.58,radius+noise*.65))*flow.w*.48*depthMask;
   return vec4(stain,rim,hollow,wet);
+}
+// Rest-space contact frame: the fur, seam and wet trail bend with the same skin.
+vec4 boarCutSurface(vec4 cut,vec4 axis,vec4 plane,float pixelSize){
+  vec3 d=vBoarLocal-cut.xyz;
+  float u=dot(d,axis.xyz)/cut.w;
+  float depth=abs(dot(d,plane.xyz));
+  if(abs(u)>1.3||depth>.12||dot(d,d)>.17)return vec4(0.);
+  float v=dot(d,cross(plane.xyz,axis.xyz)),age=axis.w;
+  float visible=(1.-smoothstep(.049,.12,depth))*smoothstep(-.06,.5,dot(vBindNormal,plane.xyz));
+  float grain=boarNoise(vBoarLocal*107.);
+  float across=abs(v-.005*sin(4.2*u)-.007*(grain-.5));
+  float taper=1.-smoothstep(.18,1.,abs(u));
+  float lip=plane.w*taper*(.80+.35*grain);
+  float aa=max(.00065,pixelSize);
+  float reach=mix(-.43,1.10,smoothstep(0.,.09,age));
+  float edge=(1.-smoothstep(reach-.09,reach,u))*visible;
+  float seam=edge*(1.-smoothstep(.82,1.,abs(u)));
+  float center=(1.-smoothstep(lip*.4-aa,lip*.6+aa,across))*seam;
+  float ridge=(1.-smoothstep(lip*.84-aa,lip*1.25+aa,across))*seam;
+  float stain=(1.-smoothstep(.008,.04+.025*age,across+.025*abs(u)+.034*(grain-.48)))
+    *(1.-smoothstep(.8,1.24,abs(u)))*(.4+.6*grain)*edge;
+  vec3 slope=vec3(0.,-1.,0.)+plane.xyz*plane.y;
+  float along=dot(d,slope),grade=length(slope);
+  vec3 lateral=cross(plane.xyz,slope)/max(.001,grade);
+  float flow=dot(d,lateral)+.006*sin(45.*along)+.009*(grain-.5);
+  float front=.012+(.17+.14*plane.w/.022)*age*(2.-age)*grade;
+  float strand=min(abs(flow),abs(flow-.066*dot(axis.xyz,lateral))+.004);
+  float trail=(1.-smoothstep(.001,.012+aa,strand))*smoothstep(.0,.027,along)
+    *(1.-smoothstep(front-.028,front,along))*visible*smoothstep(.18,.56,grade)*(.42+.58*grain);
+  return vec4(stain,ridge,center,trail);
 }
 vec3 boarWoundNormal(vec3 base,float height,float facing){
   vec3 dx=dFdx(-vViewPosition),dy=dFdy(-vViewPosition);
@@ -259,28 +302,37 @@ if(uBoarDetail>0.5 && uCoatReady>.5 && vBoarFur>.01){
   coatRelief=.00029*pores+.00016*ridge;
 }
 diffuseColor.rgb*=1.-uBoarWet*(.08+.10*vBoarFur);
-bool boarHasWound=uBoarHitCount>0;
-vec4 wound=vec4(0.);
+bool boarHasWound=uBoarHitCount>0||uBoarCutCount>0;
+vec4 wound=vec4(0.),slash=vec4(0.);
 if(boarHasWound){
   float pixelSize=.5*max(length(dFdx(vBoarLocal)),length(dFdy(vBoarLocal)));
   for(int i=0;i<${hitCapacity};i++){
     if(i>=uBoarHitCount)break;
     wound=max(wound,boarHitSurface(uBoarHits[i],uBoarHitFlow[i],uBoarHitDown[i],pixelSize));
   }
+  for(int i=0;i<${cutCapacity};i++){
+    if(i>=uBoarCutCount)break;
+    slash=max(slash,boarCutSurface(uBoarCuts[i],uBoarCutAxis[i],uBoarCutPlane[i],pixelSize));
+  }
 }
 vec3 wetFur=diffuseColor.rgb*vec3(.55,.22,.24)+vec3(.024,.0016,.0026);
 diffuseColor.rgb=mix(diffuseColor.rgb,wetFur,clamp(.89*wound.x+.39*wound.w,0.,.89));
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.058,.008,.010),.51*wound.y);
 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.0025,.0006,.0009),.98*wound.z);
+vec3 stainedFur=diffuseColor.rgb*vec3(.43,.079,.062)+vec3(.069,.0008,.0015);
+diffuseColor.rgb=mix(diffuseColor.rgb,stainedFur,clamp(slash.x*1.27+slash.w,0.,.98));
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.211,.004,.008),.91*slash.y);
+diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.026,.0007,.0011),.98*slash.z);
 `)
         .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
 roughnessFactor=mix(mix(.66,.93,vBoarFur)-uBoarWet*.17,.57,max(wound.w,max(wound.x,wound.y*.8)));
 if(vBoarFur<.01&&vBoarLocal.z>1.445)roughnessFactor=.375;
-roughnessFactor=mix(roughnessFactor,.85,wound.z);`)
+roughnessFactor=mix(roughnessFactor,.85,wound.z);
+roughnessFactor=mix(roughnessFactor,.31,max(slash.y,max(slash.x*.74,slash.w)));`)
         .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
 if(uBoarDetail>.5)normal=boarWoundNormal(normal,coatRelief,faceDirection);
 if(boarHasWound){
-  normal=boarWoundNormal(normal,.0008*wound.y-.0022*wound.z,faceDirection);
+  normal=boarWoundNormal(normal,.0008*wound.y-.0022*wound.z+.0017*slash.y-.0048*slash.z,faceDirection);
 }`);
     };
     return mat;
@@ -291,7 +343,7 @@ if(boarHasWound){
     root.traverse(o=>{if(o.isMesh)o.visible=false;});
     const detail={value:1};
     const marks=createHitMarks(THREE);
-    let nextHit=0;
+    let nextHit=0,nextCut=0;
     const mat=assets.createBoarCoatMaterial(THREE,detail,marks);
     function markBulletHit(local,radius,normal,down,separate=false){
       let slot=separate?-1:marks.hits.value.findIndex((mark,i)=>i<marks.count.value&&
@@ -306,15 +358,32 @@ if(boarHasWound){
       marks.flow.value[slot].set(normal.x,normal.y,normal.z,0);
       marks.down.value[slot].copy(down);
     }
+    function markSwordCut(local,normal,axis,heavy){
+      const slot=nextCut;
+      nextCut=(nextCut+1)%cutCapacity;
+      marks.cutCount.value=Math.min(cutCapacity,marks.cutCount.value+1);
+      const scale=THREE.MathUtils.clamp(root.scale.x,.8,1.4);
+      marks.cuts.value[slot].set(local.x,local.y,local.z,(heavy?.247:.197)/scale);
+      marks.cutAxis.value[slot].set(axis.x,axis.y,axis.z,0);
+      marks.cutPlane.value[slot].set(normal.x,normal.y,normal.z,(heavy?.021:.015)/scale);
+    }
     function markedSide(){
       let vote=0;
       for(let i=0;i<marks.count.value;i++){
         const x=marks.flow.value[i].x;
         if(Math.abs(x)>.42)vote+=x;
       }
+      for(let i=0;i<marks.cutCount.value;i++){
+        const x=marks.cutPlane.value[i].x;
+        if(Math.abs(x)>.42)vote+=x;
+      }
       return Math.abs(vote)>.25?Math.sign(vote):0;
     }
     function updateHitMarks(dt){
+      for(let i=0;i<marks.cutCount.value;i++){
+        const axis=marks.cutAxis.value[i];
+        if(axis.w<1)axis.w=Math.min(1,axis.w+dt/.95);
+      }
       for(let i=0;i<marks.count.value;i++){
         const flow=marks.flow.value[i];
         if(flow.w<1)flow.w=Math.min(1,flow.w+dt/.62);
@@ -583,7 +652,7 @@ if(boarHasWound){
     for(const name of Object.keys(pose))Object.defineProperty(poseView,name,{
       enumerable:true,get:()=>pose[name]
     });
-    return Object.freeze({body:mesh,mesh,feet,material:mat,get bones(){return visibleBones;},enableRestJoints,markBulletHit,markedSide,updateHitMarks,
+    return Object.freeze({body:mesh,mesh,feet,material:mat,get bones(){return visibleBones;},enableRestJoints,markBulletHit,markSwordCut,markedSide,updateHitMarks,
       krotReaction,flinch,setTerrain,pose:Object.freeze(poseView),setLod,update,captureOwnerEpoch,isOwnerEpochCurrent});
   };
   const attach=assets.attachBoarVisual;

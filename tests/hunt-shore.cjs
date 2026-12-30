@@ -4,7 +4,7 @@ function probe(){
   const shop=shops[0],player=playerObj.position;
   window.huntQA={
     setup(){
-      menu.prefs.unlimitedArsenal=true;applyArsenalPreference();switchWeapon(3);
+      menu.prefs.unlimitedArsenal=true;applyArsenalPreference();switchWeapon(4);
       for(let i=0;i<20;i++)updateViewMotion(.05);
       return boars.map(b=>Math.sqrt(horizontalDistanceSq(b.mesh.position,shop)));
     },
@@ -32,7 +32,7 @@ function probe(){
       for(const b of boars){b.removed=true;scene.remove(b.mesh);}
       boars=[];_boarMeshes=[];spawnTimer=-1e9;
       coastQA.reset();coastQA.view(x,0,Math.PI/2,-.12,'day','clear',4,winter?'winter':'summer');
-      const b=new Boar(new THREE.Vector3(197,0,0),1,false,'normal');
+      const b=new Boar(new THREE.Vector3(397,0,0),1,false,'normal');
       boars.push(b);b.state=BS.CHASE;b.mesh.rotation.y=Math.PI/2;
       for(let i=0;i<350&&P.hp===100;i++)b.update(.05,player);
       const pos=b.mesh.position;
@@ -72,7 +72,7 @@ async function check({page,snap,call,out}){
     assert.ok(health.y+health.height<slots.y&&slots.y+slots.height<hints.y);
     assert.ok(Math.abs(health.x-slots.x)<1&&Math.abs(slots.x-hints.x)<1&&slots.x+slots.width<width*.51);
     assert.ok(hints.y+hints.height<=height&&slots.x+slots.width<ammo.x);
-    assert.equal(await page.locator('#wslots .slot').count(),9);
+    assert.equal(await page.locator('#wslots .slot').count(),10);
   }
   await page.setViewportSize({width:1276,height:600});
   await page.keyboard.press('Escape');
@@ -104,11 +104,11 @@ async function check({page,snap,call,out}){
   const quiet=await run('rain',false,true);
   assert.ok(quiet.amount>0);assert.deepEqual(quiet.falls,[]);
   assert.deepEqual(await run('rain',false,false,true),{amount:0,falls:[]});
-  for(const [x,winter] of [[209,false],[222,false],[231,true]]){
+  for(const [x,winter] of [[409,false],[422,false],[431,true]]){
     const result=await run('chase',x,winter);
     console.log('Chase',x,winter,result);
     assert.ok(result.x>x-3&&result.hp<100);
-    if(x===222)assert.ok(result.depth>0);
+    if(x===422)assert.ok(result.depth>0);
     await snap('chase-'+x);
   }
   assert.deepEqual(await run('corpse'),{visible:true,delay:120000,removed:true});

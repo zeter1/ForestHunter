@@ -561,3 +561,67 @@
 @media(max-width:360px) and (max-height:600px){
  #shop-screen #shop-tabs button{font-size:11px}
 }
+
+/* Workshop – preserve the sticky tools and the measured grid under the filter. */
+#shop-screen #shop-tools:has(#shop-weapons:not([hidden])){row-gap:10px;flex-wrap:wrap}
+#shop-screen #shop-weapons:not([hidden]){position:relative;display:flex;flex:0 0 100%;min-width:0;gap:4px;overflow-x:auto;scrollbar-width:thin;padding:2px 0 4px;scrollbar-color:#88754a transparent}
+#shop-screen #shop-weapons button{flex:1 0 auto;padding:7px clamp(6px,.55vw,12px);border:1px solid #aebfa733;color:#d9e2d3;background:#253129;border-radius:5px;font:600 clamp(12px,.8vw,15px)/1.2 var(--copy);white-space:nowrap}
+#shop-screen #shop-weapons button:is(:hover,:focus-visible){color:#fff4d1;border-color:#e4c57c;outline-offset:-3px}
+#shop-screen #shop-weapons button[aria-pressed=true]{background:#e8c979;color:#17221a;border-color:#f6dfa3}
+#shop-screen [data-tier="0"]{--tier:#d0d9d4}
+#shop-screen [data-tier="1"]{--tier:#99d9a1}
+#shop-screen [data-tier="2"]{--tier:#86c9ff}
+#shop-screen [data-tier="3"]{--tier:#d7acff}
+#shop-screen [data-tier="4"]{--tier:#ffcb60}
+#shop-screen .tile[data-tier]{box-shadow:inset 3px 0 var(--tier)}
+#shop-screen .tier,#shop-screen .tile[data-tier] .facts,#shop-screen .tile[data-tier] .facts .i{color:var(--tier)}
+#shop-screen .tier:before{content:'◆';margin-right:6px;font-size:.8em}
+#shop-screen .tile[data-tier] .tile-name{overflow-wrap:anywhere}
+#shop-screen .tile[data-tier] .tile-base{flex-wrap:wrap}
+#shop-screen .big-photo>.module{position:absolute;inset:0;height:auto}
+#shop-screen .tile[data-tier] .tile-base b{max-width:100%}
+@media(max-width:1120px){
+ #shop-screen #shop-weapons button{padding-inline:5px}
+ #shop-screen .tile[data-tier][data-unavailable="gear.installed"] .tile-base b{font-size:13px}
+}
+
+/* Counter service. The next hire stays in view above the roster. */
+#shop-screen .guard-board{max-width:1220px;margin:auto;display:grid;gap:var(--space);grid-template-columns:minmax(0,1fr)}
+#shop-screen .guard-banner{height:clamp(154px,26vh,325px);position:relative;display:flex;align-items:center;padding:0 4%;overflow:hidden;border-radius:7px;isolation:isolate;border:1px solid var(--edge2)}
+#shop-screen .guard-banner img,#shop-screen .guard-banner:before{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:70% 12%;z-index:-2}
+#shop-screen .guard-banner:before{content:'';background:linear-gradient(90deg,#0b1713ed,transparent 65%);z-index:-1}
+#shop-screen .guard-banner h2{color:#fff3d4;font-size:clamp(26px,3vw,52px);text-shadow:0 2px 6px #0009}
+#shop-screen .guard-banner strong{display:flex;gap:.45em;align-items:center;margin-top:12px;font:650 clamp(16px,1.3vw,24px) var(--figure);color:var(--gold)}
+#shop-screen .guard-order{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;background:#0e1b15;border:1px solid var(--edge2);border-radius:6px}
+#shop-screen .guard-order b{font:600 clamp(17px,1.44vw,24px) var(--display)}
+#shop-screen .guard-order p{margin-top:4px;color:var(--light)}
+#shop-screen .guard-order .bad{color:var(--alert)}
+#shop-screen .guard-order .primary{min-width:24%}
+#shop-screen .guard-order .primary:disabled{background:#304237;color:#cbd2c8;border-color:#586553;opacity:1}
+#shop-screen .guard-line{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--space)}
+#shop-screen .guard-post{min-width:0;position:relative;display:grid;gap:4px;background:linear-gradient(149deg,#27382e,#17231e);border-radius:6px;border:1px solid var(--edge);text-align:center;padding:10px 4px;color:var(--light);font-size:clamp(12px,.93vw,16px)}
+#shop-screen .guard-post.next{border-color:var(--gold);background:linear-gradient(149deg,#4a442e,#212922)}
+#shop-screen .guard-post.filled{border-color:#869d736b}
+#shop-screen .guard-number{position:absolute;top:6px;left:8px;font:600 14px var(--figure);color:var(--muted)}
+#shop-screen .guard-post .shop-preview{position:static;transform:none;width:93%;height:clamp(48px,8vh,102px);margin:7px auto 1px;object-fit:contain}
+#shop-screen .guard-post b,#shop-screen .guard-post strong{font:600 clamp(15px,1.12vw,20px) var(--figure);color:var(--pale)}
+#shop-screen .guard-post strong,#shop-screen .guard-post.next .guard-number{color:var(--gold)}
+#shop-screen .guard-post.filled strong,#shop-screen .guard-post.filled .i{color:var(--leaf)}
+#shop-screen .guard-note{color:var(--light);line-height:1.5;font-size:clamp(13px,1vw,17px)}
+@media(max-width:730px){
+ #shop-screen .guard-banner{height:138px}
+ #shop-screen .guard-banner img{object-position:81% center}
+ #shop-screen .guard-banner:before{background:linear-gradient(90deg,#0b1713e8,transparent 77%)}
+ #shop-screen .guard-banner h2{max-width:6em}
+ #shop-screen .guard-line{grid-template-columns:repeat(auto-fit,minmax(125px,1fr))}
+ #shop-screen .guard-order{flex-wrap:wrap;padding:10px}
+ #shop-screen .guard-order .primary{flex:1 0 auto;max-width:100%}
+}
+@media(min-width:991px) and (max-height:745px){
+ #shop-screen .guard-banner{height:clamp(120px,24vh,175px)}
+ #shop-screen .guard-order{padding:7px 12px}
+ #shop-screen .guard-post{padding:6px 2px}
+ #shop-screen .guard-post .shop-preview{height:44px}
+}
+
+#workshop-readout:not([hidden]){position:fixed;left:50%;top:63%;transform:translateX(-50%);z-index:16;pointer-events:none;color:#fff4cc;background:#0e181ae0;border:1px solid #eabb6766;border-radius:4px;padding:5px 10px;font:600 clamp(12px,1vw,16px)/1.2 'Segoe UI',sans-serif;text-align:center}

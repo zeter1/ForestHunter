@@ -91,7 +91,7 @@ window.__spawnQA={
   qaClean();const c=qaPos(qaMargin.x-50,qaMargin.z);return {...qaSpawn('boss',c,64),candidate:qaMargin.toArray(),candidateGap:qaClearance(qaMargin,1.25)};
  },
  boundary(){
-  qaClean();return qaSpawn('normal',qaPos(198,0),48);
+  qaClean();return qaSpawn('normal',qaPos(398,0),48);
  },
  occupied(){
   qaClean();const center=qaPos(0,0);let target=null;
@@ -112,11 +112,11 @@ window.__spawnQA={
  sample(){
   qaClean();const saved=Math.random;let seed=987654321;Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
   const failures=[];let total=0,nulls=0,worst=Infinity,maxMs=0;try{
-  for(const [x,z] of [[0,0],[198,198],[-198,-198],[198,0],[0,-198],[50,-60]])for(const extra of [.8,1.25])for(let i=0;i<80;i++){
+  for(const [x,z] of [[0,0],[398,398],[-398,-398],[398,0],[0,-398],[50,-60]])for(const extra of [.8,1.25])for(let i=0;i<80;i++){
    const center=qaPos(x,z),min=extra===1.25?50:45,max=extra===1.25?72:110,t=performance.now();
    const p=findSafeSpawn(center,min,max,extra===1.25?32:24,extra);maxMs=Math.max(maxMs,performance.now()-t);total++;
    if(!p){nulls++;continue;}const gap=qaClearance(p,extra),distance=Math.hypot(p.x-x,p.z-z);worst=Math.min(worst,gap.gap);
-   if(gap.gap<-1e-8||distance<min-1e-8||distance>max+1e-8||Math.abs(p.x)>194||Math.abs(p.z)>194)failures.push({x,z,extra,p:p.toArray(),distance,gap});
+   if(gap.gap<-1e-8||distance<min-1e-8||distance>max+1e-8||Math.abs(p.x)>394||Math.abs(p.z)>394)failures.push({x,z,extra,p:p.toArray(),distance,gap});
   }}finally{Math.random=saved;}
   return {total,nulls,worst,maxMs,failures};
  }

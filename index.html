@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Forest Hunter — Ultimate Hunt</title>
-<meta name="game-version" content="2026.12.26-improved" data-revision="120">
+<meta name="game-version" content="2026.12.30-improved" data-revision="137">
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{overflow:hidden;background:#000;font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;user-select:none;}
@@ -193,7 +193,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
         <button type="button" class="menu-btn " data-action="settings" data-icon="settings"><span>Настройки</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn " data-action="controls" data-icon="keyboard"><span>Управление</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn " data-action="records" data-icon="trophy"><span>Рекорды и история</span><span class="arrow" aria-hidden="true">›</span></button>
-        <button type="button" class="menu-btn " data-action="about" data-icon="info"><span>Об игре</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="about" data-icon="info"><span>Об игре и обучение</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn " data-action="contacts" data-icon="mail"><span>Контакты разработчика</span><span class="arrow" aria-hidden="true">›</span></button>
       </nav>
       <div class="menu-footer">
@@ -228,6 +228,10 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
     <div class="menu-stat-grid">
       <div class="menu-stat"><span>Кабанов убито</span><strong id="final-kills">—</strong></div><div class="menu-stat"><span>Уровень</span><strong id="final-level">—</strong></div><div class="menu-stat"><span>Попаданий в голову</span><strong id="final-headshots">—</strong></div><div class="menu-stat"><span>Лучшая серия</span><strong id="final-combo">—</strong></div><div class="menu-stat"><span>Время охоты</span><strong id="final-time">—</strong></div><div class="menu-stat"><span>Контракты</span><strong id="final-contracts">—</strong></div>
     </div><p id="final-record" class="menu-record"></p>
+    <div id="save-warning" hidden>
+      <p class="menu-record" role="alert"></p>
+      <button id="retry-save" type="button" class="menu-btn"></button>
+    </div>
     <div id="hunt-report" class="hunt-log"></div>
     <div class="menu-nav">
       <button id="new-hunt-btn" class="menu-btn primary" data-icon="restart" type="button">Новая охота</button>
@@ -243,7 +247,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
       <nav class="menu-nav" aria-label="Меню паузы">
         <button id="resume-btn" class="menu-btn primary" data-icon="play" type="button">Продолжить охоту <kbd class="arrow">Esc</kbd></button>
         <button type="button" class="menu-btn " data-action="settings" data-icon="settings"><span>Настройки</span><span class="arrow" aria-hidden="true">›</span></button><button type="button" class="menu-btn " data-action="controls" data-icon="keyboard"><span>Управление</span><span class="arrow" aria-hidden="true">›</span></button>
-        <button type="button" class="menu-btn " data-action="about" data-icon="info"><span>Об игре</span><span class="arrow" aria-hidden="true">›</span></button>
+        <button type="button" class="menu-btn " data-action="about" data-icon="info"><span>Об игре и обучение</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn " data-action="contacts" data-icon="mail"><span>Контакты разработчика</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn danger" data-action="restart" data-icon="restart" id="restart-btn"><span>Начать заново</span><span class="arrow" aria-hidden="true">›</span></button>
         <button type="button" class="menu-btn danger" data-action="home" data-icon="home"><span>Главное меню</span><span class="arrow" aria-hidden="true">›</span></button>
@@ -335,6 +339,9 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
       <svg class="forest" aria-hidden="true"><use href="#fh-wood"/></svg>
       <div id="contract"></div>
     </div>
+    <div class="hud-frame" id="guard-status" hidden></div>
+    <div class="hud-frame" id="stash-buffs" hidden></div>
+    <div id="stash-loot" class="hud-frame" role="status" hidden></div>
     <div id="enemy-legend"></div>
   </div>
   <div class="hud-top hud-right">
@@ -370,6 +377,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
       <div class="slot locked" data-i="6"><div class="slotBody"><b class="snum">7</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
       <div class="slot locked" data-i="7"><div class="slotBody"><b class="snum">8</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
       <div class="slot locked" data-i="8"><div class="slotBody"><b class="snum">9</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
+      <div class="slot locked" data-i="9"><div class="slotBody"><b class="snum">0</b><img alt=""><svg aria-hidden="true"><use href="#fh-lock"/></svg></div></div>
       </div>
       <div id="navigator">
         <div class="hints">
@@ -379,7 +387,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
       </div>
     </div>
     <div id="ammo-block">
-      <div class="detail"><div id="wname"></div><div id="wstats"></div></div>
+      <div class="detail"><div id="wname"></div><div id="wstats"></div><div id="sword-ready" aria-hidden="true"><i></i></div></div>
       <div class="stock"><span id="cur-ammo"></span><span class="reserve"> / <span id="tot-ammo"></span></span><svg aria-hidden="true"><use href="#fh-infinite"/></svg></div>
       <div id="reload-hint" hidden><kbd></kbd> <span></span></div>
       <div id="reload-wrap">
@@ -396,6 +404,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
     <div id="boss-hp-track"><div id="boss-hp-fill"></div></div>
   </div>
   <div id="sled-hint" hidden></div>
+  <div id="stash-hint" class="hud-frame" hidden><kbd></kbd><strong></strong><span></span></div>
   <div id="msg"></div>
   <div id="pickup-hint"></div>
 <div id="shop-guide" hidden role="status" aria-live="polite"><strong></strong><div></div><b></b><div></div></div>
@@ -438,6 +447,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
 <symbol id="ar-ammo" viewBox="0 0 24 24"><path d="M4 21V10L5 8V6l1.5-3L8 6v2l1 2v11Zm11 0V10l1-2V6l1.5-3L19 6v2l1 2v11ZM4 17.5h5m6 0h5M4 11h5m6 0h5"/></symbol>
 <symbol id="ar-health" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="15" rx="2.5"/><path d="M9 6V3h6v3m-3 4v7m-3.5-3.5h7"/></symbol>
 <symbol id="ar-gear" viewBox="0 0 24 24"><path d="M21 5.5a6.3 6.3 0 0 1-7.9 8.3l-6.5 6.5a2.3 2.3 0 0 1-3.2-3.2l6.5-6.5a6.3 6.3 0 0 1 8.3-7.9L14 7l.5 2.5 2.5.5Z"/></symbol>
+<symbol id="ar-guards" viewBox="0 0 24 24"><path d="M12 2 3.5 5v6c0 5 4 9 8.5 11 4.5-2 8.5-6 8.5-11V5Z"/><path d="m8 12 4-4 4 4m-8 4 4-4 4 4"/></symbol>
 <symbol id="ar-sell" viewBox="0 0 24 24"><path d="M3 4v8l9.5 9.5 9-9L12 3H4Z"/><circle cx="8" cy="8" r="1.4"/></symbol>
 <symbol id="ar-history" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1.8 8M3 4v6h6M12 7v5l3 2"/></symbol>
 <symbol id="ar-box" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7Zm0 10 9-5M3 7l9 5v10M7.5 4.5l9 5V13"/></symbol>
@@ -482,6 +492,7 @@ h1.title{font-size:62px;color:#ffaa00;text-shadow:0 0 50px rgba(255,170,0,.6);ma
       <div id="shop-find"><svg class="i"><use href="#ar-search"/></svg><input id="shop-search" type="search" aria-label="Поиск товаров" autocomplete="off" placeholder="Поиск товаров"><kbd>/</kbd><button type="button" id="shop-clear" hidden aria-label="Очистить поиск"><svg class="i"><use href="#ar-x"/></svg></button></div>
       <button id="shop-can" aria-pressed="false" title="Только то, что можно купить сейчас"><i></i><span id="shop-affordable"></span></button>
       <label id="shop-sort-box"><svg class="i"><use href="#ar-sort-icon"/></svg><select id="shop-sort" aria-label="Порядок товаров"></select><svg class="i"><use href="#ar-down"/></svg></label>
+      <div id="shop-weapons" role="group" hidden></div>
     </div>
     <div id="shop-grid" role="group" aria-label="Выбор товара"></div>
     </div>
@@ -526,6 +537,8 @@ if(!window.THREE){
 <script src="src/game/config.js"></script>
 <script src="src/game/player-rules.js"></script>
 <script src="src/game/progression.js"></script>
+<script src="src/game/workshop.js"></script>
+<script src="src/game/stashes.js"></script>
 <script src="src/game/mastery.js"></script>
 <script src="src/game/hunt-field.js"></script>
 <script src="src/game/performance.js"></script>
@@ -549,11 +562,15 @@ if(!window.THREE){
   <script src="src/assets/krot.js"></script>
   <script src="src/assets/krot-effects.js"></script>
   <script src="src/assets/weapon-texture-patterns.js"></script>
+<script src="src/assets/sekach-finish.js"></script>
+<script src="src/assets/sekach.js"></script>
 <script src="src/assets/weapon-visual.js"></script>
   <script src="src/assets/muzzle-volume.js"></script>
   <script src="src/assets/arsenal.js"></script>
   <script src="src/assets/shop-visual.js"></script>
   <script src="src/assets/shopkeeper-visual.js"></script>
+  <script src="src/assets/guard-mesh.js"></script>
+  <script src="src/assets/guard-visual.js"></script>
   <script src="src/assets/navigator-visual.js"></script>
   <script src="src/assets/understory.js"></script>
   <script src="src/assets/conifer-shoot.js"></script>
@@ -565,22 +582,31 @@ if(!window.THREE){
   <script src="src/game/post-processing.js"></script>
   <script src="src/game/volumetric.js"></script>
   <script src="src/assets/field-timber.js"></script>
+  <script src="src/assets/shore-boat.js"></script>
   <script src="src/assets/field-art.js"></script>
   <script src="src/game/field-sites.js"></script>
+  <script src="src/assets/stash-kit.js"></script>
+  <script src="src/assets/stash-visual.js"></script>
+  <script src="src/game/stash-field.js"></script>
   <script src="src/game/coast.js"></script>
   <script src="src/game/environment.js"></script>
 <script src="src/ai/config.js"></script>
 <script src="src/ai/boar-brain.js"></script>
+<script src="src/ai/shop-guards.js"></script>
+<script src="src/game/shop-defense.js"></script>
 <script src="src/weapons/config.js"></script>
 <script src="src/weapons/geometry.js"></script>
 <script src="src/weapons/combat-rules.js"></script>
 <script src="src/audio/audio-system.js"></script>
 <script src="src/audio/field-sounds.js"></script>
+<script src="src/audio/sekach-sounds.js"></script>
+<script src="src/audio/forest-music.js"></script>
 <script src="src/audio/shop-voice.js"></script>
 <script src="src/ui/dom-cache.js"></script>
 <script src="src/ui/game-locale.js"></script>
   <script src="src/ui/hud-model.js"></script>
 <script src="src/ui/menu-icons.js"></script>
+<script src="src/ui/workshop.js"></script>
 <script src="src/ui/shop-art.js"></script>
 <script src="src/ui/shop-catalog.js"></script>
 <script src="src/ui/mastery.js"></script>

@@ -47,6 +47,34 @@ body{font-size:medium}
 .counter>div:first-child svg{width:1.9rem;height:1.54rem}
 #bcount,#kcount,#score{display:flex;align-items:center;justify-content:space-between;gap:.42rem;flex:1;font-size:.91rem;font-weight:550;color:#e5e9dd}
 .counter span,#score span,#cash-value{font:650 1.42rem/1 var(--number);padding-top:.19rem;color:var(--paper);white-space:nowrap}
+.hud-left #guard-status{padding:.51rem .9rem;color:#c5e1b4;font-weight:650;font-size:.92rem;border-left:3px solid #99bd84}
+.hud-left #guard-status.engaged{color:#ffd590;border-color:var(--gold)}
+.hud-left #guard-status[hidden]{display:none}
+#stash-hint,#stash-loot{
+  position:absolute;z-index:16;line-height:1.28;max-width:min(90vw,27rem);
+  border-left:3px solid var(--tier);font:600 clamp(12px,1rem,18px)/1.28 "Segoe UI",sans-serif;
+}
+#stash-hint:not([hidden]){
+  left:50%;bottom:74%;transform:translateX(-50%);display:grid;grid-template-columns:auto 1fr;
+  align-items:center;gap:.12em .85em;padding:.6em 1em;
+}
+#stash-hint kbd{grid-row:span 2;background:var(--tier);border-radius:3px;color:#14211c;
+  padding:.15em .5em;font:750 1.16em/1.35 var(--number)}
+#stash-hint span{color:var(--tier);font-weight:550;font-size:.94em}
+#stash-loot{position:relative;width:fit-content;padding:.8em 1em;max-width:100%}
+#stash-loot:not([hidden])~#enemy-legend{display:none}
+#stash-loot strong{display:block;color:var(--tier);font-family:var(--heading);font-size:1.13em;
+  letter-spacing:.03em;padding-bottom:.35em;border-bottom:1px solid var(--line)}
+#stash-loot div{margin-top:.32em;overflow-wrap:anywhere}
+#stash-loot div:before{content:"";display:inline-block;width:.4em;height:.4em;transform:rotate(45deg);
+  margin:0 .65em .12em 0;background:var(--tier)}
+#stash-buffs{padding:.52em .8em;border-left:3px solid var(--gold);color:var(--gold);font-size:.92em;font-weight:650}
+@media(max-width:850px),(max-height:590px){
+  #stash-hint,#stash-loot{font-size:clamp(10px,1.9vh,13px)}
+  #stash-loot{padding:.46em .7em}
+  #stash-loot div{margin-top:.14em}
+}
+@media(max-width:900px){#stash-hint:not([hidden]){bottom:31%;width:max-content}}
 .quest{
   padding:.78rem 1.1rem .82rem;--surface:linear-gradient(103deg,#101f1af5,#15251ff1 60%,#1a2a22ed);
   clip-path:polygon(0 0,100% 0,100% calc(100% - .74rem),calc(100% - .74rem) 100%,0 100%);
@@ -81,8 +109,7 @@ body{font-size:medium}
 .total:has(.large)>div{padding-inline:.42rem;gap:.27rem}
 #score.large span,.large #cash-value{font-size:1.02rem}
 #enemy-legend{font-size:.76rem;line-height:1.4;padding:.35rem .7rem;color:#f0ebdc;background:#12211cd9}
-#hud.combat .prize,#hud.combat .total,#hud.combat #enemy-legend{display:none}
-#hud.combat .quest{padding-block:.56rem .72rem}
+#hud.combat #enemy-legend{display:none}
 #hud.combat .objective b{color:var(--gold)}
 
 /* Keep the three readouts aligned even when secondary text disappears. */
@@ -121,6 +148,12 @@ body{font-size:medium}
 .slot.active .snum{color:#17201a;font-weight:700}
 .slot.active .slotBody:after{content:"";background:#76501d85;height:3px;position:absolute;left:15%;right:15%;bottom:3px}
 .slot.active:before{content:"";position:absolute;left:50%;transform:translateX(-50%);top:-.64rem;border-left:.38rem solid transparent;border-right:.38rem solid transparent;border-top:.33rem solid #ffe6a4}
+#sword-ready{display:none;width:100%;height:.28rem;background:#161c16;box-shadow:0 0 0 1px #ffdb8555;overflow:hidden;border-radius:.2rem}
+#sword-ready i{display:block;width:100%;height:100%;transform-origin:left;background:linear-gradient(90deg,#c98932,#ffe6a1)}
+.sword-view #sword-ready{display:block}
+.sword-view #ammo-block .stock{display:none}
+.slot.suggested{--rim:#ffdb82;--inner:#59380f;filter:drop-shadow(0 0 8px #ffc14e)}
+.slot[data-type=sword] img{width:96%;height:85%;margin-top:.25rem}
 #gps-slot img{height:88%;width:150%;max-width:none;flex:none;margin:0}
 .gps-view #ammo-block .stock,.gps-view #reload-hint,.gps-view #reload-wrap{display:none}
 .gps-view #hud .belt,.gps-view #hud .hints{visibility:visible}
@@ -245,7 +278,7 @@ body{font-size:medium}
 }
 @media(max-height:570px){
   #hud{--gutter:10px}.hud-bottom{bottom:.9rem}
-  #enemy-legend,.quest .prize{display:none}.belt{gap:.4rem}
+  #enemy-legend{display:none}.belt{gap:.4rem}
   .health,#ammo-block{margin-bottom:0}.hud-left{gap:.28rem}
   .quest{padding-block:.5rem .62rem}
   .counter,.total{height:2.32rem}.rank{padding-block:.28rem}
