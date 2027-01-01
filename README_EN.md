@@ -222,7 +222,7 @@ Found a bug? [Create an issue](https://github.com/zeter1/ForestHunter/issues/new
 - [GitHub](https://github.com/zeter1)
 - [Telegram](https://t.me/zeter1)
 - [LinkedIn](https://www.linkedin.com/in/zeter/)
-- [zeter11@gmail.com](mailto:zeter11@gmail.com)
+- `zeter11@gmail.com`
 - [https://www.facebook.com/zeter1](https://www.facebook.com/zeter1)
 - [https://vk.ru/zeter1](https://vk.ru/zeter1)
 - [https://www.instagram.com/zeter1992/](https://www.instagram.com/zeter1992/)
