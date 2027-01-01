@@ -218,14 +218,11 @@ npm run test:browser
 
 **Дмитрий Колесниченко (ZeTer)** — разработчик Forest Hunter.
 
-**[dkoles.com](https://dkoles.com/)** · [GitHub](https://github.com/zeter1) · [Telegram](https://t.me/zeter1) · [LinkedIn](https://www.linkedin.com/in/zeter/)
-
-<details>
-<summary>Все контакты и социальные сети</summary>
-
+- [dkoles.com](https://dkoles.com/)
+- [GitHub](https://github.com/zeter1)
+- [Telegram](https://t.me/zeter1)
+- [LinkedIn](https://www.linkedin.com/in/zeter/)
 - [zeter11@gmail.com](mailto:zeter11@gmail.com)
-- [https://t.me/zeter1](https://t.me/zeter1)
-- [https://www.linkedin.com/in/zeter/](https://www.linkedin.com/in/zeter/)
 - [https://www.facebook.com/zeter1](https://www.facebook.com/zeter1)
 - [https://vk.ru/zeter1](https://vk.ru/zeter1)
 - [https://www.instagram.com/zeter1992/](https://www.instagram.com/zeter1992/)
@@ -234,9 +231,6 @@ npm run test:browser
 - [https://www.threads.com/@zeter1992](https://www.threads.com/@zeter1992)
 - [https://ok.ru/zeter1](https://ok.ru/zeter1)
 - [https://t.me/zeterchat](https://t.me/zeterchat)
-- [https://dkoles.com/](https://dkoles.com/)
-
-</details>
 
 ---
 
