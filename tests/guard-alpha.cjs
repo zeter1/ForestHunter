@@ -16,7 +16,7 @@ function probe(){
     switchWeapon(P.weapons.findIndex(w=>w.type==='rifle'));
     setAimState(false);
     for(let i=0;i<60;i++)updateViewMotion(1/60);
-    for(const post of ForestHunter.ai.shopGuards.posts.slice(0,count)){
+    for(const post of ForestHunter.ai.shopGuards.posts.slice(defense.guards.length,count)){
       ForestHunter.assets.withVisualRandom(()=>defense.hire(post));
       renderer.includeForestActors?.([defense.guards.at(-1).view.root]);
     }

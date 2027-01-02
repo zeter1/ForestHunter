@@ -7,12 +7,13 @@ import sword from './sword.cjs';
 import world from './expanded-world.cjs';
 import regressions from './hunt-regressions.cjs';
 import guards from './shop-guards.cjs';
+import shopHunt from './shop-hunt.cjs';
 import alpha from './guard-alpha.cjs';
 import stashes from './stashes-browser.cjs';
 
 export async function runField(helpers,base){
   mkdirSync(base,{recursive:true});
-  for(const [name,scenario] of Object.entries({regressions,hipFire,sword,world,guards,stashes,alpha,coast:null})){
+  for(const [name,scenario] of Object.entries({regressions,hipFire,sword,world,shopHunt,guards,stashes,alpha,coast:null})){
     const out=mkdtempSync(join(base,name+'-'));
     console.log('Checking',name,out);
     await coast(helpers,{out,scenario});

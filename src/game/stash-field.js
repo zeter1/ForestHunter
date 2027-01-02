@@ -4,7 +4,7 @@
   'use strict';
   const ns=ForestHunter.game;
   ns.createStashField=({T,scene,camera,player,position,environment,random,now,english,reduced,
-    blocked,obstacle,guard,reward,message,sound,text})=>{
+    blocked,obstacle,guard,canGuard,reward,message,sound,text})=>{
     const {rules,kinds,tiers,boosts,create,loot,restore}=ns.stashes;
     const art=ForestHunter.assets.createStashArt(T,environment.field().atlas),views=new Map();
     const p=new T.Vector3(),eye=new T.Vector3(),look=new T.Vector3(),delta=new T.Vector3();
@@ -48,7 +48,7 @@
       }
       return null;
     }
-    const cycle=create(random,place,hidden);
+    const cycle=create(random,place,hidden,canGuard);
     const tr=(ru,en)=>english()?en:ru;
     const loc=pair=>pair[english()?1:0];
     const hint=document.getElementById('stash-hint'),panel=document.getElementById('stash-loot'),

@@ -134,6 +134,7 @@ function enemies(){for(const [i,type] of ['normal','runner','armored','rabid','b
 window.__gpuQA={
  ready:()=>!FX.preparation||(FX.preparation.done&&!renderer.info.programs.some(p=>p.forestFinish)),
  setup:()=>{resetEnemies();spawnTimer=-1e9;contract=null;P.damageGrace=1e6;updateAdaptivePerformance=()=>{};updateViewMotion=()=>{};updatePlayer=()=>{};
+  shops[0].defense.dispose();nextShopTrailAt=Infinity;
  environment.updateCampfires=()=>{};for(const p of pickups){if(window.__gpuIndependent)p.update(0);p.update=()=>{};}
  environment.updateEnvironmentVisuals=()=>{const t=performance.now();if(motion){motionStart??=t;const angle=(t-motionStart)*2*Math.PI/4000;playerObj.position.copy(origin);playerObj.position.x+=4*Math.sin(angle);playerObj.position.z+=4*(1-Math.cos(angle));camera.quaternion.copy(base).multiply(yaw.setFromAxisAngle(axis,.24*Math.sin(angle)));}originalUpdate(0);if(measure)measure.envUpdate.push(performance.now()-t);};
  return {renderer:gl.getParameter(debug?debug.UNMASKED_RENDERER_WEBGL:gl.RENDERER),webgl:gl.getParameter(gl.VERSION),timerQuery:!!ext,three:THREE.REVISION,firstHunt};},

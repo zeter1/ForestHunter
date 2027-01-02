@@ -72,7 +72,11 @@ async function setLanguage(value,root){
   await page.waitForFunction(v=>document.documentElement.lang===v,value);
   await page.keyboard.press('Escape');
 }
-const noCyrillic=async selector=>assert.doesNotMatch(await page.locator(selector).innerText(),/[А-Яа-яЁё]/u,selector+' contains untranslated Russian text');
+const noCyrillic=async selector=>{
+  // Starting indoors also shows the physical E key's Russian layout legend.
+  const visible=(await page.locator(selector).innerText()).replace('У (Russian)','').replace('E / У.','');
+  assert.doesNotMatch(visible,/[А-Яа-яЁё]/u,selector+' contains untranslated Russian text');
+};
 try{
   await page.route('**/src/game/runtime.js',async route=>{
     const response=await route.fetch(),source=(await response.text()).replace(/\r\n/g,'\n');
@@ -121,7 +125,7 @@ try{
   assert.match(await text('#wstats'),/Placed 0 · Occupied 0/);
   assert.match(await text('#msg'),/Collected: Track trap!/);
   await page.evaluate(()=>window.__localeQA.boss());
-  await expectText('#msg',/ALPHA BOAR APPROACHING/);
+  await expectText('#msg',/Alpha boar is in the woods/);
   await noCyrillic('#hud');
   await page.screenshot({path:join(out,'01-hud-en.png')});
   await page.evaluate(()=>{window.__localeQA.message();window.__localeQA.pause();});

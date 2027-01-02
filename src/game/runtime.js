@@ -86,6 +86,8 @@ let boars=[], pickups=[], structureBoxes=[];
 let upgradeQueue=0;
 let bossActive=false, bossBoar=null, bossSpawnPending=false, bossSpawnAt=0, bossesDue=0;
 let jumpQueued=false, spawnTimer=0, lastHeadshotShot=-1;
+const SHOP_HERD_RADIUS=85,SHOP_HERD_LIMIT=2;
+let nextShopTrailAt=45;
 let contract=null, lastContractId='', contractSerial=0;
 let shootableProps=[], _propMeshes=[], deployables=[];
 let upgradeCountdownToken=0, upgradeChoiceArmed=false;
@@ -1054,10 +1056,17 @@ function playerActorDescent(p,targetY,dt){
   P.vel.y=bestX!==0||bestZ!==0?Math.max(P.vel.y,-CFG.runSpeed):0;
   return true;
 }
+// The clearing only constrains a roaming boss. Contact starts a hunt anywhere.
+const BOSS_WOODS={min:210,max:250,boundary:160,notice:80};
+function boarSweepFraction(boar,x,z,dx,dz,extra){
+  const free=solidSweepFraction(x,z,dx,dz,extra);
+  return boar.bossHome&&!boar.inEncounter?solidCircleStop(x,z,dx,dz,dx*dx+dz*dz,0,
+    arsenalPlan.x,arsenalPlan.z,BOSS_WOODS.boundary,free):free;
+}
 function boarWorldContactFraction(boar,pp,dx,dz,extra){
   if(boar.tether&&runSeconds<boar.tetherEnd&&
      (boar.mesh.position.x+dx-boar.tether.x)**2+(boar.mesh.position.z+dz-boar.tether.z)**2>4)return 0;
-  return Math.min(solidSweepFraction(boar.mesh.position.x,boar.mesh.position.z,dx,dz,extra),
+  return Math.min(boarSweepFraction(boar,boar.mesh.position.x,boar.mesh.position.z,dx,dz,extra),
     boarContactFraction(boar,pp,-dx,-dz,boar.mesh.rotation.y));
 }
 function moveBoarSafely(boar,dir,distance,chargeContact=null,pp=null){
@@ -1083,7 +1092,7 @@ function moveBoarSafely(boar,dir,distance,chargeContact=null,pp=null){
     const actorStop=boarContactFraction(boar,pp,-dx*attackStop,-dz*attackStop,yaw);
     const t=attackStop*actorStop,hit=attackStop<1&&actorStop===1;
     if(t===0&&!hit)continue;
-    const free=solidSweepFraction(p.x,p.z,dx*t,dz*t,extra);
+    const free=boarSweepFraction(boar,p.x,p.z,dx*t,dz*t,extra);
     if(chargeContact&&free<1){
       // Finish the unobstructed part, then brake. No lateral warp or hit behind a solid.
       p.x+=dx*t*free;p.z+=dz*t*free;
@@ -1232,6 +1241,37 @@ class Boar{
     if(this.flashTimer<=0)this.isFlashing=false;
   }
 
+  updateBossRange(pp,dist,dt=0){
+    if(this.inEncounter)return true;
+    // Hide the entire actor (including its radar sprite) until the hunter leaves.
+    this.mesh.visible=horizontalDistanceSq(pp,arsenalPlan)>SHOP_HERD_RADIUS**2;
+    if(!this.mesh.visible&&this.radarDot)this.radarDot.visible=false;
+    this.lookTimer-=dt;
+    let detected=this.hunterDamage>0;
+    if(!detected&&this.mesh.visible&&dist<=BOSS_WOODS.notice&&this.lookTimer<=0){
+      this.lookTimer=.2;
+      const ray=this.sightRay??=new THREE.Ray();
+      ray.origin.copy(this.mesh.position);ray.origin.y+=1.55;
+      ray.direction.subVectors(pp,ray.origin);
+      const range=ray.direction.length();ray.direction.normalize();
+      detected=!firstObstacleHit(ray,range);
+    }
+    if(detected){
+      this.inEncounter=this.mesh.visible=true;
+      this.foraging=false;this.route=this.patrolTarget=null;
+      if(!this.trappedBy)this.state=BS.CHASE;
+      document.getElementById('boss-wrap').style.display='flex';
+      showMsg(gameMessage('bossApproaches'),3000);
+      return true;
+    }
+    // A neighbouring animal's alarm alone must not reveal a camping hunter.
+    if(this.state!==BS.IDLE&&this.state!==BS.PATROL){
+      this.foraging=true;this.state=BS.IDLE;this.idleT=.5;
+      this.chargeT=this.braking=0;
+      this.route=this.ram=this.track=this.patrolTarget=null;
+    }
+    return false;
+  }
   noticesPlayer(toP,dist,dt){
     if(this.cachePost){
       if(this.cachePost.opened==null&&stashField.list.includes(this.cachePost)&&dist>26&&this.lastNoise===P.shotCount)return false;
@@ -1296,6 +1336,7 @@ class Boar{
       this.hurtCooldown=Math.max(0,this.hurtCooldown-dt);
     }
     const dist=Math.sqrt(supportDistanceSq(this.mesh.position,pp,relativeHeight(this.mesh.position),relativeHeight(pp)));
+    const bossHunting=this.bossHome&&!this.dying?this.updateBossRange(pp,dist,dt):null;
     if(this.trappedBy&&!this.dying){
       this.state=BS.IDLE;this.chargeT=this.braking=0;
       this.updateFlash(dt);
@@ -1321,8 +1362,8 @@ class Boar{
       this.syncGroundSupport();return;
     }
     // Спящих зверей рисуем без пересчёта их поведения.
-    const onTrail=this.shopTrail&&shops.length&&this.foraging&&horizontalDistanceSq(this.mesh.position,arsenalPlan)<85**2;
-    if(dist>BOAR_ACTIVE_RANGE&&!(onTrail&&shops[0].defense.guards.length)&&this.state!==BS.ATTACK&&!this.dying){
+    const onTrail=this.shopTrail&&shops.length&&this.foraging&&horizontalDistanceSq(this.mesh.position,arsenalPlan)<SHOP_HERD_RADIUS**2;
+    if(dist>BOAR_ACTIVE_RANGE&&!this.inEncounter&&!(onTrail&&shops[0].defense.guards.length)&&this.state!==BS.ATTACK&&!this.dying){
       this.visual?.update(dt,0,"idle",false,this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced);
       this.updateFlash(dt);
       return;
@@ -1360,7 +1401,7 @@ class Boar{
       isBoss:this.isBoss,attackRange:this.attackRange,alertRadius:this.alertRadius
     },{
       distance:approach?Math.max(dist,this.attackRange+1.1):dist,canAttack:!cooling&&!this.ramRecovery&&canBoarAttack(this,pp),
-      foraging:this.foraging,aware:this.noticesPlayer(toP,dist,dt),
+      foraging:this.foraging,aware:bossHunting??this.noticesPlayer(toP,dist,dt),
       facing:boarStrikeFacesPlayer(toP.x,toP.z,root.rotation.y,this.isBoss),
       hasPatrolTarget:Boolean(this.patrolTarget),patrolDistance
     },dt,Math.random);
@@ -1385,7 +1426,9 @@ class Boar{
       this.route=null;
       this.patrolTarget=this.mesh.position.clone().add(new THREE.Vector3(decision.newPatrolOffset.x,0,decision.newPatrolOffset.z));
       this.feedingAt=null;
-      if(this.cachePost&&!lured){
+      if(this.bossHome&&!this.inEncounter&&horizontalDistanceSq(root.position,this.bossHome)>24**2){
+        this.patrolTarget.copy(this.bossHome);
+      }else if(this.cachePost&&!lured){
         this.patrolTarget.set(this.cachePost.x+decision.newPatrolOffset.x*.38,root.position.y,
           this.cachePost.z+decision.newPatrolOffset.z*.38);
       }else if(onTrail&&!lured){
@@ -1565,7 +1608,7 @@ class Boar{
     const frontL=feet?.[0].lift,frontR=feet?.[1].lift;
     this.visual?.update(dt,moveSpeed,decision.action,struck||decision.action==='miss',this.isFlashing,false,dist,SETTINGS.quality,PERF.adaptiveLevel,menu.prefs.reduced);
     if(feet&&(frontL>0&&!feet[0].lift||frontR>0&&!feet[1].lift))this.hoofBeat(dist,moveSpeed,decision.action);
-    if(this.isBoss){
+    if(this.isBoss&&bossHunting!==false){
       const bfx=document.getElementById('boss-vfx');
       bfx.style.opacity=(0.12+Math.sin(performance.now()*0.004)*0.06).toString();
     }
@@ -2369,17 +2412,25 @@ function scheduleBossSpawn(delay=2500){
 function spawnBoss(){
   if(bossActive||gameOver||gamePaused)return;
   const pp=playerObj.position;
-  const pos=findSafeSpawn(pp,50,72,32,BOSS_SOLID_EXTRA);
+  const woods=BOSS_WOODS;
+  // Keep the usual encounter distance for a hunter already deep in the forest.
+  const nearby=horizontalDistanceSq(pp,arsenalPlan)>=woods.boundary**2&&
+    findSafeSpawn(pp,50,72,32,BOSS_SOLID_EXTRA,p=>horizontalDistanceSq(p,arsenalPlan)>=woods.min**2);
+  const pos=nearby||findSafeSpawn(arsenalPlan,woods.min,woods.max,32,BOSS_SOLID_EXTRA,
+    p=>horizontalDistanceSq(p,pp)>=50**2);
   if(!pos){scheduleBossSpawn(1000);return;}
   bossActive=true;
   // A failed search for a spawn point leaves the milestone queued.
   if(bossesDue>0)bossesDue--;
   const lm=1+P.level*0.12;
   bossBoar=new Boar(pos,lm,true);
+  bossBoar.bossHome=pos;
+  bossBoar.foraging=true;bossBoar.state=BS.IDLE;
+  document.getElementById('boss-wrap').style.display='none';
+  const detected=bossBoar.updateBossRange(pp,Math.sqrt(horizontalDistanceSq(pp,pos)));
   boars.push(bossBoar);
   snd('boss');
-  showMsg(gameMessage('bossApproaches'),4000);
-  document.getElementById('boss-wrap').style.display='flex';
+  if(!detected)showMsg(gameMessage('bossInWoods'),5000);
   document.getElementById('boss-hp-fill').style.width='100%';
 }
 
@@ -2408,7 +2459,7 @@ function updateRadarDots(){
   for(const boar of boars){
     const dot=boar.radarDot;
     if(!dot)continue;
-    if(boar.dead||boar.dying||boar.removed){dot.visible=false;continue;}
+    if(boar.dead||boar.dying||boar.removed||!boar.mesh.visible){dot.visible=false;continue;}
     dot.getWorldPosition(_radarTarget);
     _radarRay.direction.subVectors(_radarTarget,_radarRay.origin);
     const distance=_radarRay.direction.length();
@@ -2578,6 +2629,8 @@ function initCaches(random=ForestHunter.core.createSeededRng(crypto.getRandomVal
     blocked:(p,clearance)=>isBlocked(p,clearance)||shops.some(s=>horizontalDistanceSq(p,s)<18**2)||
       deployables.some(d=>!d.removed&&horizontalDistanceSq(p,d.mesh.position)<9)||
       boars.some(b=>!b.removed&&horizontalDistanceSq(p,b.mesh.position)<16),
+    // Both sentries can spawn up to 11 m from their cache.
+    canGuard:p=>horizontalDistanceSq(p,arsenalPlan)>=(SHOP_HERD_RADIUS+11)**2,
     obstacle:firstObstacleHit,guard:stationBoars,reward:grantCacheItem,message:addFeed,text:gameText,
     sound:(cue,level)=>{if(cue!=='gpsTarget'||menu.prefs.uiSound)snd(cue,level);}
   }));
@@ -2912,7 +2965,7 @@ function traceShot(rc,range,solidObstacles=false,surfaceImpact=false,worldReady=
     for(const h of hits){
       let boar=h.object.userData.boar;
       if(!boar){let o=h.object;while(o&&!boar){boar=o.userData.boar;o=o.parent;}}
-      if(boar&&!boar.dead&&!boar.dying&&!boar.removed&&!skipBoars?.has(boar)){liveHit={hit:h,boar};break;}
+      if(boar&&boar.mesh.visible&&boarContactActive(boar)&&!skipBoars?.has(boar)){liveHit={hit:h,boar};break;}
     }
   }
 
@@ -4827,14 +4880,14 @@ function forestSpawn(initial=false,relocating=false){
   const pp=playerObj.position;
   const near=horizontalDistanceSq(pp,arsenalPlan)<75**2;
   const living=boars.filter(b=>!b.dead&&!b.removed);
-  // Keep the original opening hunt. Extra animals use the scheduled trails below.
-  if(near&&!living.some(b=>horizontalDistanceSq(b.mesh.position,arsenalPlan)<85**2)&&(initial||Math.random()<.2)){
-    const local=findSafeSpawn(pp,initial?32:CFG.spawnRadiusMin,initial?54:80,24,.8,
+  // Only the opening animal uses this ring. Later visits have their own clock.
+  if(initial&&near&&!living.some(b=>horizontalDistanceSq(b.mesh.position,arsenalPlan)<SHOP_HERD_RADIUS**2)){
+    const local=findSafeSpawn(pp,32,54,24,.8,
       p=>horizontalDistanceSq(p,arsenalPlan)>=34**2&&horizontalDistanceSq(p,arsenalPlan)<75**2);
     if(local)return local;
   }
   const spread=near?80:28;
-  const acceptable=p=>horizontalDistanceSq(p,arsenalPlan)>=(near?115:85)**2&&
+  const acceptable=p=>horizontalDistanceSq(p,arsenalPlan)>=(near?115:SHOP_HERD_RADIUS)**2&&
     living.every(b=>horizontalDistanceSq(b.mesh.position,p)>=spread**2);
   return findSafeSpawn(pp,near?90:CFG.spawnRadiusMin,near?(relocating?BOAR_ACTIVE_RANGE:185):CFG.spawnRadiusMax,24,.8,acceptable);
 }
@@ -4842,10 +4895,10 @@ function shopTrailSpawn(){
   const s=shops[0];
   if(!s||menu.prefs.stopBoars)return null;
   const pp=playerObj.position;
-  if(horizontalDistanceSq(pp,s)>85**2&&!s.defense.guards.length)return null;
-  const residents=boars.filter(b=>b.shopTrail&&boarContactActive(b)&&horizontalDistanceSq(b.mesh.position,s)<85**2);
-  if(residents.length>=2)return null;
-  const side=residents.length?-residents[0].trailSide:Math.random()<.5?-1:1;
+  if(horizontalDistanceSq(pp,s)>SHOP_HERD_RADIUS**2)return null;
+  const residents=boars.filter(b=>boarContactActive(b)&&horizontalDistanceSq(b.mesh.position,s)<SHOP_HERD_RADIUS**2);
+  if(residents.length>=SHOP_HERD_LIMIT)return null;
+  const side=residents[0]?.trailSide?-residents[0].trailSide:Math.random()<.5?-1:1;
   const forward=camera.getWorldDirection(new THREE.Vector3()),ray=new THREE.Ray();
   camera.getWorldPosition(ray.origin);
   const pos=findSafeSpawn(s,47,72,48,.8,p=>{
@@ -4857,6 +4910,22 @@ function shopTrailSpawn(){
   });
   return pos&&{pos,side};
 }
+function updateShopTrails(){
+  if(runSeconds<nextShopTrailAt||menu.prefs.stopBoars)return;
+  nextShopTrailAt=runSeconds+45+Math.random()*30;
+  // Pace visits independently of the difficulty's forest respawn multiplier.
+  // An existing full forest herd may still be alive when the player returns.
+  // Keep the two visits bounded separately from cache sentries and the boss.
+  const ordinary=boars.filter(b=>boarContactActive(b)&&!b.isBoss&&!b.cachePost).length;
+  const count=Math.min(Math.random()<.5?1:2,CFG.maxBoars+2+SHOP_HERD_LIMIT-ordinary);
+  for(let i=0;i<count;i++){
+    const trail=shopTrailSpawn();
+    if(!trail)break;
+    const b=new Boar(trail.pos,1+(P.level-1)*.16,false,chooseVariant(P.level,Math.random()));
+    b.foraging=true;b.shopTrail=true;b.trailSide=trail.side;b.idleT=.7;
+    boars.push(b);
+  }
+}
 // Distant boars sleep beyond 160 m. On long journeys a full sleeping herd
 // would otherwise occupy every spawn slot, leaving the new area empty.
 function distantBoar(){
@@ -4867,7 +4936,7 @@ function distantBoar(){
     const d=horizontalDistanceSq(p,b.mesh.position);
     if(d<=BOAR_ACTIVE_RANGE**2){awake=true;continue;}
     if(b.cachePost&&stashField.list.includes(b.cachePost)&&b.cachePost.opened==null)continue;
-    if(b.shopTrail&&shops[0]?.defense.guards.length&&horizontalDistanceSq(b.mesh.position,arsenalPlan)<85**2)continue;
+    if(b.shopTrail&&shops[0]?.defense.guards.length&&horizontalDistanceSq(b.mesh.position,arsenalPlan)<SHOP_HERD_RADIUS**2)continue;
     if(b.isBoss||b.hp!==b.maxHp||b.stunTimer>0||
        b.tetherEnd>runSeconds||b.markEnd>runSeconds||b.lureUntil>runSeconds||b.slowUntil>runSeconds||
        b.state===BS.ATTACK||b.state===BS.CHARGE)continue;
@@ -4881,16 +4950,6 @@ function spawnBoar(){
   const distance=horizontalDistanceSq(playerObj.position,arsenalPlan);
   const bonus=distance<75**2?0:distance<135**2?1:2;
   const cap=boarCap(P.level,CFG,SETTINGS.diff.capBonus+bonus);
-  // Two grazing slots, bounded by the same world maximum. Keep the
-  // ordinary distant-herd replacement available to a travelling hunter.
-  const trail=runSeconds>=CFG.respawnDelay/1000*SETTINGS.diff.spawnMult&&alive<Math.min(CFG.maxBoars+2,cap+2)
-    ?shopTrailSpawn():null;
-  if(trail){
-    const b=new Boar(trail.pos,1+(P.level-1)*.16,false,chooseVariant(P.level,Math.random()));
-    b.foraging=true;b.shopTrail=true;b.trailSide=trail.side;b.idleT=.7;
-    boars.push(b);
-    return;
-  }
   const distant=alive>=cap&&!menu.prefs.stopBoars?distantBoar():null;
   if(alive>=cap&&!distant)return;
   const pos=forestSpawn(false,!!distant);
@@ -5228,12 +5287,15 @@ function hireShopGuard(index,price){
   const quote=ForestHunter.ai.shopGuards.hireQuote(defense.guards.length,P.cash,index,price);
   if(!quote)return false;
   // Construct before payment. Repeated clicks on a stale offer cannot buy a second post.
-  ForestHunter.assets.withVisualRandom(()=>defense.hire(quote.post));
-  renderer.includeForestActors?.([defense.guards.at(-1).view.root]);
+  staffGuardPost(defense,quote.post);
   P.cash=quote.balance;
   recordShopTrade('buy',activeShop.id,[{kind:'guard',type:quote.post.type,quantity:1,price}],price);
   updateShopHud();snd('trade');sceneDirty=true;
   return true;
+}
+function staffGuardPost(defense,post){
+  ForestHunter.assets.withVisualRandom(()=>defense.hire(post));
+  renderer.includeForestActors?.([defense.guards.at(-1).view.root]);
 }
 function guardShot(guard,rc,eject){
   const {post,gun}=guard,{ray,far}=rc;
@@ -5713,7 +5775,7 @@ function updateShopkeepers(dt,elapsed=dt){
     // Count active time even on slow frames. Trading and pause stop this loop.
     if(!s.visiting&&near&&player.z-s.z<2.9){
       s.visiting=true;snd('shopBell');audio.setIndoor(true);
-      shopGuide.enter(s);
+      if(!bossBoar?.inEncounter)shopGuide.enter(s);
       ForestHunter.assets.greetCustomer(s.keeper,menu.prefs.reduced);
       s.doorWait=0;
     }else if(s.visiting){
@@ -5844,7 +5906,7 @@ function trackBoarTarget(b,pp,d,dt){
 // Follow a verified route until it is blocked or the goal moves away.
 function routeBoar(b,goal,dt,indoors){
   const p=b.mesh.position,extra=boarSolidExtra(b);
-  const clear=(x,z,u,v)=>solidSweepFraction(x,z,u-x,v-z,extra)===1;
+  const clear=(x,z,u,v)=>boarSweepFraction(b,x,z,u-x,v-z,extra)===1;
   let nav=b.route;
   if(nav){
     nav.life-=dt;
@@ -6539,7 +6601,7 @@ function init(){
     getShop:()=>shops[0],getSunLight:()=>sunLight,getReducedMotion:()=>menu.prefs.reduced||reducedMenuMotion.matches,weatherLights:{hemi,ambient:amb,fill}
   });
   huntField=ForestHunter.game.createHuntField({THREE,scene,camera,player:P,actors:()=>boars,now:()=>runSeconds,
-    live:boarContactActive,ground:(x,z)=>environment.groundHeight(x,z),obstacle:firstObstacleHit,trace:traceShot,
+    live:b=>boarContactActive(b)&&b.mesh.visible,ground:(x,z)=>environment.groundHeight(x,z),obstacle:firstObstacleHit,trace:traceShot,
     prop:nearestPropHit,FX,BS,notify:(key,args)=>addFeed(gameMessage(key,args)),english:huntEnglish});
   environment.createSkyEnvironment();
 
@@ -6742,6 +6804,11 @@ function init(){
     hud.style.display='block';
     P.knockback=null;gameStarted=true;updateMenuBackground();
     gamePaused=true;
+    const shop=shops[0];
+    playerObj.position.set(shop.x,playerFloorHeight(shop.x,shop.z),shop.z);
+    playerObj.updateMatrixWorld(true);
+    staffGuardPost(shop.defense,ForestHunter.ai.shopGuards.posts[0]);
+    updateGuardStatus();
     applyArsenalPreference();
     updateCursorState();
     spawnInitialBoars();
@@ -6798,6 +6865,7 @@ function animate(){
     updateCombo(dt);
     spawnTimer+=dt*1000;
     if(spawnTimer>=CFG.respawnDelay*SETTINGS.diff.spawnMult){spawnTimer=0;spawnBoar();}
+    updateShopTrails();
     updateShopDoors(dt);
     updateLookouts();
     updatePlayer(dt);

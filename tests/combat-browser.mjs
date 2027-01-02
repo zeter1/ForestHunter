@@ -353,6 +353,9 @@ window.__combatQA={
   return {...answer,doorProof,clean:!FX.ruins.length&&!ruins.root.parent};
  },
  setup:()=>{
+  // Only the player's rounds may damage the fixed targets in this fixture.
+  if(shops[0]?.defense.guards.length)shops[0].defense.dispose();
+  nextShopTrailAt=Infinity;
   for(const b of boars){b.removed=true;scene.remove(b.mesh);}
   boars=[];_boarMeshes=[];_treeColliders.length=0;structureBoxes.length=0;_propMeshes=[];
   // Random contracts can grant XP and interrupt reload with a level-up dialog.
@@ -374,7 +377,14 @@ window.__combatQA={
  snapshot:()=>({fov:camera.fov,aiming:P.aiming,weapon:P.weapons[P.curWeapon].type,hp:boars[0]?.hp,ammo:P.weapons[P.curWeapon].curAmmo,reserve:P.weapons[P.curWeapon].totalAmmo,reloading:P.weapons[P.curWeapon].reloading,reloadLeft:P.weapons[P.curWeapon].reloadLeft,paused:gamePaused,locked:!!document.pointerLockElement,over:gameOver,level:P.level,shots:P.shotCount,kills:P.kills,score:P.score,xp:P.xp,headshots:P.headshots,propHp:_propMeshes[0]?.userData.prop?.hp}),
  settled:()=>!pellets.length,
  direct:()=>{shootOnce=true;shoot();},
- obstacle:(active)=>{_treeColliders.length=0;if(active)_treeColliders.push({x:0,z:-5,r:.9,h:4});},
+ obstacle:(active)=>{
+  _treeColliders.length=0;
+  if(active){
+   const mesh=new THREE.Mesh(new THREE.CylinderGeometry(.9,.9,4,16));
+   const impact={kind:'bark',mesh,transform:new THREE.Matrix4().makeTranslation(0,2,-5)};
+   _treeColliders.push({x:0,z:-5,r:.9,h:4,impact});
+  }
+ },
  prop:(active)=>{
   for(const m of _propMeshes)scene.remove(m);_propMeshes=[];
   if(active){const m=new THREE.Mesh(new THREE.BoxGeometry(1,2,1),new THREE.MeshStandardMaterial({color:0xaa0000}));m.position.set(0,1,-5);const prop={mesh:m,hp:95,maxHp:95,exploded:false,position:m.position.clone()};m.userData.prop=prop;scene.add(m);m.updateMatrixWorld(true);_propMeshes.push(m);}

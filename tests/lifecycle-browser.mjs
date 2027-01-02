@@ -27,7 +27,7 @@ window.__lifeQA={
  timing:()=>({wallMs:performance.now(),nextAt:contract?.nextAt,frameN:_frameN,started:gameStarted,lockPending,unlockedResume,quality:SETTINGS.quality,frames:window.__lifeTiming}),
  setup:()=>{
   for(const b of boars){b.removed=true;scene.remove(b.mesh);}
-  boars=[];_boarMeshes=[];spawnTimer=-1e9;
+  boars=[];_boarMeshes=[];spawnTimer=-1e9;nextShopTrailAt=Infinity;
   for(let i=pickups.length-1;i>=0;i--)removePickupAt(i);
   setQuality('low');P.hp=50;
  },
@@ -46,9 +46,13 @@ window.__lifeQA={
  comboExpire:()=>updateCombo(CFG.comboSeconds),
  xp:(n,allow=true)=>grantXP(n,allow),
  spawn:()=>scheduleBossSpawn(),
+ findBoss:()=>{
+  const {x,z}=bossBoar.mesh.position;
+  playerObj.position.set(x,playerFloorHeight(x,z+30),z+30);
+ },
  closeBoss:()=>{
   // Controlled geometry only: the production state machine still executes the attack.
-  bossBoar.mesh.position.copy(playerObj.position);bossBoar.mesh.position.y=0;
+  playerObj.position.copy(bossBoar.mesh.position);playerObj.position.y+=CFG.playerHeight;
   bossBoar.state=BS.ATTACK;bossBoar.attackCooldown=0;
  },
  heal:()=>{P.hp=P.maxHp;},
@@ -220,7 +224,10 @@ try{
    const appeared=await snap();console.log('Boss active delay',appeared.time-scheduled.time);
    assert.ok(appeared.time-scheduled.time>=2.4,'boss delay must use active hunt time, not paused wall time');
    assert.equal(appeared.bossActive,true);assert.equal(appeared.bossHp,appeared.bossMaxHp);assert.equal(appeared.bossSpawnPending,false);
-   assert.equal(await page.locator('#boss-wrap').isVisible(),true);assert.equal(await page.locator('#boss-hp-fill').evaluate(el=>el.style.width),'100%');
+   assert.equal(await page.locator('#boss-wrap').isVisible(),false);
+   await page.evaluate(()=>window.__lifeQA.findBoss());
+   await page.locator('#boss-wrap').waitFor({state:'visible'});
+   assert.equal(await page.locator('#boss-hp-fill').evaluate(el=>el.style.width),'100%');
    await page.evaluate(()=>window.__lifeQA.spawn());assert.equal((await snap()).bossSpawnPending,false);
    await page.evaluate(()=>{window.__lifeQA.heal();window.__lifeQA.hitBoss(100);});const hit=await snap();assert.equal(hit.bossHp,appeared.bossHp-100);
    const fill=await page.locator('#boss-hp-fill').evaluate(el=>parseFloat(el.style.width));

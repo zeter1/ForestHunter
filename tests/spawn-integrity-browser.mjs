@@ -19,8 +19,15 @@ try{
   const hook=String.raw`init();
 const qaGround=scene.getObjectByName('forest-ground');
 const qaRay=new THREE.Raycaster();
-const qaColliders=()=>[..._treeColliders.map(c=>({x:c.x,z:c.z,r:1.6,kind:'tree'})),...structureBoxes.map(c=>({x:c.x,z:c.z,r:c.r,h:c.h,kind:'structure'}))];
-const qaClearance=(p,extra)=>qaColliders().reduce((best,c)=>{const gap=Math.hypot(p.x-c.x,p.z-c.z)-c.r-extra;return gap<best.gap?{gap,collider:c}:best;},{gap:Infinity});
+const qaColliders=()=>[..._treeColliders.map(c=>({x:c.x,z:c.z,r:1.6,kind:'tree'})),...structureBoxes.map(c=>({x:c.x,z:c.z,r:c.r,wall:c.wall,kind:'structure'}))];
+// The field-site wall radius only indexes cells. Check every rotated slab,
+// independently of the runtime's grid lookup and insideWall helper.
+const qaClearance=(p,extra)=>qaColliders().reduce((best,c)=>{
+ const dx=p.x-c.x,dz=p.z-c.z,w=c.wall;
+ const gap=w?Math.max(Math.abs(dx*w.c-dz*w.s)-w.max.x,Math.abs(dz*w.c+dx*w.s)-w.max.z)-.36-extra
+   :Math.hypot(dx,dz)-c.r-extra;
+ return gap<best.gap?{gap,collider:c}:best;
+},{gap:Infinity});
 const qaPos=(x,z)=>new THREE.Vector3(x,0,z);
 const qaGroundY=p=>{qaRay.set(new THREE.Vector3(p.x,10,p.z),new THREE.Vector3(0,-1,0));return qaRay.intersectObject(qaGround,false)[0].point.y;};
 function qaClean(){
@@ -45,7 +52,8 @@ window.__spawnQA={
   gamePaused=true;const initial=boars.map(b=>({key:b.variantKey,p:b.mesh.position.toArray(),gap:qaClearance(b.mesh.position,.8)}));
   qaClean();for(const w of P.weapons)w.model.visible=false;setQuality('medium',true);environment.weather().setTarget('clear',0);scene.updateMatrixWorld(true);
   for(const c of _treeColliders){
-   if(Math.abs(c.x)>90||Math.abs(c.z)>90||Math.abs(c.x)<6&&Math.abs(c.z)<6)continue;
+   // Keep the blocked 50 m boss candidate in the legal, distant encounter ring.
+   if(c.x<225||c.x>325||Math.abs(c.z)>90)continue;
    const p=qaPos(c.x+2.6,c.z);
    if(qaClearance(p,.8).gap>.05&&qaClearance(p,1.25).gap<-.1){qaTree=c;qaMargin=p;break;}
   }
@@ -111,14 +119,16 @@ window.__spawnQA={
  },
  sample(){
   qaClean();const saved=Math.random;let seed=987654321;Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
-  const failures=[];let total=0,nulls=0,worst=Infinity,maxMs=0;try{
+  const failures=[],wallChecks=[];let total=0,nulls=0,worst=Infinity,maxMs=0;try{
   for(const [x,z] of [[0,0],[398,398],[-398,-398],[398,0],[0,-398],[50,-60]])for(const extra of [.8,1.25])for(let i=0;i<80;i++){
    const center=qaPos(x,z),min=extra===1.25?50:45,max=extra===1.25?72:110,t=performance.now();
    const p=findSafeSpawn(center,min,max,extra===1.25?32:24,extra);maxMs=Math.max(maxMs,performance.now()-t);total++;
    if(!p){nulls++;continue;}const gap=qaClearance(p,extra),distance=Math.hypot(p.x-x,p.z-z);worst=Math.min(worst,gap.gap);
+   if(structureBoxes.some(c=>c.wall&&Math.hypot(p.x-c.x,p.z-c.z)<c.r+extra))
+     wallChecks.push({x:p.x,z:p.z,gap:gap.gap});
    if(gap.gap<-1e-8||distance<min-1e-8||distance>max+1e-8||Math.abs(p.x)>394||Math.abs(p.z)>394)failures.push({x,z,extra,p:p.toArray(),distance,gap});
   }}finally{Math.random=saved;}
-  return {total,nulls,worst,maxMs,failures};
+  return {total,nulls,worst,maxMs,failures,wallChecks};
  }
 };
 }`;
@@ -150,6 +160,8 @@ window.__spawnQA={
  function check(ok,label){if(!ok)violations.push(label);}
  for(const [kind,min,max] of [['normal',45,185],['boss',50,72],['initial',32,185],['margin',50,72],['boundary',45,110],['occupied',45,185]]){
   const r=results[kind];check(r.created.length===(kind==='initial'?3:1),kind+' count');
+  if(kind==='boss'||kind==='margin')for(const b of r.created)
+   check(Math.hypot(b.p[0],b.p[2]+25)>=210,kind+' away from shop');
   if(kind==='initial'||kind==='normal'||kind==='occupied'){
    const near=Math.hypot(r.center[0],r.center[2]+25)<75;
    for(const b of r.created){
@@ -167,7 +179,7 @@ window.__spawnQA={
  check(results.sample.failures.length===0&&results.sample.nulls===0,'unforced sampled placements '+results.sample.failures.length);
  for(const c of results.contact)check(c.accepted===(c.offset>0)&&c.actualGap>=-1e-8,'contact '+JSON.stringify(c));
  check(results.schedulerBlocked.count===0&&results.schedulerBlocked.pending&&!results.schedulerBlocked.active,'actual RAF blocked boss');
- check(results.schedulerRecovery.count===1&&results.schedulerRecovery.countAfterDuplicateCall===1&&results.schedulerRecovery.active&&!results.schedulerRecovery.pending&&results.schedulerRecovery.bossUI==='flex'&&results.schedulerRecovery.gap>=-1e-8&&Math.abs(results.schedulerRecovery.supportError)<=1e-5,'actual RAF retry and lifecycle '+JSON.stringify(results.schedulerRecovery));
+ check(results.schedulerRecovery.count===1&&results.schedulerRecovery.countAfterDuplicateCall===1&&results.schedulerRecovery.active&&!results.schedulerRecovery.pending&&results.schedulerRecovery.bossUI==='none'&&results.schedulerRecovery.gap>=-1e-8&&Math.abs(results.schedulerRecovery.supportError)<=1e-5,'actual RAF retry and lifecycle '+JSON.stringify(results.schedulerRecovery));
  check(errors.length===0,'page errors');
  writeFileSync(join(out,'verdict.json'),JSON.stringify({violations},null,2));
  console.log(JSON.stringify({setup,normal:results.normal,boss:results.boss,initial:results.initial,margin:results.margin,boundary:results.boundary,occupied:results.occupied,noSite:results.noSite,sample:{...results.sample,failures:results.sample.failures.slice(0,3)},violations}));

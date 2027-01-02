@@ -109,8 +109,13 @@ function probe(){
     trails(){
       clear();
       coastQA.view(0,-27,0,0);
-      runSeconds=40;
-      spawnBoar();spawnBoar();
+      runSeconds=nextShopTrailAt;
+      const random=Math.random;
+      let n=0;
+      try{
+        Math.random=()=>++n===2?.99:random();
+        updateShopTrails();
+      }finally{Math.random=random;}
       const full=shopTrailSpawn()===null;
       const sites=boars.map(b=>[b.shopTrail,b.trailSide,b.mesh.position.distanceTo(playerObj.position),isBlocked(b.mesh.position,.8)]);
       const herd=boars.slice(),before=this.state(),distances=herd.map(()=>1e3);
@@ -258,17 +263,18 @@ async function check({page,call,snap,info}){
   const run=(k,...args)=>page.evaluate(([k,a])=>guardQA[k](...a),[k,args]);
   const click=s=>page.locator(s).click();
   const initial=await run('setup');
-  assert.deepEqual(initial.slice(0,3),['counter',0,499]);
+  assert.deepEqual(initial.slice(0,3),['counter',1,499]);
+  assert.deepEqual((await run('state')).types,['rifle']);
   await page.keyboard.press('KeyE');
   await page.locator('#shop-screen').waitFor({state:'visible'});
   await click('[data-category=guards]');
   const hire=page.locator('[data-go=hire]');
   assert.ok(await hire.isDisabled());
-  assert.equal(await run('attempt',0,500),false);
-  await run('money',5000);
-  assert.equal(await run('attempt',0,499),false);
-  let balance=5000;
-  for(const [i,price] of [500,750,1000,1250,1500].entries()){
+  assert.equal(await run('attempt',1,500),false);
+  await run('money',3500);
+  assert.equal(await run('attempt',1,499),false);
+  let balance=3500;
+  for(const [i,price] of [500,750,1000,1250].entries()){
     assert.equal(await hire.getAttribute('data-price'),String(price));
     if(i===2){
       await snap('counter');
@@ -283,16 +289,16 @@ async function check({page,call,snap,info}){
       await page.setViewportSize({width:1600,height:900});
       await hire.focus();await page.keyboard.press('Enter');
     }else await hire.click();
-    assert.equal(await run('attempt',i,price),false);
+    assert.equal(await run('attempt',i+1,price),false);
     balance-=price;
     if(i===0){
       await run('range');
       assert.equal(await run('pausedStep'),0);
       await page.keyboard.press('Escape');
       await page.waitForFunction(()=>!guardQA.state().paused);
-      assert.equal(await run('attempt',1,750),false);
+      assert.equal(await run('attempt',2,750),false);
       const firing=await run('poseShot','fire');
-      assert.equal(firing[1],29);
+      assert.equal(firing[1],19);
       await snap('fire',-4,-16.95,-.82,-.12);
       const reload=await run('poseShot','reload');
       assert.equal(reload[1],0);assert.ok(reload[2]>1);
@@ -303,13 +309,13 @@ async function check({page,call,snap,info}){
       await click('[data-category=guards]');
     }
     const state=await run('state');
-    assert.deepEqual([state.count,state.cash,state.trades,state.paused],[i+1,balance,i+1,true]);
+    assert.deepEqual([state.count,state.cash,state.trades,state.paused],[i+2,balance,i+1,true]);
   }
   assert.ok(await hire.isDisabled());
   assert.equal(await run('attempt',5,0),false);
-  assert.deepEqual((await run('state')).types,['smg','smg','rifle','rifle','rifle']);
+  assert.deepEqual((await run('state')).types,['rifle','smg','smg','rifle','rifle']);
   await click('[data-category=history]');
-  assert.equal(await page.locator('.shop-history-row').count(),5);
+  assert.equal(await page.locator('.shop-history-row').count(),4);
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>!guardQA.state().paused);
   console.log('On duty',await run('state'),await run('pose'));
@@ -356,7 +362,7 @@ async function check({page,call,snap,info}){
   assert.ok(away.hit<20000&&away.hp<away.hit&&away.hp>0);
   assert.ok(away.foraging&&away.patrol&&away.moved>.25,'A wounded animal keeps moving when the hunter is far away');
   assert.ok(away.hidden&&away.visible&&away.dead);
-  assert.deepEqual([away.after.count,away.after.trades,away.after.cash],[5,5,before.cash+10]);
+  assert.deepEqual([away.after.count,away.after.trades,away.after.cash],[5,4,before.cash+10]);
   const live=await run('liveTarget');
   await call('live',true);
   await page.waitForFunction(()=>guardQA.liveState().dead,null,{timeout:15000});
@@ -381,7 +387,7 @@ async function check({page,call,snap,info}){
   await run('money',500);await hire.click();
   await page.keyboard.press('Escape');
   await page.waitForFunction(()=>!guardQA.state().paused);
-  assert.equal((await run('state')).count,1);
+  assert.equal((await run('state')).count,2);
   assert.deepEqual(await run('remove'),[0,0,0,true]);
 }
 module.exports={probe,check};

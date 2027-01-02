@@ -63,6 +63,7 @@ function poseWeapon(mode,reduced=false){
 window.__modelQA={
  setup:()=>{
   for(const b of [...boars]){b.removed=true;scene.remove(b.mesh);disposeObject3D(b.mesh,true);}
+  shops[0].defense.dispose();nextShopTrailAt=Infinity;
   boars=[];_boarMeshes=[];spawnTimer=-1e9;contract=null;P.damageGrace=1e6;
   updateAdaptivePerformance=()=>{};updateViewMotion=()=>{};updatePlayer=()=>{};
   environment.updateCampfires=()=>{};environment.updateEnvironmentVisuals=()=>originalUpdate(0);

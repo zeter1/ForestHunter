@@ -25,6 +25,7 @@ window.__boarQA={
  coatLoaded(){return specimen?.visual?.material.userData.coat?.value===1;},
  setup:()=>{
   for(const b of [...boars])removeSpecimen(b);
+  shops[0].defense.dispose();nextShopTrailAt=Infinity;
   spawnTimer=-1e9;P.damageGrace=1e6;contract=null;
   playerObj.position.set(0,CFG.playerHeight,0);playerObj.rotation.set(0,0,0);
   camera.position.set(0,0,0);camera.rotation.set(-.16,0,0);

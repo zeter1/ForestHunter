@@ -38,7 +38,7 @@
   const pick=(a,r)=>a[Math.floor(r()*a.length)];
   const types=Object.keys(kinds).filter(k=>k!=='drop'&&k!=='legend');
   function tier(n){return n<.45?0:n<.75?1:n<.90?2:n<.98?3:4;}
-  function create(random,place,hidden){
+  function create(random,place,hidden,canGuard=()=>true){
     const list=[];
     let serial=0,next=0,flight=0;
     function put(time,dark,air=false,near=0){
@@ -49,7 +49,7 @@
       const point=place(kind,list,near);
       if(!point)return null;
       const night=!air&&dark&&(!list.some(s=>s.night)||random()<.22);
-      const guarded=!air&&rank>=2&&!list.some(s=>s.guarded&&s.opened==null)&&random()<.42;
+      const guarded=!air&&rank>=2&&canGuard(point)&&!list.some(s=>s.guarded&&s.opened==null)&&random()<.42;
       const land=time+(air?rules.fall:0);
       const s={...point,id:++serial,kind,rank,night,guarded,land,opened:null,
         expires:land+480+random()*240,marked:false,beeped:false};

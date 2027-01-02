@@ -164,8 +164,8 @@
       info(animals,msg('enemy.'+type)+' · '+boar.xp+' XP',threat[type]);
     }
     const alpha=info(animals,t('Альфа-вепрь','Alpha boar')+' · '+ns.game.killXpReward({isBoss:true})+' XP',
-      t('Появляется на каждом 10-м уровне (10, 20, 30 и далее). Альфа преследует вас вблизи, сильнее отбрасывает и не идёт на «Ложный след». Поставьте капкан между собой и Альфой, отойдите за него и цельтесь в голову. На следующем уровне после победы можно усилить изученный приём. Трофей можно продать.',
-        'Appears every 10 levels (10, 20, 30 and so on). Alpha pursues you, hits hard and ignores False trail. Set a trap between you and Alpha. Back away and aim for the head. Victory offers a skill evolution on level-up. The trophy is yours to sell.'));
+      t('Появляется на каждом 10-м уровне (10, 20, 30 и далее). Ищите Альфу в глубине леса. До встречи у магазина его не видно даже на радаре. Если Альфа заметит вас или вы его раните, он погонится за вами даже внутрь магазина. Альфа сильно отбрасывает и игнорирует «Ложный след». Поставьте капкан и цельтесь в голову. После победы на следующем уровне можно усилить изученный приём. Трофей можно продать.',
+        'Appears every 10 levels (10, 20, 30 and so on). Search deep in the woods. Until you meet, Alpha is hidden near the shop even on radar. Once it spots you or you wound it, it will chase you even inside the shop. It hits hard and ignores False trail. Set a trap and aim for the head. Victory offers a skill evolution on level-up. The trophy is yours to sell.'));
 
     const jobs=section('trophy','Контракты, опыт и очки','Contracts, XP and scoring');
     info(jobs,t('Что приносит охота','Hunt rewards'),
@@ -215,8 +215,8 @@
       t('Наведитесь на товар и нажмите '+interact+' для мгновенной покупки. У прилавка эта же клавиша откроет каталог, корзину, продажу и историю. Запас пополняется каждые '+SHOP_RESTOCK_SECONDS/60+' минуты активной охоты.',
         'Point at an item and press '+interact+' to buy it immediately. At the counter the same key opens the catalog, cart, sales and history. Stock refreshes every '+SHOP_RESTOCK_SECONDS/60+' minutes of active hunting.'));
     info(shop,t('Охрана входа','Entrance guards'),
-      t('У Оружейника откройте «Охрана». Один наём занимает один пост до конца охоты или разрушения магазина. Два бойца с «Бизоном» и три с АКМ бессмертны. За добычу охраны вы получаете 20% денег. Если вы нанесли хотя бы 20% урона или добили кабана, награда полная.',
-        'Open Guards at the counter. Each hire fills one post until the hunt ends or the shop is destroyed. Two Bizon guards and three AKM guards are invincible. Their kills pay 20% cash. Deal at least 20% damage or land the final hit to earn full credit.'));
+      t('Вы начинаете в магазине. У входа уже дежурит боец с АКМ. На любой сложности к магазину изредка выходят один или два кабана. В разделе «Охрана» у Оружейника можно нанять ещё двух бойцов с «Бизоном» и двух с АКМ. Охранники бессмертны и остаются до конца охоты или разрушения магазина. За их добычу вы получаете 20% денег. Нанесите хотя бы 20% урона или добейте кабана для полной награды.',
+        'You start inside the shop with one AKM guard on duty outside. One or two boars occasionally approach on any difficulty. Open Guards at the counter to hire two more with Bizons and two with AKMs. Guards are invincible and stay until the hunt ends or the shop is destroyed. Their kills pay 20% cash. Deal at least 20% damage or land the final hit to earn full credit.'));
     info(shop,t('Трофеи и репутация','Trophies and reputation'),
       t('За каждого добытого зверя вы получаете трофей. Продавайте их, чтобы заработать деньги и скидку до 5%. За первый особый трофей дают боеприпасы. Продажа трофея Альфы не отнимает мастерство.',
         'Each kill earns a trophy. Sell trophies for cash and a discount of up to 5%. The first special trophy gives bonus ammo. Selling Alpha’s trophy preserves mastery.'));

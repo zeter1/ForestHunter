@@ -12,13 +12,13 @@
     rifle:{detect:35,range:30,damage:165,burst:3,spread:.023,rest:.48}
   };
   const posts=[
-    [-2.15,6.35,'smg',500],[2.15,6.35,'smg',750],
-    [-5.25,7.05,'rifle',1000],[5.25,7.05,'rifle',1250],[4.12,4.87,'rifle',1500]
+    [-2.15,6.35,'rifle',0],[2.15,6.35,'smg',500],
+    [-5.25,7.05,'smg',750],[5.25,7.05,'rifle',1000],[4.12,4.87,'rifle',1250]
   ].map(([x,z,type,price],index)=>({index,x,z,type,price,...guns[type]}));
 
   function hireQuote(count,cash,index,price){
     const post=posts[count];
-    return post&&count===index&&post.price===price&&Number.isSafeInteger(cash)&&cash>=price
+    return post&&count>0&&count===index&&post.price===price&&Number.isSafeInteger(cash)&&cash>=price
       ?{post,balance:cash-price}:null;
   }
   function guardCredit(playerDamage,maxHp){

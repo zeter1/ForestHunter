@@ -318,6 +318,7 @@
     "enemyLegend":["Рыжий — быстрый · Серый — бронированный · Красный — бешеный","Orange — fast · Gray — armored · Red — rabid"],
     "bossDefeated":["☠ АЛЬФА-ВЕПРЬ ПОВЕРЖЕН! +{points} очков ☠","☠ ALPHA BOAR DEFEATED! +{points} points ☠"],
     "bossApproaches":["⚠️ АЛЬФА-ВЕПРЬ ПРИБЛИЖАЕТСЯ! ⚠️","⚠️ ALPHA BOAR APPROACHING! ⚠️"],
+    "bossInWoods":["Альфа-вепрь в лесу. Ищите его вдали от магазина!","The Alpha boar is in the woods. Search far from the shop!"],
     "pickupWeapon":["🔫 Оружие: {weapon}","🔫 Weapon: {weapon}"],
     "healthFull":["❤️ Здоровье полное","❤️ Health full"],
     "pickupHealth":["❤️ Аптечка (+30 HP)","❤️ Medkit (+30 HP)"],
